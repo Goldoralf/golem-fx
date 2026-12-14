@@ -174,7 +174,7 @@ Catalogue ids kept; ranges wider; no negative minimum.
 | `duck_sens` | Duck Sensitivity | f | 0 – 100 % | new | 50 % | | Instead of a negative threshold |
 | `duck_release` | Duck Release | f | 50 – 2,000 ms | new | 400 ms | | |
 | `freeze` | Freeze | e | Off · Freeze · Infinite | new | Off | ✓ | Freeze = the tail holds, new notes stay out; Infinite = the tail holds and new notes add to it |
-| `kill_dry` | Kill Dry | b | off / on | new | off | | |
+| `kill_dry` | Kill Dry | b | off / on | new | off | | Ignored in bypass, like `dry`: a bypassed effect is its input |
 | `on` | On | b | off / on | new | on | | Bypass parameter with trails |
 | `trails` | Trails | b | off / on | new | on | |
 | `dry` | Dry | f | −60 – 0 dB | new | 0 dB | | Dry level. golem pins −1.9 dB at insert on its three reverb blocks (Dragonfly's 80 % dry); approved by the maintainer, 2026-11-12 | |

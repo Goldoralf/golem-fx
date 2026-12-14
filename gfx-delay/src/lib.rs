@@ -442,7 +442,8 @@ impl Delay {
         self.sweep.set_target(v[p::SWEEP]);
         self.width.set_target(v[p::WIDTH]);
         self.ratio.set_target(v[p::RATIO]);
-        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 { 0.0 } else { 1.0 });
+        // a bypassed effect is its input: `kill_dry` only holds while it plays
+        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 && v[p::BYPASS] < 0.5 { 0.0 } else { 1.0 });
         self.hold_g.set_target(if v[p::HOLD] >= 0.5 { 1.0 } else { 0.0 });
         self.pitch_amt.set_target(if v[p::LOOP_PITCH].abs() > 1e-3 { 1.0 } else { 0.0 });
         self.shift_amt.set_target(if (v[p::LOOP_SHIFT] - 50.0).abs() > 1e-3 { 1.0 } else { 0.0 });

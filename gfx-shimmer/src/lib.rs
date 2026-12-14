@@ -169,6 +169,8 @@ pub struct Shimmer {
     predelay: OnePole,
     width: OnePole,
     dry_g: OnePole,
+    /// 1 while it plays, 0 in bypass: the mix law lowers the dry only while the effect is on.
+    law_g: OnePole,
     freeze_in: OnePole,
     regen_amt: OnePole,
     input_amt: OnePole,
@@ -233,6 +235,7 @@ impl Shimmer {
             predelay: OnePole::new(100.0, v[p::PREDELAY], 1e-3),
             width: OnePole::new(30.0, v[p::WIDTH], 1e-4),
             dry_g: OnePole::new(5.0, 1.0, 1e-6),
+            law_g: OnePole::new(5.0, 1.0, 1e-6),
             freeze_in: OnePole::new(20.0, 1.0, 1e-6),
             regen_amt: OnePole::new(20.0, 1.0, 1e-6),
             input_amt: OnePole::new(20.0, 0.0, 1e-6),
@@ -269,7 +272,9 @@ impl Shimmer {
         self.size.set_target(v[p::SIZE]);
         self.predelay.set_target(v[p::PREDELAY]);
         self.width.set_target(v[p::WIDTH]);
-        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 { 0.0 } else { 1.0 });
+        // a bypassed effect is its input: `kill_dry` only holds while it plays
+        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 && v[p::BYPASS] < 0.5 { 0.0 } else { 1.0 });
+        self.law_g.set_target(if v[p::BYPASS] < 0.5 { 1.0 } else { 0.0 });
         let freeze = idx(v[p::FREEZE], 3);
         self.freeze_in.set_target(if freeze == 1 { 0.0 } else { 1.0 });
         // placement: Regen (the loop climbs), Input (one shifted copy in, no climb), Both;
@@ -426,6 +431,7 @@ impl Shimmer {
             let pre_ms = self.predelay.next();
             let width = self.width.next() * 0.01;
             let dry_g = self.dry_g.next();
+            let law_g = self.law_g.next();
             let in_g = self.in_g.next() * self.freeze_in.next();
             let wet_g = self.wet_g.next();
             let regen = self.regen_amt.next();
@@ -554,7 +560,7 @@ impl Shimmer {
             let t = mix * std::f32::consts::FRAC_PI_2;
             let wl = self.wet_level.next();
             let wl = if wl == 0.0 { 1.0 } else { 10f32.powf(wl / 20.0) };
-            let (dg, wg) = (t.cos() * dry_g, t.sin() * self.duck_gr * wet_g * gs * wl);
+            let (dg, wg) = ((1.0 + (t.cos() - 1.0) * law_g) * dry_g, t.sin() * self.duck_gr * wet_g * gs * wl);
             let (ol, or) = (x0 * dg + (mid + side) * wg, x1 * dg + (mid - side) * wg);
             if nch > 1 {
                 buffers[0][i] = ol;
@@ -586,7 +592,7 @@ impl Effect for Shimmer {
         }
         self.size.prepare(sample_rate / GRID as f32);
         self.tone.prepare(sample_rate / GRID as f32);
-        for o in [&mut self.pitch, &mut self.pitch2, &mut self.voice2, &mut self.predelay, &mut self.width, &mut self.dry_g, &mut self.freeze_in, &mut self.regen_amt, &mut self.input_amt, &mut self.bloom_s, &mut self.wet_level] {
+        for o in [&mut self.pitch, &mut self.pitch2, &mut self.voice2, &mut self.predelay, &mut self.width, &mut self.dry_g, &mut self.law_g, &mut self.freeze_in, &mut self.regen_amt, &mut self.input_amt, &mut self.bloom_s, &mut self.wet_level] {
             o.prepare(sample_rate);
         }
         for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate, &mut self.tail_in] {
@@ -611,7 +617,7 @@ impl Effect for Shimmer {
         for (i, e) in [(p::MIX, &mut self.mix), (p::DECAY, &mut self.decay), (p::SHIMMER, &mut self.shimmer), (p::HICUT, &mut self.hicut), (p::DUCK, &mut self.duck)] {
             e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
         }
-        for o in [&mut self.pitch, &mut self.pitch2, &mut self.voice2, &mut self.size, &mut self.predelay, &mut self.width, &mut self.dry_g, &mut self.freeze_in, &mut self.regen_amt, &mut self.input_amt, &mut self.bloom_s, &mut self.wet_level] {
+        for o in [&mut self.pitch, &mut self.pitch2, &mut self.voice2, &mut self.size, &mut self.predelay, &mut self.width, &mut self.dry_g, &mut self.law_g, &mut self.freeze_in, &mut self.regen_amt, &mut self.input_amt, &mut self.bloom_s, &mut self.wet_level] {
             o.settle();
         }
         self.space = idx(v[p::SPACE], 4);

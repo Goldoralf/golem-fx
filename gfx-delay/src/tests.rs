@@ -130,3 +130,40 @@ fn loop_pitch_climbs_each_repeat() {
     let f = zc / (seg.len() as f32 / SR);
     assert!((f / 880.0 - 1.0).abs() < 0.05, "{f} Hz");
 }
+
+#[test]
+fn bypassed_it_is_its_input_whatever_the_dry() {
+    // a scene that turns the block off must hear the guitar, even with `kill_dry` on (golem, 2026-12-14: silent scenes)
+    for trails in [0.0, 1.0] {
+        for (kill, mix) in [(1.0, 100.0), (0.0, 100.0), (0.0, 30.0)] {
+            let on = Settings::default().with(p::KILL_DRY, kill).with(p::MIX, mix).with(p::TRAILS, trails);
+            let x: Vec<f32> = (0..24000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect();
+            // loaded bypassed: the input from the first sample
+            let mut e = dl(on.with(p::BYPASS, 1.0));
+            let (mut l, mut r) = (x.clone(), x.clone());
+            run(&mut e, &mut l, &mut r);
+            let d = l.iter().zip(&x).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(d < 1e-5, "trails {trails} kill {kill} mix {mix}: {d} off the input");
+            // switched off while playing a silent line: back to the input, then `kill_dry` again once on
+            let mut e = dl(on);
+            let mut z = vec![0.0f32; 4800];
+            run(&mut e, &mut z.clone(), &mut z);
+            e.set(on.with(p::BYPASS, 1.0));
+            run(&mut e, &mut z.clone(), &mut z); // the input gate's fade: with trails on, what enters it still echoes
+            let (mut l, mut r) = (x.clone(), x.clone());
+            run(&mut e, &mut l, &mut r);
+            let d = l[4800..].iter().zip(&x[4800..]).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(d < 1e-4, "switched off, trails {trails} kill {kill} mix {mix}: {d} off the input");
+            if kill > 0.5 {
+                e.set(on);
+                let mut z = vec![0.0f32; 48000];
+                run(&mut e, &mut z.clone(), &mut z);
+                let mut l = vec![0.0f32; 64];
+                l[0] = 1.0;
+                let mut r = l.clone();
+                run(&mut e, &mut l, &mut r);
+                assert!(l[0].abs() < 1e-3, "kill_dry lost after a bypass: {}", l[0]);
+            }
+        }
+    }
+}

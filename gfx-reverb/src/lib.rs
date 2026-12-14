@@ -366,7 +366,8 @@ impl Reverb {
         self.drive.set_target(v[p::DRIVE]);
         // the dry level (dB; −60 = silent), killed for a parallel lane
         let dry = if v[p::DRY] <= -60.0 { 0.0 } else { 10f32.powf(v[p::DRY] / 20.0) };
-        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 { 0.0 } else { dry });
+        // a bypassed effect is its input: `kill_dry` (or a lowered dry) only holds while it plays
+        self.dry_g.set_target(if v[p::BYPASS] >= 0.5 { 1.0 } else if v[p::KILL_DRY] >= 0.5 { 0.0 } else { dry });
         // freeze: new notes stay out (Freeze) or still enter (Infinite)
         self.freeze_in.set_target(if idx(v[p::FREEZE], 3) == 1 { 0.0 } else { 1.0 });
         if Algo::ALL[idx(v[p::ALGO], 11)] != self.algo {

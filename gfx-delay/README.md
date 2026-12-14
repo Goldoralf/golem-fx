@@ -128,7 +128,7 @@ Catalogue ids kept; `time` keeps the catalogue's option order (options are appen
 | `stereo` | Stereo | e | Mono · Stereo · Ping-Pong · Dual | new | Mono | crossfade | | Dual: right time = left × `ratio` |
 | `ratio` | Dual Ratio | f | 0.5 – 2 × | new | 1.5 × | glide | | |
 | `width` | Width | f | 0 – 100 % | new | 100 % | 30 ms | | Wet only |
-| `kill_dry` | Kill Dry | b | off / on | new | off | 5 ms | | For parallel routing |
+| `kill_dry` | Kill Dry | b | off / on | new | off | 5 ms | | For parallel routing. Ignored in bypass: a bypassed effect is its input |
 | `hold` | Hold | b | off / on | new | off | 20 ms | ✓ | Freeze: input muted, loop gain 1, saturation bypassed |
 | `on` | On | b | off / on | new | on | §2 | | Bypass parameter with trails |
 | `trails` | Trails | b | off / on | new | on | — | | |

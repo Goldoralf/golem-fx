@@ -121,7 +121,7 @@ Catalogue ids kept; `pitch` widened so the octave is reachable.
 | `duck` | Ducking | f | 0 – 100 % | new | 0 % | ✓ | Wet ducked while playing |
 | `freeze` | Freeze | e | Off · Freeze · Infinite | new | Off | ✓ | Freeze = the pad holds, the climb stops (shifter out of the loop), new notes stay out; Infinite = the pad holds and new notes add to it |
 | `width` | Width | f | 0 – 100 % | new | 100 % | | |
-| `kill_dry` | Kill Dry | b | off / on | new | off | | Parallel lane |
+| `kill_dry` | Kill Dry | b | off / on | new | off | | Parallel lane. Ignored in bypass: a bypassed effect is its input |
 | `trails` | Trails | b | off / on | new | on | | |
 | `on` | On | b | off / on | new | on | | Bypass parameter with trails |
 | `wet_level` | Wet Level | f | −24 – +24 dB | new | 0 dB | | Wet gain. GxShimmiZita's wet is far hotter than a calibrated reverb (golem-rack: +10.5 dB overall at mix 30 %); golem can pin this at insert for preset loudness |
