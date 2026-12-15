@@ -2880,7 +2880,7 @@
       "width": "Stereo width of the tail (above 100 % = wider than the room)",
       "duck": "How much the tail drops while you play",
       "duck_release": "How fast the tail comes back once you stop",
-      "kill_dry": "Mutes the direct signal, for parallel routing",
+      "kill_dry": "Mutes the direct signal, for parallel routing; ignored in bypass",
       "bypass": "Bypass switch that lets the tail ring out when Trails is on",
       "trails": "When bypassed, let the tail already in the room decay naturally",
       "decay": "Time the tail takes to fall by 60 dB in the mid band",
@@ -2899,7 +2899,7 @@
       "detune": "Detunes the two sides apart for a wider, chorused shimmer",
       "size": "Scale of the reverb tank: bigger = slower, wider space",
       "bass_mult": "Low-frequency decay relative to the mid band",
-      "kill_dry": "Mutes the direct signal, for a parallel lane",
+      "kill_dry": "Mutes the direct signal, for a parallel lane; ignored in bypass",
       "wet_level": "Level of the shimmer tail"
     },
     "gfx-killswitch": {

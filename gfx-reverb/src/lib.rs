@@ -260,6 +260,8 @@ pub struct Reverb {
     wet_g: LinearRamp,
     freeze_in: OnePole,
     was_on: bool,
+    /// Bypassed with trails off and faded; the lines are cleared each time it changes.
+    stale: bool,
     transport: TransportInfo,
     era_rng: Rng,
     /// the tap tables are rebuilt only when what they depend on changes
@@ -330,6 +332,7 @@ impl Reverb {
             wet_g: LinearRamp::new(20.0, 1.0),
             freeze_in: OnePole::new(20.0, 1.0, 1e-6),
             was_on: true,
+            stale: false,
             transport: TransportInfo::default(),
             era_rng: Rng::new(0xE7A),
             taps_key: (u32::MAX, 0, 0),
@@ -564,9 +567,16 @@ impl Reverb {
             // the shimmer leaves the loop in freeze, or a frozen tail would climb forever
             self.shim_amt.set_target(if freeze == 0 && shimmer > 0.0 { shimmer.min(1.0) } else { 0.0 });
             let shim = self.shim_amt.next();
-            if wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails {
+            // trails off: the tail is cleared when the fade ends and when the bypass ends; in between nothing
+            // enters it (until 0.8.3 it was cleared on every sample: 29× real time)
+            if (wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails) != self.stale {
+                self.stale = !self.stale;
                 self.clear_tails();
                 self.clear_inputs();
+                if self.stale {
+                    // what the predelay still holds stays out
+                    self.tail_in.set_immediate(0.0);
+                }
             }
 
             let x0 = buffers[0][i];
@@ -950,6 +960,7 @@ impl Effect for Reverb {
         self.gate.set_immediate(1.0);
         let on = v[p::BYPASS] < 0.5;
         self.was_on = on;
+        self.stale = false;
         self.in_g.set_immediate(if on { 1.0 } else { 0.0 });
         self.wet_g.set_immediate(if on || v[p::TRAILS] >= 0.5 { 1.0 } else { 0.0 });
         for c in 0..2 {

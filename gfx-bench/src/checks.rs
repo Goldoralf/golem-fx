@@ -282,6 +282,37 @@ pub fn mono_stereo(name: &str, sr: f32, opts: &Options) -> CheckResult {
     CheckResult::new("mono / stereo", sr, d <= 1e-7, format!("max diff L/R vs mono {:.1} dB", db(d)))
 }
 
+/// Bypassed (trails off, where the effect has them), an effect costs no more than playing: 1 s of
+/// noise in blocks of 128, the best of two runs each. Until 0.8.3 Delay, Reverb and Shimmer cleared
+/// their lines on every sample of such a bypass (16–29× real time).
+pub fn bypass_cost(name: &str, sr: f32, opts: &Options) -> CheckResult {
+    let has = |id: &str| fresh(name, sr, 1, 128).params().iter().any(|p| p.id == id);
+    if !has("bypass") {
+        return CheckResult::new("bypass cost", sr, true, "no bypass parameter: skipped".into());
+    }
+    let x = vec![signals::pink(sr as usize, 0.1, 17)];
+    let time = |settings: &[(String, f32)]| {
+        (0..2)
+            .map(|_| {
+                let mut e = fresh(name, sr, 1, 128);
+                crate::apply_settings(e.as_mut(), settings);
+                let t = Instant::now();
+                let _ = run(e.as_mut(), &x, opts, sr, 128);
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let mut off = vec![("bypass".to_string(), 1.0)];
+    if has("trails") {
+        off.push(("trails".to_string(), 0.0));
+    }
+    let (playing, bypassed) = (time(&[]), time(&off));
+    // 5 µs per sample of slack: a cheap effect's two times are both noise
+    let pass = bypassed <= 5.0 * playing + 5e-6 * sr as f64;
+    let ns = 1e9 / sr as f64;
+    CheckResult::new("bypass cost", sr, pass, format!("bypassed {:.0} ns / sample, playing {:.0}", bypassed * ns, playing * ns))
+}
+
 /// CPU in ns per sample-frame (mono and stereo, blocks of 128, 10 s of noise at 48 kHz), with the
 /// effect's bench key if it has one.
 pub fn cpu(name: &str) -> (f64, f64) {
@@ -318,6 +349,7 @@ pub fn run_all(name: &str, opts: &Options) -> Vec<CheckResult> {
         v.push(extremes(name, sr, opts));
         v.push(param_steps(name, sr, opts));
         v.push(mono_stereo(name, sr, opts));
+        v.push(bypass_cost(name, sr, opts));
     }
     v
 }

@@ -167,3 +167,34 @@ fn bypassed_it_is_its_input_whatever_the_dry() {
         }
     }
 }
+
+#[test]
+fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
+    // until 0.8.3 the lines were cleared on every sample of such a bypass: 16× real time. Once is enough.
+    let base = Settings::default().with(p::KILL_DRY, 1.0).with(p::MIX, 100.0).with(p::TRAILS, 0.0);
+    let x: Vec<f32> = (0..48000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect();
+    let time = |s: Settings| {
+        let mut e = dl(s);
+        let (mut l, mut r) = (x.clone(), x.clone());
+        let t = std::time::Instant::now();
+        run(&mut e, &mut l, &mut r);
+        t.elapsed()
+    };
+    let (playing, bypassed) = (time(base), time(base.with(p::BYPASS, 1.0)));
+    assert!(bypassed < playing * 5 + std::time::Duration::from_millis(50), "bypassed {bypassed:?}, playing {playing:?}");
+    // played, switched off for a second of playing, then on: nothing of before the bypass comes back
+    let mut e = dl(base);
+    let (mut l, mut r) = (x.clone(), x.clone());
+    run(&mut e, &mut l, &mut r);
+    e.set(base.with(p::BYPASS, 1.0));
+    let (mut l, mut r) = (x.clone(), x.clone());
+    run(&mut e, &mut l, &mut r);
+    let d = l[4800..].iter().zip(&x[4800..]).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(d < 1e-4, "bypassed: {d} off the input");
+    e.set(base);
+    let mut l = vec![0.0f32; 24000];
+    let mut r = l.clone();
+    run(&mut e, &mut l, &mut r);
+    let pk = l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(pk < 1e-4, "an old tail after the bypass: {pk}");
+}

@@ -177,6 +177,8 @@ pub struct Shimmer {
     in_g: LinearRamp,
     wet_g: LinearRamp,
     was_on: bool,
+    /// Bypassed with trails off and faded; the lines are cleared each time it changes.
+    stale: bool,
     tail_in: LinearRamp,
     tone: OnePole,
     bloom_s: OnePole,
@@ -242,6 +244,7 @@ impl Shimmer {
             in_g: LinearRamp::new(5.0, 1.0),
             wet_g: LinearRamp::new(20.0, 1.0),
             was_on: true,
+            stale: false,
             tail_in: LinearRamp::new(20.0, 1.0),
             tone: OnePole::new(30.0, 50.0, 1e-3),
             bloom_s: OnePole::new(50.0, 70.0, 1e-4),
@@ -436,11 +439,18 @@ impl Shimmer {
             let wet_g = self.wet_g.next();
             let regen = self.regen_amt.next();
             let input_amt = self.input_amt.next();
-            let ti = self.tail_in.next();
             let bloom_v = self.bloom_s.next();
-            if wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails {
+            // trails off: the tail is cleared when the fade ends and when the bypass ends; in between nothing
+            // enters it (until 0.8.3 it was cleared on every sample: 17× real time)
+            if (wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails) != self.stale {
+                self.stale = !self.stale;
                 self.clear_tails();
+                if self.stale {
+                    // what the predelay still holds stays out
+                    self.tail_in.set_immediate(0.0);
+                }
             }
+            let ti = self.tail_in.next();
             let x0 = buffers[0][i];
             let x1 = if nch > 1 { buffers[1][i] } else { x0 };
             // ducking: 0 … 100 % → 0 … 18 dB under −30 dBFS of playing (idle when off)
@@ -630,6 +640,7 @@ impl Effect for Shimmer {
         self.gate.set_immediate(1.0);
         let on = v[p::BYPASS] < 0.5;
         self.was_on = on;
+        self.stale = false;
         self.in_g.set_immediate(if on { 1.0 } else { 0.0 });
         self.wet_g.set_immediate(if on || v[p::TRAILS] >= 0.5 { 1.0 } else { 0.0 });
         for c in 0..2 {

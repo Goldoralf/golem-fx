@@ -331,6 +331,8 @@ pub struct Delay {
     drift_t: f64,
     rng: Rng,
     was_on: bool,
+    /// Bypassed with trails off and faded; the lines are cleared each time it changes.
+    stale: bool,
     /// the loop colour's group delay at low frequencies (samples): the read heads come that much
     /// earlier, so the repeats land on the beat
     comp_d: f64,
@@ -385,6 +387,7 @@ impl Delay {
             drift_t: 0.0,
             rng: Rng::new(0xDE1A),
             was_on: true,
+            stale: false,
             comp_d: 0.0,
             ctrl: 0,
             clock: 0,
@@ -662,8 +665,10 @@ impl Delay {
             let hold = self.hold_g.next();
             let in_g = self.in_g.next() * (1.0 - hold);
             let wet_g = self.wet_g.next();
-            if wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails {
-                // trails off: once faded, the line is cleared
+            // trails off: the line is cleared when the fade ends and when the bypass ends (until 0.8.3 it was
+            // cleared on every sample in between: 16× real time)
+            if (wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails) != self.stale {
+                self.stale = !self.stale;
                 let t = self.target_samples();
                 for l in self.lp_.iter_mut() {
                     l.reset(t);
@@ -797,6 +802,7 @@ impl Effect for Delay {
         self.gate.set_immediate(1.0);
         let on = v[p::BYPASS] < 0.5;
         self.was_on = on;
+        self.stale = false;
         self.in_g.set_immediate(if on { 1.0 } else { 0.0 });
         self.wet_g.set_immediate(if on || v[p::TRAILS] >= 0.5 { 1.0 } else { 0.0 });
         let t = self.target_samples();

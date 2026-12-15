@@ -19582,7 +19582,7 @@
      "structural": false,
      "gesture": false,
      "depends": null,
-     "help": "Mutes the direct signal, for parallel routing"
+     "help": "Mutes the direct signal, for parallel routing; ignored in bypass"
     },
     "bypass": {
      "name": "Bypass",
@@ -21621,7 +21621,7 @@
      "structural": false,
      "gesture": false,
      "depends": null,
-     "help": "Mutes the direct signal, for a parallel lane"
+     "help": "Mutes the direct signal, for a parallel lane; ignored in bypass"
     },
     "trails": {
      "name": "Trails",

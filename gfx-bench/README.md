@@ -68,6 +68,7 @@ Outputs go to `bench-out/` (git-ignored). Renders are 32-bit float WAV.
 | Extreme values | every parameter at its min and max, input at +12 dBFS | no NaN / inf, output bounded |
 | CPU | ns per sample, mono and stereo, release build | below a per-effect budget; reported every run |
 | Mono / stereo | mono layout vs stereo layout with the same input on both channels | stereo L = R = mono output, unless the effect is stereo by nature |
+| Bypass cost | 1 s of noise bypassed (trails off, where the effect has them) against 1 s playing | bypassed ≤ 5 × playing + 5 µs per sample |
 
 ## 5. Effect suites
 
