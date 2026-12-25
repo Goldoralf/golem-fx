@@ -108,3 +108,93 @@ fn bass_keep_leaves_the_fundamental() {
     let db = 10.0 * (e(&y) / e(&x)).log10();
     assert!(db.abs() < 0.5, "{db:.2} dB at 41 Hz");
 }
+
+/// Settings that reach every path of the follower (responses Fast / Smooth / Opto, every source, the
+/// sensitivities, attack and release extremes) and of the filter, as (id, value) pairs.
+const NULL_SETTINGS: [&[(&str, f32)]; 14] = [
+    &[],
+    &[("response", 1.0)],
+    &[("response", 2.0), ("release", 900.0)],
+    &[("wah", 0.0), ("type", 0.0), ("poles", 1.0)],
+    &[("wah", 1.0), ("type", 1.0), ("attack", 0.5), ("release", 10.0)],
+    &[("type", 2.0), ("direction", 1.0), ("attack", 100.0), ("release", 2000.0)],
+    &[("type", 4.0), ("drive", 18.0), ("bass_keep", 120.0)],
+    &[("type", 5.0), ("response", 2.0), ("wah", 0.7)],
+    &[("source", 1.0), ("rate", 3.0)],
+    &[("source", 2.0), ("sync", 13.0)],
+    &[("source", 3.0), ("response", 1.0), ("wah", 0.55)],
+    &[("type", 0.0), ("peak", 20.0), ("low", 80.0), ("high", 6000.0), ("mix", 60.0), ("level", -6.0)],
+    &[("type", 3.0), ("peak", 0.5), ("response", 2.0), ("attack", 30.0), ("release", 40.0)],
+    &[("type", 1.0), ("poles", 1.0), ("drive", 24.0), ("wah", 0.15), ("response", 2.0)],
+];
+
+/// gfx-autowah's follower moved into gfx-dsp `envelope::RelativeWindow` (gfx-seqfilter, 2026-12-25): every
+/// setting above, mono and stereo, 44.1 – 192 kHz, plucks at −30 and −10 dBFS then silence (the slow level
+/// freezes under −70 dB), mid-render changes of sensitivity and response, renders bit for bit as before
+/// (FNV-1a of the f32 bits). The reference hash was taken on the code before the move.
+#[test]
+fn renders_are_bit_identical_to_before_the_relative_window_move() {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut fnv = |y: &[f32]| {
+        for v in y {
+            for b in v.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+    };
+    for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
+        let n = (sr * 2.4) as usize;
+        let per = (sr * 0.37) as usize;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                if i > n * 3 / 4 {
+                    return 0.0;
+                }
+                let amp = if i < n * 3 / 8 { 0.0316 } else { 0.316 };
+                let t = (i % per) as f32 / sr;
+                amp * (-t * 7.0).exp() * ((std::f32::consts::TAU * 196.0 * i as f32 / sr).sin() + 0.3 * (std::f32::consts::TAU * 1310.0 * i as f32 / sr).sin())
+            })
+            .collect();
+        for ps in NULL_SETTINGS.iter() {
+            for nch in [1usize, 2] {
+                let mut a = Autowah::new();
+                a.prepare(sr, 512, nch);
+                for &(id, v) in ps.iter() {
+                    a.set_param(id, v);
+                }
+                a.set_transport(gfx_dsp::transport::TransportInfo { tempo: Some(128.0), pos_beats: None, playing: false });
+                a.reset();
+                let mut l = x.clone();
+                let mut r: Vec<f32> = x.iter().map(|v| -0.6 * v).collect();
+                let mut start = 0usize;
+                let mut blk = 0usize;
+                while start < n {
+                    let len = [256usize, 97, 512, 33][blk % 4].min(n - start);
+                    match blk {
+                        40 => a.set_param("wah", 0.8),
+                        90 => a.set_param("release", 400.0),
+                        _ => {}
+                    }
+                    let (pl, pr) = (&mut l[start..start + len], &mut r[start..start + len]);
+                    if nch == 1 {
+                        a.process(&mut [pl]);
+                    } else {
+                        a.process(&mut [pl, pr]);
+                    }
+                    start += len;
+                    blk += 1;
+                }
+                fnv(&l);
+                if nch == 2 {
+                    fnv(&r);
+                }
+            }
+        }
+    }
+    println!("autowah render hash {h:#018x}");
+    assert_eq!(h, REFERENCE_HASH, "gfx-autowah's renders changed");
+}
+
+/// Taken on the code before the move (gfx-autowah as of 6ce6684).
+const REFERENCE_HASH: u64 = 0x26c1_0e58_607d_ba57;

@@ -72,3 +72,4 @@ gfx-dyneq = { path = "../gfx-dyneq", default-features = false }
 gfx-leveler = { path = "../gfx-leveler", default-features = false }
 gfx-arp = { path = "../gfx-arp", default-features = false }
 gfx-upright = { path = "../gfx-upright", default-features = false }
+gfx-seqfilter = { path = "../gfx-seqfilter", default-features = false }

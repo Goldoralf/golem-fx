@@ -941,6 +941,7 @@ dependencies = [
  "gfx-reverb",
  "gfx-ringmod",
  "gfx-rotary",
+ "gfx-seqfilter",
  "gfx-shem",
  "gfx-shimmer",
  "gfx-spectralcomp",
@@ -1382,6 +1383,16 @@ dependencies = [
  "gfx-dsp",
  "gfx-ui",
  "nih_plug",
+]
+
+[[package]]
+name = "gfx-seqfilter"
+version = "0.1.0"
+dependencies = [
+ "gfx-dsp",
+ "gfx-ui",
+ "nih_plug",
+ "realfft",
 ]
 
 [[package]]

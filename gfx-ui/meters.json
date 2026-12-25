@@ -63,6 +63,8 @@
                                 { "id": "roots", "kind": "bar", "label": "Notes", "min": 0, "max": 12 }] },
   "gfx-arp":         { "rows": [{ "id": "step", "kind": "bar", "label": "Step", "min": 0, "max": 16 },
                                 { "id": "note", "kind": "state", "label": "Note", "states": ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B", "—"] }] },
+  "gfx-seqfilter":   { "rows": [{ "id": "step", "kind": "bar", "label": "Step", "min": 0, "max": 16 },
+                                { "id": "fc", "kind": "value", "label": "Cutoff" }] },
   "gfx-spectralcomp": { "rows": [{ "id": "gr", "kind": "gr", "label": "Cut", "max": 24 },
                                  { "id": "lift_gr", "kind": "gr", "label": "Lift", "max": 24 },
                                  { "kind": "bands", "label": "Octaves", "ids": ["dyn_63", "dyn_125", "dyn_250", "dyn_500", "dyn_1k", "dyn_2k", "dyn_4k", "dyn_8k"],

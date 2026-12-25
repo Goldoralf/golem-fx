@@ -2147,6 +2147,54 @@
     "low_note"
    ],
    "presets": 14
+  },
+  "gfx-seqfilter": {
+   "crate": "gfx-seqfilter",
+   "name": "GoleM FX Seq Filter",
+   "blocks": [
+    "seq-filter"
+   ],
+   "purpose": "Resonant synth filter moved by a 16-step sequence (accents, slides), a synced LFO or sample & hold; envelope blend, musical self-oscillation.",
+   "roles": [
+    "guitar",
+    "bass",
+    "keys",
+    "drums",
+    "voice"
+   ],
+   "position": "pre-amp",
+   "position_note": "after fuzz / drive, before the amp; first in the lane for Pick restart or envelope; anywhere on keys and drums",
+   "pairs_well_with": [
+    {
+     "id": "gfx-fuzz",
+     "why": "a fuzz in front gives the resonant filter harmonics to carve: the acid / synth lead"
+    },
+    {
+     "id": "gfx-killswitch",
+     "why": "gate patterns and filter patterns on the same grid make a sequenced synth part"
+    },
+    {
+     "id": "gfx-delay",
+     "why": "synced repeats of a stepping filter fill the gaps between steps"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-autowah",
+     "why": "two moving filters fight; use env_amt here for an envelope on top of the steps"
+    },
+    {
+     "id": "gfx-wah",
+     "why": "a second sweeping filter blurs the pattern; source Off + EXP on cutoff is the synth wah"
+    }
+   ],
+   "cpu": "medium",
+   "cpu_note": "bench 48 kHz mono: 1.1-1.5 us/sample Ladder (4x oversampled), SVF and Clean less; ~0.9 us at 96 kHz",
+   "setup_only": [
+    "sens",
+    "sing"
+   ],
+   "presets": 14
   }
  },
  "rules": [
@@ -2215,7 +2263,8 @@
     "gfx-dyneq",
     "gfx-leveler",
     "gfx-arp",
-    "gfx-upright"
+    "gfx-upright",
+    "gfx-seqfilter"
    ]
   },
   {
@@ -2283,7 +2332,8 @@
     "gfx-dyneq",
     "gfx-leveler",
     "gfx-arp",
-    "gfx-upright"
+    "gfx-upright",
+    "gfx-seqfilter"
    ]
   },
   {
@@ -2319,7 +2369,8 @@
     "gfx-formant",
     "gfx-dyneq",
     "gfx-arp",
-    "gfx-upright"
+    "gfx-upright",
+    "gfx-seqfilter"
    ]
   },
   {

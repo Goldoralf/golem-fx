@@ -137,22 +137,33 @@ impl Lfo {
     #[inline]
     fn value_at(&self, p: f64) -> f32 {
         let v = match self.shape {
-            Shape::Sine => (TAU * p).sin(),
-            Shape::Triangle => tri(p),
-            Shape::Rounded => {
-                let t = tri(p);
-                1.5 * t - 0.5 * t * t * t
-            }
-            Shape::RampUp => 2.0 * p - 1.0,
-            Shape::RampDown => 1.0 - 2.0 * p,
-            Shape::Square => (12.0 * (TAU * p).sin()).tanh() / (12.0f64).tanh(),
             Shape::Random => {
                 // raised-cosine glide from the previous value to the held one across the cycle
                 let w = 0.5 - 0.5 * (std::f64::consts::PI * p).cos();
                 self.from + (self.held - self.from) * w
             }
+            s => shape_value(s, p),
         };
         v as f32
+    }
+}
+
+/// The value of a stateless shape at phase `p` (0 – 1), in f64 (gfx-seqfilter reads the shapes at its own
+/// clock's phase). The same arithmetic as [`Lfo::next`]. `Shape::Random` keeps state in an [`Lfo`]: here it
+/// reads 0.
+#[inline]
+pub fn shape_value(shape: Shape, p: f64) -> f64 {
+    match shape {
+        Shape::Sine => (TAU * p).sin(),
+        Shape::Triangle => tri(p),
+        Shape::Rounded => {
+            let t = tri(p);
+            1.5 * t - 0.5 * t * t * t
+        }
+        Shape::RampUp => 2.0 * p - 1.0,
+        Shape::RampDown => 1.0 - 2.0 * p,
+        Shape::Square => (12.0 * (TAU * p).sin()).tanh() / (12.0f64).tanh(),
+        Shape::Random => 0.0,
     }
 }
 

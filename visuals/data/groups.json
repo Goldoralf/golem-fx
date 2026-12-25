@@ -3026,6 +3026,97 @@
           "bypass"
         ]
       }
+    ],
+        "gfx-seqfilter": [
+      {
+        "id": "filter",
+        "name": "Filter",
+        "custom": null,
+        "params": [
+          "voice",
+          "poles",
+          "drive",
+          "sing",
+          "level",
+          "bass_keep"
+        ]
+      },
+      {
+        "id": "clock",
+        "name": "Clock",
+        "custom": null,
+        "params": [
+          "sync",
+          "rate",
+          "steps",
+          "swing",
+          "order",
+          "trigger",
+          "sens",
+          "restart"
+        ]
+      },
+      {
+        "id": "steps",
+        "name": "Steps",
+        "custom": null,
+        "params": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9",
+          "s10",
+          "s11",
+          "s12",
+          "s13",
+          "s14",
+          "s15",
+          "s16",
+          "pattern",
+          "accent",
+          "slide",
+          "quantize"
+        ]
+      },
+      {
+        "id": "shape",
+        "name": "Shape",
+        "custom": null,
+        "params": [
+          "slew",
+          "lfo_shape",
+          "contour",
+          "decay",
+          "accent_depth"
+        ]
+      },
+      {
+        "id": "envelope",
+        "name": "Envelope",
+        "custom": null,
+        "params": [
+          "env_amt",
+          "env_dest",
+          "env_sens",
+          "env_att",
+          "env_rel"
+        ]
+      },
+      {
+        "id": "output",
+        "name": "Output",
+        "custom": null,
+        "params": [
+          "stereo_phase",
+          "bypass",
+          "hold"
+        ]
+      }
     ]
   },
   "help": {
@@ -3583,6 +3674,61 @@
       "scale": "The scale the steps land in (Harmony = Scale)",
       "level": "Output level of the arpeggio",
       "pan": "Stereo: alternates the steps left and right by this much"
+    },
+        "gfx-seqfilter": {
+      "cutoff": "Base cutoff: the sequence, LFO and envelope move around it. On the expression pedal it transposes the whole pattern",
+      "reso": "Resonance. Ladder and SVF self-oscillate from 90 % (see Self-Osc); Clean stops at Q 20",
+      "depth": "Sequence: 100 % = the steps as written. LFO and Random: 4 octaves peak to peak at 100 %",
+      "mix": "Dry against filtered (linear crossfade)",
+      "source": "What moves the cutoff on the clock. Off: only contour, accents and envelope",
+      "type": "Filter response. Notch does not self-oscillate",
+      "voice": "Ladder: 4-stage transistor ladder, fat. SVF: 2-pole state-variable, bright and vocal. Clean: linear, no self-oscillation, lightest",
+      "poles": "12 or 24 dB per octave. Notch and Peak are 2-pole in SVF and Clean",
+      "drive": "Saturation into the filter, up to +24 dB, level-compensated",
+      "sing": "Above 90 % resonance: Gated rings only while you play; Free whistles on its own (setup only)",
+      "level": "Output level",
+      "bass_keep": "Below this frequency the signal stays dry and mono; 0 = off",
+      "sync": "Step length at the song tempo; Off = the Rate control",
+      "rate": "Steps per second when Sync is Off",
+      "steps": "Pattern length; also the LFO cycle (steps × step length)",
+      "swing": "Pairs of steps last longer then shorter, for a shuffle",
+      "order": "How the steps are walked: forward, reverse, ping-pong, random, pendulum or a random walk (seeded)",
+      "trigger": "What restarts the pattern at step 1: engaging, each pick, or the song's beat while the transport plays",
+      "sens": "Sensitivity of the pick detector (setup only)",
+      "restart": "Footswitch: restarts the pattern at step 1",
+      "pattern": "Which steps fire (one bit per step): a rest holds the previous cutoff",
+      "accent": "Which steps are accented: more contour, half its decay",
+      "slide": "Which steps slide: the next step glides to its value over its whole length",
+      "quantize": "Rounds step and random values to semitones (melodies at high resonance)",
+      "slew": "Glide between steps, in % of a step (1 ms minimum); 100 % = straight ramps, smooth random",
+      "lfo_shape": "LFO waveform (Source LFO)",
+      "contour": "Per-step envelope on the cutoff, up to +4 octaves",
+      "decay": "Contour's fall time",
+      "accent_depth": "Extra contour on accented steps (up to +2 octaves)",
+      "env_amt": "Playing dynamics on the cutoff (±4 octaves) or on the depth (Env Target)",
+      "env_dest": "Cutoff: an envelope filter on top. Depth: dig in for more sequence (negative: less)",
+      "env_sens": "Envelope window relative to your playing level",
+      "env_att": "Envelope attack",
+      "env_rel": "Envelope release",
+      "stereo_phase": "Right channel's offset in the pattern or the LFO (stereo only)",
+      "bypass": "Bypass switch, 5 ms crossfade",
+      "hold": "Footswitch: freezes the filter on the sounding step; the clock runs on",
+      "s1": "Cutoff offset of step 1 in semitones, scaled by Depth",
+      "s2": "Cutoff offset of step 2 in semitones, scaled by Depth",
+      "s3": "Cutoff offset of step 3 in semitones, scaled by Depth",
+      "s4": "Cutoff offset of step 4 in semitones, scaled by Depth",
+      "s5": "Cutoff offset of step 5 in semitones, scaled by Depth",
+      "s6": "Cutoff offset of step 6 in semitones, scaled by Depth",
+      "s7": "Cutoff offset of step 7 in semitones, scaled by Depth",
+      "s8": "Cutoff offset of step 8 in semitones, scaled by Depth",
+      "s9": "Cutoff offset of step 9 in semitones, scaled by Depth",
+      "s10": "Cutoff offset of step 10 in semitones, scaled by Depth",
+      "s11": "Cutoff offset of step 11 in semitones, scaled by Depth",
+      "s12": "Cutoff offset of step 12 in semitones, scaled by Depth",
+      "s13": "Cutoff offset of step 13 in semitones, scaled by Depth",
+      "s14": "Cutoff offset of step 14 in semitones, scaled by Depth",
+      "s15": "Cutoff offset of step 15 in semitones, scaled by Depth",
+      "s16": "Cutoff offset of step 16 in semitones, scaled by Depth"
     }
   },
   "depends": {
@@ -4189,6 +4335,84 @@
         "param": "harmony",
         "equals": "Scale"
       }
+    },
+        "gfx-seqfilter": {
+      "rate": {
+        "param": "sync",
+        "equals": "Off"
+      },
+      "sens": {
+        "param": "trigger",
+        "equals": "Pick"
+      },
+      "lfo_shape": {
+        "param": "source",
+        "equals": "LFO"
+      },
+      "s1": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s2": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s3": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s4": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s5": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s6": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s7": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s8": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s9": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s10": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s11": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s12": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s13": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s14": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s15": {
+        "param": "source",
+        "equals": "Sequence"
+      },
+      "s16": {
+        "param": "source",
+        "equals": "Sequence"
+      }
     }
   },
   "gestures": {
@@ -4202,6 +4426,7 @@
     "gfx-grains": ["freeze"],
     "gfx-sustainer": ["feed"],
     "gfx-leveler": ["freeze"],
-        "gfx-arp": ["hold"]
+        "gfx-arp": ["hold"],
+        "gfx-seqfilter": ["hold"]
   }
 }

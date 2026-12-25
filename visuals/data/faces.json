@@ -1070,6 +1070,23 @@
    ],
    "category": "filter",
    "color": "#16130f"
+  },
+  "gfx-seqfilter": {
+   "name": "Seq Filter",
+   "blocks": [
+    "seq-filter"
+   ],
+   "knobs": [
+    "cutoff",
+    "reso",
+    "depth",
+    "mix"
+   ],
+   "selectors": [
+    "source",
+    "type"
+   ],
+   "category": "filter"
   }
  }
 }
