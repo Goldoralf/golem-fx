@@ -6,6 +6,7 @@
 
 pub mod checks;
 pub mod leveler;
+pub mod upright;
 pub mod selftest;
 pub mod signals;
 pub mod wav;
@@ -13,7 +14,7 @@ pub mod wav;
 use gfx_dsp::Effect;
 
 /// Every effect the bench knows, by crate name.
-pub const EFFECTS: &[&str] = &["gfx-boost", "gfx-gate", "gfx-comp", "gfx-limiter", "gfx-eq", "gfx-deesser", "gfx-wah", "gfx-autowah", "gfx-tremolo", "gfx-vibrato", "gfx-chorus", "gfx-flanger", "gfx-phaser", "gfx-rotary", "gfx-drive", "gfx-delay", "gfx-reverb", "gfx-shimmer", "gfx-killswitch", "gfx-octaver", "gfx-pitch", "gfx-pitch-poly", "gfx-pitch-classic", "gfx-detune", "gfx-gapmeter", "gfx-met", "gfx-emet", "gfx-shem", "gfx-golem", "gfx-glitch", "gfx-geq", "gfx-freqshift", "gfx-swell", "gfx-crusher", "gfx-ringmod", "gfx-bassdi", "gfx-tape", "gfx-grit", "gfx-dist", "gfx-transient", "gfx-mbcomp", "gfx-widener", "gfx-ducker", "gfx-fuzz", "gfx-octafuzz", "gfx-tuner", "gfx-cab", "gfx-irfx", "gfx-correct", "gfx-vocoder", "gfx-acoustic", "gfx-radio", "gfx-stretch", "gfx-grains", "gfx-sustainer", "gfx-polysynth", "gfx-organ", "gfx-spectralcomp", "gfx-morph", "gfx-formant", "gfx-dyneq", "gfx-leveler", "gfx-leveler-level", "gfx-arp"];
+pub const EFFECTS: &[&str] = &["gfx-boost", "gfx-gate", "gfx-comp", "gfx-limiter", "gfx-eq", "gfx-deesser", "gfx-wah", "gfx-autowah", "gfx-tremolo", "gfx-vibrato", "gfx-chorus", "gfx-flanger", "gfx-phaser", "gfx-rotary", "gfx-drive", "gfx-delay", "gfx-reverb", "gfx-shimmer", "gfx-killswitch", "gfx-octaver", "gfx-pitch", "gfx-pitch-poly", "gfx-pitch-classic", "gfx-detune", "gfx-gapmeter", "gfx-met", "gfx-emet", "gfx-shem", "gfx-golem", "gfx-glitch", "gfx-geq", "gfx-freqshift", "gfx-swell", "gfx-crusher", "gfx-ringmod", "gfx-bassdi", "gfx-tape", "gfx-grit", "gfx-dist", "gfx-transient", "gfx-mbcomp", "gfx-widener", "gfx-ducker", "gfx-fuzz", "gfx-octafuzz", "gfx-tuner", "gfx-cab", "gfx-irfx", "gfx-correct", "gfx-vocoder", "gfx-acoustic", "gfx-radio", "gfx-stretch", "gfx-grains", "gfx-sustainer", "gfx-polysynth", "gfx-organ", "gfx-spectralcomp", "gfx-morph", "gfx-formant", "gfx-dyneq", "gfx-leveler", "gfx-leveler-level", "gfx-arp", "gfx-upright"];
 
 pub fn make(name: &str) -> Option<Box<dyn Effect>> {
     match name {
@@ -91,6 +92,7 @@ pub fn make(name: &str) -> Option<Box<dyn Effect>> {
             l.set_param("detect", 1.0);
             Some(Box::new(l))
         }
+        "gfx-upright" | "bass-sim" => Some(Box::new(gfx_upright::Upright::new())),
         // the bench's own faulty effects (selftest.rs)
         "_hard-gain" => Some(Box::new(selftest::HardGain::default())),
         "_sloppy" => Some(Box::new(selftest::Sloppy::default())),
@@ -431,6 +433,12 @@ pub fn options(name: &str) -> checks::Options {
         // README §5: the common checks run with a key, so `b<n>_sc` Key Band / Key Wide are exercised by
         // the extreme-value and parameter-step checks (the default sources, Band, never read it)
         o.key = Some(signals::key_bursts);
+    }
+    if matches!(name, "gfx-upright" | "bass-sim") {
+        // the Upright body is a FIR (gfx-dsp `body`): no single correlation peak; no delay line,
+        // reported 0 (README As coded). 2 / 2 hears the body's second channel (`width`)
+        o.skip_latency = true;
+        o.stereo_by_nature = true;
     }
     if matches!(name, "gfx-drive" | "drive") {
         // 4× minimum-phase oversampling: ~6 samples of group delay, no delay line, not reported (README §3)

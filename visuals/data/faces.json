@@ -1052,6 +1052,24 @@
     "sync"
    ],
    "category": "pitch"
+  },
+  "gfx-upright": {
+   "name": "Upright",
+   "blocks": [
+    "bass-sim"
+   ],
+   "knobs": [
+    "growl",
+    "decay",
+    "body",
+    "attack",
+    "mix"
+   ],
+   "selectors": [
+    "model"
+   ],
+   "category": "filter",
+   "color": "#16130f"
   }
  }
 }

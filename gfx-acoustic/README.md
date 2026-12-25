@@ -24,7 +24,8 @@ gfx-fuzz's 13 tests and its bench, 28 / 28, unchanged), new `fir.rs` (direct-for
 AVX2 + FMA dot product with runtime detection and a portable fallback, kernel blend, windowed-sinc and
 causal kernel resampling; 6 tests), new `filterbank.rs` (gfx-octaver's ERB bank, octave up; 3 tests).
 Here: `lib.rs` (the processor, `PARAMS`, the voicings, source paths, 12-string, room), `body.rs` (the
-body engine), `decay.rs`, `bodies.rs` and `data/bodies.f32` (generated), `plugin.rs` (class id
+kernels; the body engine itself moved to gfx-dsp `body` on 2026-12-25 for gfx-upright, renders
+bit-identical: `renders_are_bit_identical_to_before_the_body_move`), `decay.rs`, `bodies.rs` and `data/bodies.f32` (generated), `plugin.rs` (class id
 `GoleMFxAcoustic1`, mono 1 / 1 then 2 / 2, latency 0, read-only `gr`), `tests.rs` (17 behaviour tests,
 1 timing), `tools/body_fit.py` (the offline fit, §2.6), `NOTICE`.
 
@@ -658,8 +659,10 @@ Model names are generic. No maker's name appears on the pedal or in preset names
    played estimate. It is a diagnostic, not the data (the 1999 study found the played estimate better).
 
 A bass → upright-bass model needs the same protocol on an upright with a magnetic bass pickup (Rau 2018
-used an upright with contact sensors). It is **phase 2**: `Upright` will be appended to `model` when
-voiced (§7).
+used an upright with contact sensors). It was **phase 2**: `Upright` was to be appended to `model` when
+voiced (§7). **Dropped (Raph, 2026-12-25)**: the upright (and the fretless) is gfx-upright's job, a bass
+pedal of its own (block `bass-sim`) that reuses this crate's body engine (moved to gfx-dsp `body`) and
+its Jumbo table; `Upright` is never appended here.
 
 ### 2.7 Piezo source: restoring the body (`pickup` = Piezo)
 
@@ -848,7 +851,7 @@ linear (contract); enums only grow at the end.
   - `amp` is offered to guitar, line and bass lanes, never to voice, keys or drums, which is right for
     this block.
   - `preamp` would be offered on voice and drum lanes; `cab` would invite an amp in front of it.
-  - "roles" gains "bass" with the Upright model (phase 2).
+  - "roles" gains "bass" with the Upright model (phase 2; dropped 2026-12-25: gfx-upright).
 - **Crate hue: rosewood `#552210`** (`METAL_CRATE_HUE['gfx-acoustic']`). The `amp` family has no
   METAL_HUE (its blocks are drawn as amps, not metal pedals), so the hue is the crate's.
   - Hue 16°, saturation 68 % (HSL), lightness 20 %: a dark, saturated wood, with no grey mixed in.
@@ -988,7 +991,7 @@ noise are physics a mono DI does not carry (§1.6).
    the owner (the site refused the review's requests).
 7. **Mores near-field mics**: a fixed tilt toward the IEM classical guitar's studio-mic spectrum (§2.6).
    The Classical model's `mic` keeps the same three names.
-8. **Upright bass**: phase 2, as proposed. Rau 2018's own material is not licensed for reuse [U]; it needs
+8. **Upright bass**: phase 2, as proposed (dropped 2026-12-25: gfx-upright, block `bass-sim`, does it). Rau 2018's own material is not licensed for reuse [U]; it needs
    our measurement.
 9. **Pick / finger-noise layer**: not in v1. Prototype only if the solo listening row names the missing
    noise before anything else.
@@ -1043,7 +1046,7 @@ compressor and room; ids, linear ranges, relative `body` / `top` / `decay`, no m
 mono first; `mix` law; generic model names; the glyph.
 
 Coverage: against the AC-3, the IR pedals, Aura and Helix, nothing a player uses is missing. Left out on
-purpose, first candidates to append: a `User` body (IR file), `Upright`, a finger-noise layer, a second
+purpose, first candidates to append: a `User` body (IR file), a finger-noise layer, a second
 measured piezo curve.
 
 Not re-verified at review (as the survey marks them): the Fishman, LR Baggs, Helix, Fractal and forum

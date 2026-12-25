@@ -906,3 +906,57 @@ fn other_sample_rates() {
         assert_eq!(render(&x).len(), 1, "{sr} noise");
     }
 }
+
+/// A legato line for the `PitchJump::set_times` null (gfx-upright, 2026-12-25): a string whose pitch
+/// steps every 0.4 s with a continuous phase (hammer-ons, pull-offs, a fifth, an octave), re-plucked
+/// every 1.6 s, partials 1 – 10 decaying, noise at −100 dBFS.
+fn legato_line_for_null(sr: f64, secs: f64) -> Vec<f32> {
+    let steps = [55.0, 61.74, 55.0, 82.41, 92.5, 82.41, 164.81, 110.0, 123.47, 146.83, 110.0, 73.42];
+    let n = (sr * secs) as usize;
+    let mut ph = 0.0f64;
+    let mut seed = 0x9e3779b97f4a7c15u64;
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / sr;
+            let f = steps[((t / 0.4) as usize) % steps.len()];
+            ph += f / sr;
+            let tp = t % 1.6;
+            let mut s = 0.0;
+            for k in 1..=10 {
+                s += (std::f64::consts::TAU * ph * k as f64).sin() / k as f64 * (-tp * (1.0 + 0.6 * k as f64)).exp();
+            }
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let w = (seed >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0;
+            (0.3 * s + 1e-5 * w) as f32
+        })
+        .collect()
+}
+
+fn fnv_into(h: &mut u64, y: &[f32]) {
+    for v in y {
+        for b in v.to_bits().to_le_bytes() {
+            *h ^= b as u64;
+            *h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+}
+
+/// gfx-dsp `PitchJump` gained `set_times` (gfx-upright, 2026-12-25), its defaults today's constants:
+/// gfx-swell renders bit for bit as before (the constant was taken on the build before it).
+#[test]
+fn renders_are_bit_identical_to_before_pitchjump_set_times() {
+    let mut h = 0xcbf29ce484222325u64;
+    let x = legato_line_for_null(SR as f64, 5.0);
+    for (legato, source) in [(50.0, 0.0), (100.0, 0.0), (80.0, 1.0)] {
+        let mut s = with(&[("legato", legato), ("source", source)]);
+        let (y, ev) = run(&mut s, &x);
+        fnv_into(&mut h, &y);
+        h ^= ev.len() as u64;
+    }
+    eprintln!("set_times null hash {h:#018x}");
+    assert_eq!(h, SET_TIMES_HASH);
+}
+
+const SET_TIMES_HASH: u64 = 0x56feff8064dbd283;

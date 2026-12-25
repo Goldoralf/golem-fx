@@ -412,10 +412,14 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-organ': '#20226a',
     // neon mint: a step sequencer's lit LEDs (gfx-arp's design and review: ΔE*ab 33 from modulation's
     // green, 47 from the cab teal, 54 from gfx-glitch's lime, 78 from gfx-seqfilter's chartreuse)
-    'gfx-arp': '#00ffb0' };
+    'gfx-arp': '#00ffb0',
+    // ebony: the fingerboard of an upright and of a lined fretless, black anodized (gfx-upright's design:
+    // ΔE*ab 33 from gfx-acoustic's rosewood; told from the blackwork family by the satin metal, the
+    // f-holes and the warm rune)
+    'gfx-upright': '#16130f' };
   const THRASH_HUE = { drive: '#c8160e' };
   // the rune's light where the body's own hue would glow too dull
-  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840' };
+  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840', 'gfx-upright': '#ead9b0' };
   const MOTIF = {
     'gfx-drive': 'flames', 'gfx-boost': 'chevrons', 'gfx-gate': 'barbed', 'gfx-comp': 'clamp', 'gfx-limiter': 'clamp',
     'gfx-deesser': 'clamp', 'gfx-wah': 'crescent', 'gfx-autowah': 'crescent', 'gfx-eq': 'curve', 'gfx-tremolo': 'pulse',
@@ -455,14 +459,15 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-organ': 'drawbars',
     'gfx-dyneq': 'flex',
     'gfx-leveler': 'rider',
-    'gfx-arp': 'arp' };
+    'gfx-arp': 'arp',
+    'gfx-upright': 'fholes' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
   const FAMILY_FINISH = { drive: 'thrash', dynamics: 'thrash', utility: 'thrash', lofi: 'thrash' };
   // the high-gain companions (Fortin's role) and the vocal doubler have their own black finish
   // the swell removes attacks (violins, pads): anodized, against the dynamics family's thrash
-  const CRATE_FINISH = { 'gfx-killswitch': 'thrash', 'gfx-gapmeter': 'anodized', 'gfx-swell': 'anodized', 'gfx-tape': 'anodized', 'gfx-widener': 'anodized', 'gfx-fuzz': 'anodized', 'gfx-octafuzz': 'anodized', 'gfx-tuner': 'anodized', 'gfx-correct': 'anodized', 'gfx-met': 'blackwork', 'gfx-emet': 'blackwork', 'gfx-shem': 'blackwork', 'gfx-golem': 'blackwork', 'gfx-acoustic': 'anodized', 'gfx-radio': 'thrash', 'gfx-polysynth': 'anodized', 'gfx-organ': 'anodized', 'gfx-leveler': 'anodized' };
+  const CRATE_FINISH = { 'gfx-killswitch': 'thrash', 'gfx-gapmeter': 'anodized', 'gfx-swell': 'anodized', 'gfx-tape': 'anodized', 'gfx-widener': 'anodized', 'gfx-fuzz': 'anodized', 'gfx-octafuzz': 'anodized', 'gfx-tuner': 'anodized', 'gfx-correct': 'anodized', 'gfx-met': 'blackwork', 'gfx-emet': 'blackwork', 'gfx-shem': 'blackwork', 'gfx-golem': 'blackwork', 'gfx-acoustic': 'anodized', 'gfx-radio': 'thrash', 'gfx-polysynth': 'anodized', 'gfx-organ': 'anodized', 'gfx-leveler': 'anodized', 'gfx-upright': 'anodized' };
   const finishFor = spec => CRATE_FINISH[spec.crate] || FAMILY_FINISH[spec.category] || 'anodized';
   let metalCount = 0;
   const f1 = v => (+v).toFixed(1);
@@ -1116,6 +1121,27 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
             line(`M${f1(xd + s * 3)} ${f1(y - 3.5)}V${f1(y + 3.5)}`);
           }
         }));
+        break;
+      }
+      case 'fholes': {
+        // the upright's two f-holes flanking the rune (gfx-upright): mirror images at
+        // x_f = clamp(cx ∓ (cw / 2 + 13), 11, W − 11) from cy − 26 to cy + 26, each an S of two cubics
+        // (swing ±5), an upper eye r 2.6 on the inner side, a larger lower eye r 3.2 on the outer side,
+        // the waist's nick (a 5-unit tick, .7); a string at cx ± (cw / 2 + 4) where it clears the swing
+        // by 3 (|x − x_f| ≥ 8), .35
+        const yt = cy - 26, yb = cy + 26, ym = cy;
+        [-1, 1].forEach(s => {
+          const xf = Math.min(W - 11, Math.max(11, cx + s * (cw / 2 + 13)));
+          const xi = xf - s * 3, xo = xf + s * 3;
+          const circ = (x, y, r) => `M${f1(x - r)} ${f1(y)}a${r} ${r} 0 1 0 ${f1(2 * r)} 0a${r} ${r} 0 1 0 ${f1(-2 * r)} 0Z`;
+          line(`M${f1(xi)} ${f1(yt + 2.6)}C${f1(xi + s * 5)} ${f1(yt + 12)} ${f1(xf + s * 5)} ${f1(ym - 8)} ${f1(xf)} ${f1(ym)}` +
+               `C${f1(xf - s * 5)} ${f1(ym + 8)} ${f1(xo - s * 5)} ${f1(yb - 12)} ${f1(xo)} ${f1(yb - 3.2)}`);
+          line(circ(xi, yt, 2.6));
+          line(circ(xo, yb, 3.2));
+          line(`M${f1(xf - 2.5)} ${f1(ym)}H${f1(xf + 2.5)}`, .7);
+          const xs = cx + s * (cw / 2 + 4);
+          if (Math.abs(xs - xf) >= 8) line(`M${f1(xs)} 0V${H}`, .35);
+        });
         break;
       }
       case 'rosette': {

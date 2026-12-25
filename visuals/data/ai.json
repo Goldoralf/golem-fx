@@ -1729,6 +1729,49 @@
     "range",
     "align"
    ]
+  },
+  "gfx-upright": {
+   "purpose": "Turns a fretted electric bass DI into an upright (steel or gut slap), a fretless with its mwah, an acoustic bass guitar or a foam-muted bass.",
+   "roles": [
+    "bass"
+   ],
+   "position": "input",
+   "position_note": "First on the clean bass DI, before comp, drive, octaver and the bass amp/DI; reverb after.",
+   "pairs_well_with": [
+    {
+     "id": "gfx-bassdi",
+     "why": "A clean bass DI stage after it (low drive, cab Smooth) gives the stage upright or fretless rig"
+    },
+    {
+     "id": "gfx-reverb",
+     "why": "A small room after the upright models places the instrument; the pedal has no room of its own"
+    },
+    {
+     "id": "gfx-comp",
+     "why": "Evens a fretless melody after it; the Upright models want little compression"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-drive",
+     "why": "Drive before it hides the plucks and pitch it reads; put any drive after it"
+    },
+    {
+     "id": "gfx-acoustic",
+     "why": "A second body model; it is a guitar pedal"
+    },
+    {
+     "id": "gfx-octaver",
+     "why": "An octave before it confuses the pitch and onset detection"
+    }
+   ],
+   "cpu": "light",
+   "cpu_note": "gfx-bench 48 kHz mono: about 0.9-1.4 µs/sample (Upright), 0.9-1.2 (Fretless, Muted); 2/2 worst 2.8-3.0 µs",
+   "setup_only": [
+    "pickup",
+    "pickup_pos",
+    "low_note"
+   ]
   }
  },
  "rules": [
@@ -1796,7 +1839,8 @@
     "gfx-formant",
     "gfx-dyneq",
     "gfx-leveler",
-    "gfx-arp"
+    "gfx-arp",
+    "gfx-upright"
    ]
   },
   {
@@ -1863,7 +1907,8 @@
     "gfx-formant",
     "gfx-dyneq",
     "gfx-leveler",
-    "gfx-arp"
+    "gfx-arp",
+    "gfx-upright"
    ]
   },
   {
@@ -1898,7 +1943,8 @@
     "gfx-morph",
     "gfx-formant",
     "gfx-dyneq",
-    "gfx-arp"
+    "gfx-arp",
+    "gfx-upright"
    ]
   },
   {

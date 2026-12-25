@@ -1,10 +1,16 @@
 # gfx-upright
 
-> **Status: DESIGN, reviewed** (2026-12-25, Claude Opus 5.5; reviewed the same day by Claude Fable 5.2:
-> the body below carries the review's corrections, and "Review (Fable 5.2, 2026-12-25)" at the end lists
-> them, the decisions that override the first draft, the gate and what stays open). Not coded. Roadmap 0.8, "Plus tard",
-> Basse: "simulateur de contrebasse / fretless". Working crate `gfx-upright`, displayed **"GoleM FX
-> Upright"**, proposed golem block type **`upright-bass`** (new). This directory holds this document only.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the design below (written by Claude Opus 5.5,
+> reviewed the same day by Claude Fable 5.2: the Review at the end, whose decisions override the body).
+> Displayed **"GoleM FX Upright"**, catalogue name "Upright / Fretless", VST3 class id `GoleMFxUpright01`,
+> golem block **`bass-sim`** (Raph, 2026-12-25), category `filter`. Roadmap 0.8, "Plus tard", Basse:
+> "simulateur de contrebasse / fretless". **The release of the Upright and Muted models waits for gate 1 on
+> Raph's annotated bass takes** (the runner is coded on file paths and was run on golem's three bass DIs);
+> the code, the bench and the plugin are done. Measured (details in **As coded**, at the end): §9's rows
+> green on synthetic notes (T60 per band within ±15 % on 114 partials, every repeated note re-armed, beats
+> 1.00 dB in for 0.98 out); latency 0; gfx-bench check 32 / 32 at 44.1 – 192 kHz; CPU about 0.9 – 1.4 µs /
+> sample mono at 48 kHz (over the design's estimate, said below); K table within 0.1 LU of bypass on the
+> bass DIs; the 14 presets within −1.6 … +1.0 dB of bypass.
 > Figures marked **[P]** come from a small measurement script run on golem's bass DIs for this design
 > (§1.5); everything else is a source **[V]**, a manufacturer page **[M]**, a forum opinion **[F]**, an
 > inference **[I]**, our calculation **[A]** or unverified **[U]**.
@@ -680,7 +686,7 @@ parameter (models own their voicing; `growl`, `decay`, `attack`, `body`, `top` a
 
 ### 3.1 Front panel (the face)
 
-| id | Name | Type | Range | Default | Unit | Smooth | EXP | Help |
+| id | Name | Type | Range | Default | Unit | Smooth | EXP | Role |
 |---|---|---|---|---|---|---|---|---|
 | `model` | Model | enum | Upright · Gut Upright · Fretless · Fretless Flat · Acoustic Bass · Muted | Upright | — | 30 ms crossfade | | The instrument: owns attack, growl, decay, source and body voicings |
 | `growl` | Growl | float | 0 – 100 | 50 | % | exp_smooth | ✓ | The string on the fingerboard: an upright's growl, a fretless's mwah. 0 = off, 50 = the model's, 100 = double |
@@ -691,7 +697,7 @@ parameter (models own their voicing; `growl`, `decay`, `attack`, `body`, `top` a
 
 ### 3.2 Expert
 
-| id | Name | Type | Range | Default | Unit | Smooth | EXP | Help |
+| id | Name | Type | Range | Default | Unit | Smooth | EXP | Role |
 |---|---|---|---|---|---|---|---|---|
 | `pickup` | Pickup | enum | Single Coil · Humbucker · P-90 · Active · Piezo | Single Coil | — | 30 ms | | **setup_only**. The bass's pickup (J = Single Coil, P / MM = Humbucker); acoustic models only |
 | `pickup_pos` | Pickup Position | enum | Neck · Middle · Bridge · Neck + Middle · Middle + Bridge · Neck + Bridge | Neck | — | 30 ms | | **setup_only**. Position shelf to the bridge force (§2.3); acoustic models only |
@@ -739,7 +745,7 @@ Read-only meters: `gr` (0 – 30 dB, shared id), `state` (0 silent · 1 attack �
 - **Catalogue entry (proposal for golem-rack, its next catalogue version; v52 is current)**:
 
   ```json
-  {"type": "upright-bass", "name": "Upright / Fretless", "category": "filter", "engine": "plugin",
+  {"type": "bass-sim", "name": "Upright / Fretless", "category": "filter", "engine": "plugin",
    "plugin": "VST3: GoleM FX Upright (GoleM)", "short": "Upright", "color": "#16130f", "roles": ["bass"],
    "params": [
      {"id": "model", "name": "Model", "type": "enum", "options": ["Upright", "Gut Upright", "Fretless", "Fretless Flat", "Acoustic Bass", "Muted"], "default": "Upright"},
@@ -768,31 +774,31 @@ Read-only meters: `gr` (0 – 30 dB, shared id), `state` (0 silent · 1 attack �
 
 ## 5. Factory presets (`presets/gfx-upright.json`)
 
-`type` is `upright-bass` for all; `level_db` 0 (levelled before the tag with `tools/preset-levels.py`,
+`type` is `bass-sim` for all; `level_db` 0 (levelled before the tag with `tools/preset-levels.py`,
 **given the bass DIs**: its default DIs are the guitar's `clean` and `funk`, so pass
 `~/golem/library/di-refs/bass/finger` and `pick` converted to WAV as arguments).
 References are "in the spirit of" (`verified: false`) unless sourced.
 
 ```json
 [
- {"id": "upright-walking", "type": "upright-bass", "name": "Walking upright", "desc": "Steel-string upright pizzicato: thump, short woody notes, weak low fundamentals, light growl", "inst": "bass", "genres": ["jazz"], "subgenres": ["straight-ahead-jazz", "hard-bop"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Ray Brown", "why": "round, swinging steel-string pizzicato walking lines", "verified": false}], "level_db": 0, "tags": ["warm", "vintage"], "default": true, "params": {"model": "Upright", "growl": 50, "decay": 50, "body": 50, "attack": 50, "mix": 100}, "notes": "The model at its own voicing; neck pickup, fingers"},
- {"id": "upright-ballad", "type": "upright-bass", "name": "Ballad upright", "desc": "Upright with longer notes and more body, soft attack, gently compressed for slow tempos", "inst": "bass", "genres": ["jazz"], "subgenres": ["cool-jazz", "vocal-jazz"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["warm", "subtle"], "default": false, "params": {"model": "Upright", "growl": 30, "decay": 35, "body": 62, "attack": 40, "comp": 20}},
- {"id": "upright-hard-growl", "type": "upright-bass", "name": "Hard-plucked growl", "desc": "Upright with a strong fingerboard growl on hard plucks and a forward attack", "inst": "bass", "genres": ["jazz"], "subgenres": ["post-bop", "hard-bop"], "gain": "clean", "use": "solo", "refs": [{"artist": "Charles Mingus", "why": "hard, growling pizzicato attack", "verified": false}], "level_db": 0, "tags": ["aggressive", "vintage"], "default": false, "params": {"model": "Upright", "growl": 85, "decay": 50, "body": 50, "attack": 70, "growl_pitch": 45}},
- {"id": "upright-stage-piezo", "type": "upright-bass", "name": "Stage upright (mic + piezo)", "desc": "Upright with a bridge piezo blended in, lows trimmed and light comp for a loud stage", "inst": "bass", "genres": ["folk", "jazz"], "subgenres": ["contemporary-folk", "indie-folk"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["modern"], "default": false, "params": {"model": "Upright", "piezo": 50, "low_cut": 45, "comp": 30, "body": 45}},
- {"id": "rockabilly-slap", "type": "upright-bass", "name": "Rockabilly slap", "desc": "Gut-string upright with a fingerboard snap on every pluck, very short notes, big thump", "inst": "bass", "genres": ["rock", "punk"], "subgenres": ["rockabilly", "psychobilly"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Stray Cats", "song": "Rock This Town", "why": "slapped upright driving a rockabilly trio", "verified": false}], "level_db": 0, "tags": ["vintage", "tight"], "default": false, "params": {"model": "Gut Upright", "slap": 70, "attack": 65, "decay": 55, "growl": 40}},
- {"id": "bluegrass-thump", "type": "upright-bass", "name": "Bluegrass thump", "desc": "Gut-string upright, round thump on the beat, short notes, a little snap", "inst": "bass", "genres": ["folk"], "subgenres": ["bluegrass", "americana"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["warm", "vintage"], "default": false, "params": {"model": "Gut Upright", "slap": 15, "growl": 30, "body": 60, "attack": 55}},
- {"id": "fretless-mwah", "type": "upright-bass", "name": "Fretless mwah", "desc": "Fretless roundwound: no fret clank, soft attack then a down-sweeping mwah, singing upper mids", "inst": "bass", "genres": ["jazz"], "subgenres": ["jazz-fusion", "jazz-funk"], "gain": "clean", "use": "lead", "refs": [{"artist": "Jaco Pastorius", "song": "Continuum", "why": "fretless roundwound mwah on held melodic notes", "verified": false}], "level_db": 0, "tags": ["bright"], "default": false, "params": {"model": "Fretless", "growl": 55, "decay": 50, "attack": 50}, "notes": "Bridge pickup works best; the mwah shows on held notes"},
- {"id": "fretless-singing-lead", "type": "upright-bass", "name": "Singing fretless lead", "desc": "Fretless with strong mwah and longer upper-mid sustain, compressed for melodies", "inst": "bass", "genres": ["pop", "rnb"], "subgenres": ["sophisti-pop", "blue-eyed-soul"], "gain": "clean", "use": "lead", "refs": [{"artist": "Paul Young", "song": "Wherever I Lay My Hat (That's My Home)", "why": "Pino Palladino's melodic fretless line singing over a pop ballad", "verified": false}], "level_db": 0, "tags": ["modern"], "default": false, "params": {"model": "Fretless", "growl": 75, "decay": 75, "comp": 35, "growl_speed": 40}},
- {"id": "fretless-flat-dark", "type": "upright-bass", "name": "Dark fretless flats", "desc": "Fretless flatwound: dark, round, a soft cello-like swell instead of a bright mwah", "inst": "bass", "genres": ["rock", "pop"], "subgenres": ["roots-rock", "art-pop"], "gain": "clean", "use": "lead", "refs": [{"artist": "The Band", "why": "Rick Danko's round, dark fretless tone of the early 70s", "verified": false}], "level_db": 0, "tags": ["dark", "warm"], "default": false, "params": {"model": "Fretless Flat", "growl": 50, "decay": 55}},
- {"id": "fretless-touch", "type": "upright-bass", "name": "Fretless touch", "desc": "A light fretless colour blended with the bass: clank gone, a hint of mwah", "inst": "bass", "genres": ["pop", "rnb"], "subgenres": ["adult-contemporary", "neo-soul"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["subtle"], "default": false, "params": {"model": "Fretless", "growl": 25, "decay": 30, "mix": 70}},
- {"id": "acoustic-bass-unplugged", "type": "upright-bass", "name": "Unplugged acoustic bass", "desc": "Acoustic bass guitar: jumbo flat-top body, medium-short notes, woody mids", "inst": "bass", "genres": ["rock", "folk"], "subgenres": ["alternative-rock", "contemporary-folk"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Nirvana", "why": "Krist Novoselic's acoustic bass guitar on the MTV Unplugged set", "verified": false}], "level_db": 0, "tags": ["warm"], "default": false, "params": {"model": "Acoustic Bass", "body": 55}},
- {"id": "muted-motown-thud", "type": "upright-bass", "name": "Foam-mute thud", "desc": "Foam-muted bass: very short round notes, thump kept, top end gone", "inst": "bass", "genres": ["rnb"], "subgenres": ["motown", "classic-soul"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "James Jamerson", "why": "muted flatwound thud under 60s soul", "verified": false}], "level_db": 0, "tags": ["vintage", "dark"], "default": false, "params": {"model": "Muted", "attack": 55}},
- {"id": "muted-pick-session", "type": "upright-bass", "name": "Picked and muted", "desc": "Muted bass played with a pick: short notes, a clear click on the attack", "inst": "bass", "genres": ["rock", "pop"], "subgenres": ["sunshine-pop", "pop-rock"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Carol Kaye", "why": "pick and felt mute on 60s session bass", "verified": false}], "level_db": 0, "tags": ["vintage", "tight"], "default": false, "params": {"model": "Muted", "attack": 25, "decay": 45}},
- {"id": "dub-round-thud", "type": "upright-bass", "name": "Dub round thud", "desc": "Muted model with the attack softened: deep, round, short notes for reggae and dub", "inst": "bass", "genres": ["caribbean"], "subgenres": ["roots-reggae", "dub"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["dark", "warm"], "default": false, "params": {"model": "Muted", "attack": 20, "decay": 35, "comp": 25}}
+ {"id": "upright-walking", "type": "bass-sim", "name": "Walking upright", "desc": "Steel-string upright pizzicato: thump, short woody notes, weak low fundamentals, light growl", "inst": "bass", "genres": ["jazz"], "subgenres": ["straight-ahead-jazz", "hard-bop"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Ray Brown", "why": "round, swinging steel-string pizzicato walking lines", "verified": false}], "level_db": 0, "tags": ["warm", "vintage"], "default": true, "params": {"model": "Upright", "growl": 50, "decay": 50, "body": 50, "attack": 50, "mix": 100}, "notes": "The model at its own voicing; neck pickup, fingers"},
+ {"id": "upright-ballad", "type": "bass-sim", "name": "Ballad upright", "desc": "Upright with longer notes and more body, soft attack, gently compressed for slow tempos", "inst": "bass", "genres": ["jazz"], "subgenres": ["cool-jazz", "vocal-jazz"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["warm", "subtle"], "default": false, "params": {"model": "Upright", "growl": 30, "decay": 35, "body": 62, "attack": 40, "comp": 20}},
+ {"id": "upright-hard-growl", "type": "bass-sim", "name": "Hard-plucked growl", "desc": "Upright with a strong fingerboard growl on hard plucks and a forward attack", "inst": "bass", "genres": ["jazz"], "subgenres": ["post-bop", "hard-bop"], "gain": "clean", "use": "solo", "refs": [{"artist": "Charles Mingus", "why": "hard, growling pizzicato attack", "verified": false}], "level_db": 0, "tags": ["aggressive", "vintage"], "default": false, "params": {"model": "Upright", "growl": 85, "decay": 50, "body": 50, "attack": 70, "growl_pitch": 45}},
+ {"id": "upright-stage-piezo", "type": "bass-sim", "name": "Stage upright (mic + piezo)", "desc": "Upright with a bridge piezo blended in, lows trimmed and light comp for a loud stage", "inst": "bass", "genres": ["folk", "jazz"], "subgenres": ["contemporary-folk", "indie-folk"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["modern"], "default": false, "params": {"model": "Upright", "piezo": 50, "low_cut": 45, "comp": 30, "body": 45}},
+ {"id": "rockabilly-slap", "type": "bass-sim", "name": "Rockabilly slap", "desc": "Gut-string upright with a fingerboard snap on every pluck, very short notes, big thump", "inst": "bass", "genres": ["rock", "punk"], "subgenres": ["rockabilly", "psychobilly"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Stray Cats", "song": "Rock This Town", "why": "slapped upright driving a rockabilly trio", "verified": false}], "level_db": 0, "tags": ["vintage", "tight"], "default": false, "params": {"model": "Gut Upright", "slap": 70, "attack": 65, "decay": 55, "growl": 40}},
+ {"id": "bluegrass-thump", "type": "bass-sim", "name": "Bluegrass thump", "desc": "Gut-string upright, round thump on the beat, short notes, a little snap", "inst": "bass", "genres": ["folk"], "subgenres": ["bluegrass", "americana"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["warm", "vintage"], "default": false, "params": {"model": "Gut Upright", "slap": 15, "growl": 30, "body": 60, "attack": 55}},
+ {"id": "fretless-mwah", "type": "bass-sim", "name": "Fretless mwah", "desc": "Fretless roundwound: no fret clank, soft attack then a down-sweeping mwah, singing upper mids", "inst": "bass", "genres": ["jazz"], "subgenres": ["jazz-fusion", "jazz-funk"], "gain": "clean", "use": "lead", "refs": [{"artist": "Jaco Pastorius", "song": "Continuum", "why": "fretless roundwound mwah on held melodic notes", "verified": false}], "level_db": 0, "tags": ["bright"], "default": false, "params": {"model": "Fretless", "growl": 55, "decay": 50, "attack": 50}, "notes": "Bridge pickup works best; the mwah shows on held notes"},
+ {"id": "fretless-singing-lead", "type": "bass-sim", "name": "Singing fretless lead", "desc": "Fretless with strong mwah and longer upper-mid sustain, compressed for melodies", "inst": "bass", "genres": ["pop", "rnb"], "subgenres": ["sophisti-pop", "blue-eyed-soul"], "gain": "clean", "use": "lead", "refs": [{"artist": "Paul Young", "song": "Wherever I Lay My Hat (That's My Home)", "why": "Pino Palladino's melodic fretless line singing over a pop ballad", "verified": false}], "level_db": 0, "tags": ["modern"], "default": false, "params": {"model": "Fretless", "growl": 75, "decay": 75, "comp": 35, "growl_speed": 40}},
+ {"id": "fretless-flat-dark", "type": "bass-sim", "name": "Dark fretless flats", "desc": "Fretless flatwound: dark, round, a soft cello-like swell instead of a bright mwah", "inst": "bass", "genres": ["rock", "pop"], "subgenres": ["roots-rock", "art-pop"], "gain": "clean", "use": "lead", "refs": [{"artist": "The Band", "why": "Rick Danko's round, dark fretless tone of the early 70s", "verified": false}], "level_db": 0, "tags": ["dark", "warm"], "default": false, "params": {"model": "Fretless Flat", "growl": 50, "decay": 55}},
+ {"id": "fretless-touch", "type": "bass-sim", "name": "Fretless touch", "desc": "A light fretless colour blended with the bass: clank gone, a hint of mwah", "inst": "bass", "genres": ["pop", "rnb"], "subgenres": ["adult-contemporary", "neo-soul"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["subtle"], "default": false, "params": {"model": "Fretless", "growl": 25, "decay": 30, "mix": 70}},
+ {"id": "acoustic-bass-unplugged", "type": "bass-sim", "name": "Unplugged acoustic bass", "desc": "Acoustic bass guitar: jumbo flat-top body, medium-short notes, woody mids", "inst": "bass", "genres": ["rock", "folk"], "subgenres": ["alternative-rock", "contemporary-folk"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Nirvana", "why": "Krist Novoselic's acoustic bass guitar on the MTV Unplugged set", "verified": false}], "level_db": 0, "tags": ["warm"], "default": false, "params": {"model": "Acoustic Bass", "body": 55}},
+ {"id": "muted-motown-thud", "type": "bass-sim", "name": "Foam-mute thud", "desc": "Foam-muted bass: very short round notes, thump kept, top end gone", "inst": "bass", "genres": ["rnb"], "subgenres": ["motown", "classic-soul"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "James Jamerson", "why": "muted flatwound thud under 60s soul", "verified": false}], "level_db": 0, "tags": ["vintage", "dark"], "default": false, "params": {"model": "Muted", "attack": 55}},
+ {"id": "muted-pick-session", "type": "bass-sim", "name": "Picked and muted", "desc": "Muted bass played with a pick: short notes, a clear click on the attack", "inst": "bass", "genres": ["rock", "pop"], "subgenres": ["sunshine-pop", "pop-rock"], "gain": "clean", "use": "rhythm", "refs": [{"artist": "Carol Kaye", "why": "pick and felt mute on 60s session bass", "verified": false}], "level_db": 0, "tags": ["vintage", "tight"], "default": false, "params": {"model": "Muted", "attack": 25, "decay": 45}},
+ {"id": "dub-round-thud", "type": "bass-sim", "name": "Dub round thud", "desc": "Muted model with the attack softened: deep, round, short notes for reggae and dub", "inst": "bass", "genres": ["caribbean"], "subgenres": ["roots-reggae", "dub"], "gain": "clean", "use": "rhythm", "refs": [], "level_db": 0, "tags": ["dark", "warm"], "default": false, "params": {"model": "Muted", "attack": 20, "decay": 35, "comp": 25}}
 ]
 ```
 
-(14 presets; one default for (`upright-bass`, `bass`). Every `desc` ≤ 120 characters, names ≤ 40; every
+(14 presets; one default for (`bass-sim`, `bass`). Every `desc` ≤ 120 characters, names ≤ 40; every
 genre and sub-genre id checked against `presets/genres.json` at review. References changed at review:
 the artist of "Wherever I Lay My Hat" is Paul Young (the bassist goes in `why`); Japan's "Ghosts" is a
 sparse synthesizer arrangement and Mick Karn's tone was not a dark flatwound one, so the dark preset
@@ -857,9 +863,9 @@ points to Rick Danko (unverified, like the others);
     by 3 px (|x − x_f| ≥ 8); at the widest cartouche it is left out.
   - Distinct from `rosette` (concentric rings), `crescent` (wah), `swells`, `waves`, `formants`.
 - **Face** (`visuals/data/faces.json`):
-  `"gfx-upright": {"name": "Upright", "blocks": ["upright-bass"], "knobs": ["growl", "decay", "body", "attack", "mix"], "selectors": ["model"], "category": "filter", "color": "#16130f"}`.
+  `"gfx-upright": {"name": "Upright", "blocks": ["bass-sim"], "knobs": ["growl", "decay", "body", "attack", "mix"], "selectors": ["model"], "category": "filter", "color": "#16130f"}`.
   Five knobs and the model selector (Body is greyed on the body-less models through `depends`).
-- **Glyph** `upright-bass` (`visuals/data/glyphs.json`, 24 × 24, stroked in currentColor; label
+- **Glyph** `bass-sim` (`visuals/data/glyphs.json`, 24 × 24, stroked in currentColor; label
   "Upright / fretless bass (gfx)", `uni` "𝄢"): **an f-hole beside a plucked string**.
 
   ```
@@ -957,7 +963,7 @@ explicit; 5 inert knobs in v1; 6 YIN is half the guitar detector, Flux on trial)
 6. CPU of Flux + YIN on the side chain: [U], to be measured early.
 
 For Raph:
-7. **Name**: "Upright" (proposed), "Woodbass", "Defret", "Upright / Fretless"? Block id `upright-bass`.
+7. **Name**: "Upright" (proposed), "Woodbass", "Defret", "Upright / Fretless"? Block id `upright-bass` (decided: `bass-sim`).
 8. **One pedal for upright + fretless** (§2.12), and **drop gfx-acoustic's planned `Upright` model** in
    favour of this pedal?
 9. **Category `filter`** (proposed) or `amp` like gfx-acoustic? golem-rack's call too.
@@ -1097,7 +1103,7 @@ models' release, not for coding.
   mints, the chartreuse and the orange). Its neighbour is the blackwork finish, which no table holds.
   No corrected hue is proposed: the wood range has none to offer (best ΔE 30.6), and a lighter ebony
   falls under 25 from rosewood. Kept, on Raph's eye.
-- Motif `fholes` and glyph `upright-bass` are free (no such `case`, no such glyph; 𝄢 is outside the
+- Motif `fholes` and glyph `upright-bass` (now `bass-sim`) are free (no such `case`, no such glyph; 𝄢 is outside the
   BMP like six existing `uni` values).
 - Catalogue version: golem-rack's next, not "v55" (gfx-arp says "v55+"; v52 is current).
 
@@ -1107,6 +1113,7 @@ models' release, not for coding.
 2. **Block type id**: `bass-sim` rather than `upright-bass` (recommended). The id is permanent, half
    the presets are not uprights, and it sits beside gfx-acoustic's `acoustic-sim`. The document keeps
    `upright-bass` until you choose; it is one string in the catalogue entry, the presets and the glyph.
+   **Decided (Raph, 2026-12-25): `bass-sim`**, written through this document.
 3. **One pedal for upright and fretless**: yes. They share every stage but the body, golem.fm picks a
    preset by id (the preset is the instrument), and two blocks would split fourteen presets over two
    near-identical sheets. And drop gfx-acoustic's planned Upright model: yes.
@@ -1138,3 +1145,108 @@ models' release, not for coding.
 | CPU measured (YIN + Flux [U]; the body move within 3 %) | golem-fx |
 | `depends` with an option list; `low_note`, `pickup`, `pickup_pos` written at insert; block id; catalogue colour on the tile | golem-rack |
 | `tools/preset-levels.py` run on the bass DIs before the tag | golem-fx |
+
+## As coded (v0.1.0, 2026-12-25)
+
+Coded by Claude Opus 5.5 from the body and the Review, with Raph's decisions of 2026-12-25: block type
+`bass-sim` (not `upright-bass`), one pedal for upright and fretless (gfx-acoustic's planned Upright model
+dropped, said in its README), the six models together, category `filter`, hue `#16130f` (kept unless it
+fails beside the blackwork pedals on the gallery; fallback `#c8a064`). Reviewer recommendations count as
+decided. **Gate 1 blocks the release, not the code.**
+
+**Files.** `src/lib.rs` (PARAMS, the six voicings, K table, the processor: control tick every 32 samples,
+growl every 16, law every 8, model / pickup crossfade over two voices, output stage), `src/control.rs` (the
+side chain of §2.2), `src/voice.rs` (source, attack shelves, growl peak, the shaper's law, body,
+radiation, piezo), `src/bodies.rs` + `data/upright.f32` (the Upright's parametric table and its high-band
+kernels, written by `tools/upright_body.py` with gfx-acoustic's fitter), `src/plugin.rs` (VST3, 1 / 1 then
+2 / 2, latency 0, read-only meters `gr` and `state`), `src/tests.rs`; `gfx-bench/src/upright.rs` (gate 1 on
+files, `gfx-bench upright`, and `--levels`, the K table); `presets/gfx-upright.json`; face, groups, glyph
+`bass-sim`, motif `fholes`, hue, rune, `ai.json` entry and rules, gfx-ui bundle and meters.
+
+**gfx-dsp, first** (each on its null): `body` moved out of gfx-acoustic (renders bit-identical, hash
+pinned in gfx-acoustic's tests; CPU 513 ns vs 535 before at the defaults, 2,406 vs 2,442 worst: within
+3 %); `PitchJump::set_times` (defaults today's constants; gfx-swell, gfx-sustainer, gfx-polysynth render
+bit-identical, hashes pinned; the nulls fail at 5 / 5 ms, so they see the times). gfx-arp's use of
+`PitchJump` is unchanged at the defaults.
+
+### §9's rows, measured (`cargo test --release -p gfx-upright --no-default-features -- --nocapture`)
+
+On synthetic plucked notes (inharmonic partials, B 2 · 10⁻⁴, a −100 dBFS noise floor), 48 kHz.
+
+| Row | Measured | Pass |
+|---|---|---|
+| T60 per band (Upright, Gut Upright, Acoustic Bass, Muted; E1 – C3) | per partial inside a band, fitted −5 … −35 dB: worst 0.9 / 10.9 / 12.2 / 10.6 % (bands 0 – 3) over 20 / 37 / 41 / 16 partials | yes |
+| Repeated notes (125 / 250 / 500 ms, E1 and A2, every shortening model) | 168 of 168 re-armed in every band within 10 ms | yes |
+| Beat depth | 1 dB in, 1.00 out (Upright, 500 – 1,600 Hz band, `decay` 20 so the cap is not reached) | yes |
+| Hold, legato, vibrato, louder steps, player's mute, lengthening bound, false picks in tails | as specified | yes |
+| Growl | tracks h(t) · f0 within ±10 %, level-independent within 0.5 dB | yes |
+| Attack (Fretless) | 2 – 5 kHz in the first 20 ms below −3 dB re the DI; `attack` 0 = the DI times K | yes |
+| Slap | only on picks, peak 0.058 on a 0.3 phrase, nothing after | yes |
+| Mix | Fretless at 50 %: flat within 0.1 dB at (1 − m) + m · K (the twin) | yes |
+| Model switch, block size, rates, bypass, determinism | clickless, bit-identical across blocks, same decays at 44.1 – 192 kHz | yes |
+| gfx-bench check | 32 / 32 at 44.1, 48, 96, 192 kHz (latency skipped: the body is a FIR, reported 0) | yes |
+
+### Gate 1 on golem's bass DIs (`gfx-bench upright finger.wav pick.wav sustain.wav`)
+
+No annotations: the pick, false-pick and legato rows are **pending Raph's takes**. What the runner reports:
+
+| DI | Picks (re-pluck detector) | Picks in tails | Legato events (YIN / Flux) | Without Flux | Flux's added re-arms |
+|---|---|---|---|---|---|
+| finger (8.4 s) | 9 (3) | 1 | 5 (2 / 3) | 2 | 2 |
+| pick (8.5 s) | 5 (1) | 0 | 8 (6 / 2) | 6 | 2 |
+| sustain (14.1 s) | 4 (1) | 0 | 2 (1 / 1) | 2 | 0 |
+
+T60 / target on the DIs' held notes (median): 0.99 / 1.30 / 1.07 / 0.85 (bands 0 – 3, 9 – 11 notes each;
+the worst ratios are notes cut short by the next pluck or the player's mute, not fits). Output re input
+over each phrase: within −5 … +8 dB on `pick` (a few −7 … −10 dB dips between notes the detectors did not
+re-arm), notes shortened as designed on `sustain`.
+
+- **Flux kept** (the Review's rule 5): on the DIs it re-arms 4 notes the picks, the band rule and YIN
+  miss. Its cost is 190 ns / sample; a runtime switch (`Control::use_flux`) lets the gate drop it.
+- **`DEPTH_CAP_DB` stays 48**: the fallback (24) is decided on the pick rows, which need the takes.
+- **The `pick` DI is the risk**: a picked line at an even level gives 5 picks and 8 legato events in about
+  30 notes by eye; the rest keep the previous note's decay. Raph's annotated takes decide.
+
+### Deviations, and why
+
+1. **A re-pluck detector beside `onset::Pick`** (control.rs, `GAP_*`). The design's repeated-note row
+   cannot pass with `Pick` alone: W (one period of the lowest note, 27 ms at E1) bridges a 5 ms damping gap,
+   and the slope and hold references both still hold the old level, so 168 of 168 re-plucks were missed.
+   The detector compares the short level (1 ms maximum) with itself one, two and three periods earlier
+   (the held confident f0): a 20 dB dip for 2.5 ms, recovered within 6 dB in W + 15 ms, is a pick; none
+   within 90 ms of a pick. Compared at the same phase, a low note's own troughs (30 dB within a period on
+   the finger DI at E1) are not dips: a first version against the note level fired 9 false picks there.
+2. **The shaper's crossovers are LR8, not LR4** (detection and audio trees). With LR4 the bands' skirts
+   carry their neighbours' partials, which decay at the neighbour's rate: the upper bands measured 40 –
+   140 % long. LR8 brings every band within 12 %. Cost about 70 ns per tree.
+3. **The attack detector** (gfx-dsp `transient`): E_s at 40 ms, sensitivity 0.9 (the design left them to
+   the bench).
+4. **The slap's level** is read through the burst (strength and phrase level still rise in the note's
+   first ms), its peak −12 dB re the phrase at full strength.
+5. **K applied per voice, before the comp**, so `mix` 0 is the bypass and `comp` sees the matched level.
+   K (dB): Upright −3.9, Gut Upright −2.8, Fretless −0.5, Fretless Flat −0.1, Acoustic Bass −3.2, Muted
+   +3.2: every model's defaults within 0.1 LU of bypass (mean of the three DIs, BS.1770). `PIEZO_MATCH`
+   1.072 (the piezo voice was 0.6 dB under the body).
+6. **Piezo pickup = identity** (the DI is a force already); the Acoustic Bass's second mic channel is
+   0.5 + 0.3 · `width`; the Upright's radiation high-pass sits on channel 0 and the difference.
+7. **CPU over the estimate**: 0.9 – 1.4 µs / sample mono at defaults (Fretless and Muted 0.9 – 1.2), worst
+   2.8 – 3.0 µs / frame in 2 / 2, on a loaded machine (load 5). The control chain alone is 730 ns (Flux
+   190, the LR8 tree 118, then YIN, the transient detector and six sliding maxima); the design's 90 – 140
+   ns for it was an estimate. Still about 5 – 7 % of a core at 48 kHz; `ai.json` says so.
+
+### Open
+
+- Gate 1 on Raph's annotated takes (walking line, repeated eighths and sixteenths, legato line, double
+  stops, open strings): picks ≥ 98 %, false ≤ 1 / 100, legato ≥ 90 %; then Flux and the depth cap.
+- Gate 2 (growl, blind A / B) and gate 3 (does the Upright read as an upright), by ear.
+- The late re-arm heard (`legato` 50 vs 0, blind).
+- Hue beside gfx-met on the family sheet and golem's tile (fallback `#c8a064`).
+- CPU: the sliding maxima's modulo and the decimated YIN are the next places to look.
+
+### What golem-rack must do
+
+Add the catalogue entry of §4 with `"type": "bass-sim"` (its next catalogue version), `roles: ["bass"]`,
+the five face params with `exp: true`; write `low_note` from the lane's tuning and `pickup` /
+`pickup_pos` from the instrument at insert (setup_only, kept out of scenes and EXP); no key input, no
+routing; place it first on a bass lane after the tuner / gate. `depends` with an option list stays a
+follow-up (v1 writes none). Meters `gr` and `state` (0 – 3).

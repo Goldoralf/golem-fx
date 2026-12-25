@@ -667,7 +667,7 @@ def write(models, out_rs, out_bin, report):
              "//"]
     lines += NOTICE.rstrip("\n").split("\n")
     lines += ["//"] + ["// " + r for r in report]
-    lines += ["", "use crate::body::{BodyData, Mode};", ""]
+    lines += ["", "use gfx_dsp::body::{BodyData, Mode};", ""]
     lines.append("pub static BODIES: [BodyData; 6] = [")
     for m in models:
         lines.append("    BodyData {")

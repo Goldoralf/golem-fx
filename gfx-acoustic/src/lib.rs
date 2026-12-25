@@ -586,7 +586,8 @@ impl Acoustic {
         let mic = self.mic_positions(v[p::MIC], v[p::WIDTH]);
         let model = self.model();
         let size = v[p::SIZE];
-        self.bodies[0].load(model, &self.kernels, mic, size);
+        self.bodies[0].load(&bodies::BODIES[model], &self.kernels.k[model], mic, size);
+        self.bodies[0].model = model;
         self.body_fade = 0.0;
         self.body_fading = false;
         self.body_g = self.body_gain(v[p::BODY]);
@@ -647,14 +648,16 @@ impl Acoustic {
         let micp = self.mic_positions(mic, width);
         let model = self.model();
         if !self.body_fading && model != self.bodies[0].model {
-            self.bodies[1].load(model, &self.kernels, micp, size);
+            self.bodies[1].load(&bodies::BODIES[model], &self.kernels.k[model], micp, size);
+            self.bodies[1].model = model;
             let (a, b) = self.bodies.split_at_mut(1);
             b[0].warm_from(&a[0]);
             self.body_fade = 0.0;
             self.body_fading = true;
         }
         for b in 0..if self.body_fading { 2 } else { 1 } {
-            self.bodies[b].control(micp, size, &self.kernels);
+            let k = &self.kernels.k[self.bodies[b].model];
+            self.bodies[b].control(micp, size, k);
         }
         let g = self.body_gain(body);
         self.body_step = (g - self.body_g) / CTL as f64;
@@ -909,7 +912,7 @@ impl Effect for Acoustic {
         self.fade_step = 1.0 / (FADE_MS * 0.001 * fs);
         self.decay.prepare(sample_rate);
         self.twelve.prepare(sample_rate);
-        self.kernels = Kernels::build(fs);
+        self.kernels = body::kernels(fs);
         for b in self.bodies.iter_mut() {
             b.prepare(fs, self.kernels.taps, self.channels);
         }

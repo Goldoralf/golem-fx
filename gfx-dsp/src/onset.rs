@@ -585,6 +585,8 @@ pub struct PitchJump {
     fresh: bool,
     /// the previous voiced analysis at any clarity (cents)
     path: Option<f32>,
+    /// [`Self::set_times`]: (change_max_ms, silent_ms); `None` = the constants
+    times: Option<(f32, f32)>,
 }
 
 /// cents of a frequency (relative to 1 Hz)
@@ -602,8 +604,28 @@ impl PitchJump {
     /// cents at 7 Hz moves 12 cents per analysis, a 200-cent bend in 40 ms 13.5.
     pub const DRAG_CENTS: f32 = 18.0;
     pub const REF_MIN_MS: f32 = 30.0;
+    /// The default of the longest gap (ms) between the reference's last reading and the new pitch's
+    /// first stable pair for a change to fire (a guitar window of ≈ 13 ms; [`Self::set_times`]).
     pub const CHANGE_MAX_MS: f32 = 40.0;
+    /// The default of how long (ms) without a clear reading drops the reference ([`Self::set_times`]).
     pub const SILENT_MS: f32 = 30.0;
+
+    /// Scales the two times that depend on the analysis window (gfx-upright §2.2): on a bass range
+    /// (a 27 ms window at E1) the garbled readings of a change outlast the guitar's 40 / 30 ms, the
+    /// reference is dropped and the jump lost. gfx-upright sets 40 + 1500 / f_min and
+    /// 30 + 1500 / f_min ms. Not calling it keeps [`Self::CHANGE_MAX_MS`] and [`Self::SILENT_MS`]
+    /// (gfx-swell, gfx-sustainer, gfx-polysynth render bit for bit as before). Survives `reset`.
+    pub fn set_times(&mut self, change_max_ms: f32, silent_ms: f32) {
+        self.times = Some((change_max_ms, silent_ms));
+    }
+
+    fn change_max_ms(&self) -> f32 {
+        self.times.map_or(Self::CHANGE_MAX_MS, |t| t.0)
+    }
+
+    fn silent_ms(&self) -> f32 {
+        self.times.map_or(Self::SILENT_MS, |t| t.1)
+    }
 
     /// The clarity bound for gfx-swell's `legato` (0 – 1): 0.92 → 0.80.
     pub fn clarity_for(legato: f32) -> f32 {
@@ -715,7 +737,7 @@ impl PitchJump {
             Some(h) if det_clarity >= clarity_min => h,
             _ => {
                 self.prev = None;
-                if self.ms(t - self.last_voiced) > Self::SILENT_MS {
+                if self.ms(t - self.last_voiced) > self.silent_ms() {
                     self.reopen();
                 }
                 return None;
@@ -751,7 +773,7 @@ impl PitchJump {
         // then 247 Hz. The design's "three more analyses" confirmation passed both.
         let octave_like = [1200.0f32, 1902.0, 2400.0].iter().any(|o| (dc.abs() - o).abs() <= 30.0);
         let ref_ok = self.ms(self.ref_last - self.ref_start) >= Self::REF_MIN_MS;
-        let fast = self.ms(pair_t.saturating_sub(self.ref_last)) <= Self::CHANGE_MAX_MS;
+        let fast = self.ms(pair_t.saturating_sub(self.ref_last)) <= self.change_max_ms();
         // the window that had to fill with the new note (the old reference's)
         let window = 1.0 / self.low_hz.max(crate::detect::F_MIN);
         // the new pitch becomes the reference either way

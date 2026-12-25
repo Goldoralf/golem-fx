@@ -170,3 +170,6 @@ name = "GoleM FX Leveler"
 
 [gfx-arp]
 name = "GoleM FX Arp"
+
+[gfx-upright]
+name = "GoleM FX Upright"

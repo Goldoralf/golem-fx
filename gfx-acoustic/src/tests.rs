@@ -271,13 +271,13 @@ fn width_spreads_two_mics_and_keeps_the_lows() {
 fn mic_blend_is_a_blend_of_mics() {
     // the modal part at 25 / 75 % is the 50 / 50 sum of the neighbours' (exactly: a blend)
     let sr = 48000.0;
-    let k = Kernels::build(sr);
+    let k = body::kernels(sr);
     let x: Vec<f64> = di_proxy(sr).iter().map(|v| *v as f64).collect();
     for model in 0..6 {
         let modal = |pos: f32| {
             let mut b = Body::default();
             b.prepare(sr, k.taps, 1);
-            b.load(model, &k, [pos, pos], 100.0);
+            b.load(&bodies::BODIES[model], &k.k[model], [pos, pos], 100.0);
             x.iter().take(24000).map(|v| b.process(*v).0[0]).collect::<Vec<f64>>()
         };
         for (lo, mid, hi) in [(0.0, 0.25, 0.5), (0.5, 0.75, 1.0)] {
@@ -294,12 +294,12 @@ fn size_moves_every_mode() {
     // size 70 / 140: the bank's lowest mode at f · 100 / size within 0.5 % (its impulse response's
     // spectrum peak near the mode, model Round-back: few, separated modes)
     let sr = 48000.0;
-    let k = Kernels::build(sr);
+    let k = body::kernels(sr);
     let f0 = bodies::BODIES[5].modes[0].f as f64;
     for size in [70.0f32, 100.0, 140.0] {
         let mut b = Body::default();
         b.prepare(sr, k.taps, 1);
-        b.load(5, &k, [0.5, 0.5], size);
+        b.load(&bodies::BODIES[5], &k.k[5], [0.5, 0.5], size);
         let n = 1 << 16;
         let ir: Vec<f64> = (0..n).map(|i| b.process(if i == 0 { 1.0 } else { 0.0 }).0[0]).collect();
         let want = f0 * 100.0 / size as f64;
@@ -611,4 +611,68 @@ fn switching_is_finite_and_fades() {
     let _ = at;
     assert!(y.iter().all(|v| v.is_finite() && v.abs() < 8.0));
     let _ = PI;
+}
+
+/// The body engine moved to gfx-dsp `body` (gfx-upright, 2026-12-25): every model, mono and stereo,
+/// `mic` and `size` moving, model crossfades, piezo and twelve, at 44.1 / 48 / 96 kHz, render bit for
+/// bit as before the move (FNV-1a of the f32 bits; the constant was taken on the build before it).
+#[test]
+fn renders_are_bit_identical_to_before_the_body_move() {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut fnv = |y: &[f32]| {
+        for v in y {
+            for b in v.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+    };
+    for sr in [44100.0f32, 48000.0, 96000.0] {
+        let x: Vec<f32> = di_proxy(sr as f64).into_iter().take((sr * 1.2) as usize).collect();
+        for m in 0..6 {
+            let mut e = acoustic(sr, 1, &[("model", m as f32), ("piezo", 30.0)]);
+            fnv(&run(&mut e, &x));
+            let mut e = acoustic(sr, 2, &[("model", m as f32), ("size", 120.0), ("width", 80.0)]);
+            let (l, r) = run2(&mut e, &x);
+            fnv(&l);
+            fnv(&r);
+        }
+        // moving mic and size, model crossfades, twelve on
+        let mut e = acoustic(sr, 2, &[("twelve", 1.0)]);
+        let (mut l, mut r) = (x.clone(), x.clone());
+        for (k, (a, b)) in l.chunks_mut(200).zip(r.chunks_mut(200)).enumerate() {
+            if k % 40 == 0 {
+                e.set_param("model", ((k / 40) % 6) as f32);
+            }
+            e.set_param("mic", (k * 7 % 100) as f32);
+            e.set_param("size", 70.0 + (k * 3 % 70) as f32);
+            e.process(&mut [a, b]);
+        }
+        fnv(&l);
+        fnv(&r);
+    }
+    eprintln!("body move hash {h:#018x}");
+    assert_eq!(h, BODY_MOVE_HASH);
+}
+
+const BODY_MOVE_HASH: u64 = 0xfea401fc10b21eb1;
+
+#[test]
+#[ignore = "timing: run alone, --release"]
+fn cpu_defaults_mono() {
+    // the body move's CPU condition (gfx-upright §2.7: within 3 %): defaults, mono, 48 kHz, best of 5
+    let sr = 48000.0;
+    let x: Vec<f32> = (0..8).flat_map(|_| di_proxy(sr as f64)).collect();
+    let mut best = f64::MAX;
+    for _ in 0..5 {
+        let mut e = acoustic(sr, 1, &[]);
+        let mut y = x.clone();
+        let t = std::time::Instant::now();
+        for c in y.chunks_mut(128) {
+            e.process(&mut [c]);
+        }
+        best = best.min(t.elapsed().as_secs_f64() * 1e9 / x.len() as f64);
+        std::hint::black_box(&y);
+    }
+    eprintln!("defaults mono: {best:.1} ns / sample");
 }
