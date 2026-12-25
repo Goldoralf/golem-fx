@@ -86,3 +86,121 @@ fn engage_restarts_and_kill_crossfades() {
     let steps = g.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
     assert!(g[470] < 1e-3 && steps < 0.1, "kill: last {}, biggest step {steps}", g[470]);
 }
+
+/// The 20 factory presets (presets/gfx-killswitch.json, enums as indices) plus extra settings that reach
+/// the clock's other paths: offset, swing with width, every tremolo shape, a sparse accent pattern.
+const PRESETS: [&[(usize, f32)]; 26] = [
+    &[(p::DEPTH, 100.0), (p::LENGTH, 50.0), (p::SYNC, 4.0), (p::TRIGGER, 0.0), (p::SMOOTH, 1.0), (p::SHAPE, 0.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0), (p::ACCENT, 0.0), (p::SWING, 0.0)],
+    &[(p::DEPTH, 0.0), (p::LENGTH, 95.0), (p::SYNC, 4.0), (p::TRIGGER, 0.0), (p::SMOOTH, 0.3), (p::SHAPE, 0.0), (p::KILL, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 50.0), (p::SYNC, 0.0), (p::RATE, 16.0), (p::TRIGGER, 0.0), (p::SMOOTH, 0.0), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 40.0), (p::SYNC, 0.0), (p::RATE, 14.0), (p::TRIGGER, 0.0), (p::SMOOTH, 0.5), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 45.0), (p::SYNC, 4.0), (p::TRIGGER, 2.0), (p::SMOOTH, 0.3), (p::SHAPE, 0.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 45.0), (p::SYNC, 4.0), (p::TRIGGER, 0.0), (p::SMOOTH, 0.3), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 50.0), (p::SYNC, 5.0), (p::TRIGGER, 1.0), (p::SENS, 50.0), (p::SMOOTH, 0.5), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 70.0), (p::SYNC, 4.0), (p::TRIGGER, 2.0), (p::SMOOTH, 3.0), (p::SHAPE, 0.0), (p::PATTERN, 28077.0), (p::STEPS, 16.0), (p::ACCENT, 0.0), (p::SWING, 0.0)],
+    &[(p::DEPTH, 70.0), (p::LENGTH, 95.0), (p::SYNC, 1.0), (p::TRIGGER, 2.0), (p::SMOOTH, 2.0), (p::SHAPE, 3.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 70.0), (p::LENGTH, 55.0), (p::SYNC, 4.0), (p::TRIGGER, 2.0), (p::SMOOTH, 2.0), (p::SHAPE, 0.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0), (p::ACCENT, 4369.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 60.0), (p::SYNC, 2.0), (p::TRIGGER, 2.0), (p::SMOOTH, 3.0), (p::SHAPE, 0.0), (p::SWING, 30.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 60.0), (p::LENGTH, 50.0), (p::SYNC, 2.0), (p::TRIGGER, 2.0), (p::SMOOTH, 1.0), (p::SHAPE, 1.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 95.0), (p::SYNC, 1.0), (p::TRIGGER, 0.0), (p::SMOOTH, 1.0), (p::SHAPE, 3.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 80.0), (p::SYNC, 4.0), (p::TRIGGER, 2.0), (p::SMOOTH, 0.2), (p::SHAPE, 0.0), (p::PATTERN, 10661.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 60.0), (p::SYNC, 5.0), (p::TRIGGER, 2.0), (p::SMOOTH, 1.0), (p::SHAPE, 0.0), (p::PATTERN, 18761.0), (p::STEPS, 12.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 60.0), (p::SYNC, 2.0), (p::TRIGGER, 0.0), (p::SMOOTH, 2.0), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 70.0), (p::LENGTH, 60.0), (p::SYNC, 2.0), (p::TRIGGER, 0.0), (p::SMOOTH, 3.0), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 45.0), (p::SYNC, 4.0), (p::TRIGGER, 1.0), (p::SENS, 40.0), (p::SMOOTH, 2.0), (p::SHAPE, 0.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 50.0), (p::SYNC, 6.0), (p::TRIGGER, 2.0), (p::SMOOTH, 0.5), (p::SHAPE, 0.0), (p::PATTERN, 65535.0), (p::STEPS, 16.0)],
+    &[(p::DEPTH, 100.0), (p::LENGTH, 50.0), (p::SYNC, 3.0), (p::TRIGGER, 2.0), (p::SMOOTH, 2.0), (p::SHAPE, 0.0), (p::WIDTH, 100.0)],
+    // beyond the presets
+    &[(p::SYNC, 4.0), (p::TRIGGER, 2.0), (p::OFFSET, 30.0), (p::SWING, 45.0), (p::WIDTH, 60.0), (p::PATTERN, 0x5a5a as f32), (p::STEPS, 11.0)],
+    &[(p::SYNC, 0.0), (p::RATE, 9.0), (p::TRIGGER, 1.0), (p::SENS, 80.0), (p::OFFSET, 55.0), (p::SWING, 20.0), (p::WIDTH, 30.0)],
+    &[(p::SYNC, 3.0), (p::TRIGGER, 2.0), (p::SHAPE, 2.0), (p::SWING, 75.0), (p::STEPS, 5.0), (p::PATTERN, 0b10110 as f32)],
+    &[(p::SYNC, 2.0), (p::TRIGGER, 0.0), (p::SHAPE, 4.0), (p::DEPTH, 40.0), (p::WIDTH, 100.0)],
+    &[(p::SYNC, 6.0), (p::TRIGGER, 1.0), (p::SHAPE, 1.0), (p::OFFSET, 10.0), (p::STEPS, 3.0)],
+    &[(p::SYNC, 5.0), (p::TRIGGER, 2.0), (p::ACCENT, 0x8421 as f32), (p::DEPTH, 85.0), (p::SMOOTH, 20.0), (p::LENGTH, 5.0), (p::SWING, 10.0)],
+];
+
+/// gfx-killswitch moved onto gfx-dsp `stepclock` (gfx-arp, 2026-12-25): every preset and the extra settings,
+/// mono and stereo, 44.1 – 192 kHz, transport playing (from bar 3.2, with a loop back) and stopped, with
+/// mid-render changes of offset, swing and steps, a restart and an engage, render bit for bit as before
+/// (FNV-1a of the f32 bits). The reference hash was taken on the code before the move.
+#[test]
+fn renders_are_bit_identical_to_before_the_stepclock_move() {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut fnv = |y: &[f32]| {
+        for v in y {
+            for b in v.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+    };
+    for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
+        let n = (sr * 1.6) as usize;
+        // plucks: decaying noise bursts every 0.27 s, so the pick detector fires
+        let mut seed = 0x1234_5678u32;
+        let mut x = vec![0.0f32; n];
+        for (i, v) in x.iter_mut().enumerate() {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let t = (i as f32 / sr) % 0.27;
+            *v = (seed as f32 / u32::MAX as f32 - 0.5) * 0.8 * (-t * 18.0).exp() + 0.2 * (i as f32 * 0.03).sin();
+        }
+        for (pi, ps) in PRESETS.iter().enumerate() {
+            for playing in [false, true] {
+                for nch in [1usize, 2] {
+                    let mut s = Settings::default();
+                    for &(i, v) in ps.iter() {
+                        s = s.with(i, v);
+                    }
+                    let mut k = Killswitch::new();
+                    k.prepare(sr, 512, nch);
+                    k.set(s);
+                    k.set_transport(TransportInfo { tempo: Some(132.0), pos_beats: if playing { Some(9.0) } else { None }, playing });
+                    k.reset();
+                    let mut l = x.clone();
+                    let mut r: Vec<f32> = x.iter().map(|v| -0.7 * v).collect();
+                    let spb = sr as f64 * 60.0 / 132.0;
+                    let mut pos = 9.0f64;
+                    let mut start = 0usize;
+                    let mut blk = 0usize;
+                    while start < n {
+                        let len = [256usize, 97, 512, 33][blk % 4].min(n - start);
+                        let tr = if playing { Some(pos) } else { None };
+                        k.set_transport(TransportInfo { tempo: Some(132.0), pos_beats: tr, playing });
+                        // mid-render changes: offset, swing, steps; a restart pulse; an engage
+                        match blk {
+                            9 => k.set(k.settings().with(p::OFFSET, 25.0 + pi as f32)),
+                            17 => k.set(k.settings().with(p::SWING, 35.0)),
+                            23 => k.set(k.settings().with(p::RESTART, 1.0)),
+                            24 => k.set(k.settings().with(p::RESTART, 0.0).with(p::STEPS, 7.0)),
+                            31 => k.set(k.settings().with(p::BYPASS, 1.0)),
+                            34 => k.set(k.settings().with(p::BYPASS, 0.0)),
+                            _ => {}
+                        }
+                        let (a, b) = (&mut l[start..start + len], &mut r[start..start + len]);
+                        if nch == 1 {
+                            k.process(&mut [a]);
+                        } else {
+                            k.process(&mut [a, b]);
+                        }
+                        pos += len as f64 / spb;
+                        // a loop back to bar 3.2 after ~1 s
+                        if pos > 9.0 + 2.2 && pos < 9.0 + 2.2 + len as f64 / spb {
+                            pos = 9.0;
+                        }
+                        start += len;
+                        blk += 1;
+                    }
+                    fnv(&l);
+                    if nch == 2 {
+                        fnv(&r);
+                    }
+                    let (st, pk) = k.counters();
+                    fnv(&[st as f32, pk as f32]);
+                }
+            }
+        }
+    }
+    assert_eq!(h, 1421358152776681120, "reference hash (taken before the move)");
+}
