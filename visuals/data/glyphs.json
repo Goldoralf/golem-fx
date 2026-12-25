@@ -495,6 +495,11 @@
    "label": "Dynamic EQ (gfx)",
    "uni": "≋",
    "svg": "<path d='M2.5 8.5H7c2 0 2.5 7 5 7s3-7 5-7h4.5'/><path d='M7 8.5c2 0 2.5 3 5 3s3-3 5-3' opacity='.45'/><path d='M12 2.5v3.6M10.4 4.5 12 6.1l1.6-1.6'/><path d='M3 20.5h4l1.5-3.5 1.5 3.5h11' opacity='.7'/>"
+  },
+  "arpeggiator": {
+   "label": "Arpeggiator (gfx)",
+   "uni": "⋰",
+   "svg": "<path d='M2.5 16h4M8.5 11.5h4M14.5 7h4M19.5 16h2'/><path d='M2.5 20.5h19' opacity='.45'/><path d='M4.5 20.5v.01M10.5 20.5v.01M16.5 20.5v.01M20.5 20.5v.01' stroke-width='3.4'/>"
   }
  }
 }

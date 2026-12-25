@@ -164,3 +164,6 @@ name = "GoleM FX Formant"
 
 [gfx-dyneq]
 name = "GoleM FX Dynamic EQ"
+
+[gfx-arp]
+name = "GoleM FX Arp"
