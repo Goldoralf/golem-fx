@@ -1,0 +1,380 @@
+{
+ "crate": "gfx-leveler",
+ "presets": [
+  {
+   "id": "live-lead-vocal",
+   "type": "leveler",
+   "name": "Live lead vocal",
+   "desc": "Holds a lead vocal at its target loudness as the singer moves, up to +6 / -12 dB; holds the gain in the gaps",
+   "inst": "voice",
+   "genres": [
+    "rock",
+    "pop",
+    "folk"
+   ],
+   "subgenres": [
+    "pop-rock",
+    "indie-rock",
+    "singer-songwriter"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": true,
+   "params": {
+    "time": 700,
+    "boost": 6,
+    "cut": 12,
+    "detect": "Voice",
+    "amount": 100,
+    "cut_rate": 200,
+    "catch": 60,
+    "pause": "Hold",
+    "integ": 400,
+    "window": 18,
+    "floor": -50,
+    "voicing": 50,
+    "hpf": 100
+   },
+   "notes": "The prototype's defaults: 0.5 % false activity at -22 dB of band bleed, 1.3 dB median walk error. Boost 6: safe with wedges"
+  },
+  {
+   "id": "mic-wanderer",
+   "type": "leveler",
+   "name": "Mic wanderer",
+   "desc": "Wider, quicker ride for a singer who moves a lot: up to 12 dB of boost, phrase starts caught 5.5 times faster",
+   "inst": "voice",
+   "genres": [
+    "rock",
+    "punk",
+    "pop"
+   ],
+   "subgenres": [
+    "garage-rock",
+    "punk-rock",
+    "indie-rock"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "time": 450,
+    "boost": 12,
+    "cut": 15,
+    "catch": 90,
+    "cut_rate": 250
+   },
+   "notes": "Faster ride and catch trade transparency for following head turns (prototype p95 5.8 dB at 0.4 s). 12 dB of boost: in-ears or a PA with margin"
+  },
+  {
+   "id": "transparent-rider",
+   "type": "leveler",
+   "name": "Transparent rider",
+   "desc": "Corrects 60 % of the level drift, slowly, within 6 dB: an engineer's light hand on the fader",
+   "inst": "voice",
+   "genres": [
+    "jazz",
+    "folk",
+    "pop"
+   ],
+   "subgenres": [
+    "vocal-jazz",
+    "contemporary-folk",
+    "singer-songwriter"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "time": 1500,
+    "boost": 6,
+    "cut": 6,
+    "amount": 60,
+    "catch": 40
+   },
+   "notes": "For trained singers who work the mic on purpose: their moves are reduced, not erased"
+  },
+  {
+   "id": "loud-room-rehearsal",
+   "type": "leveler",
+   "name": "Loud rehearsal room",
+   "desc": "Strict voice detection for a mic full of band bleed: pitched voice only, 15 dB window, high floor",
+   "inst": "voice",
+   "genres": [
+    "rock",
+    "metal",
+    "punk"
+   ],
+   "subgenres": [
+    "hard-rock",
+    "alternative-rock",
+    "punk-rock"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "boost": 9,
+    "cut": 12,
+    "window": 15,
+    "floor": -40,
+    "voicing": 35,
+    "hpf": 150
+   },
+   "notes": "Measured at -15 dB of bleed: 0.1 % false activity (defaults 2.1 %), 42 % of sung time counted. Put a gate before it"
+  },
+  {
+   "id": "backing-vocals",
+   "type": "leveler",
+   "name": "Backing vocal mic",
+   "desc": "Gentle levelling for a backing singer who steps in and out: slow ride, returns to 0 dB in long gaps",
+   "inst": "voice",
+   "genres": [
+    "pop",
+    "rock",
+    "rnb"
+   ],
+   "subgenres": [
+    "pop-rock",
+    "classic-soul",
+    "dance-pop"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "time": 1200,
+    "boost": 9,
+    "cut": 9,
+    "amount": 80,
+    "pause": "Return"
+   },
+   "notes": "Return: a backing mic sits unused for minutes; the next entry starts from 0 dB, not a stale boost"
+  },
+  {
+   "id": "rap-in-hand",
+   "type": "leveler",
+   "name": "Handheld rap mic",
+   "desc": "Fast ride for rapid delivery with the mic in hand: 300 ms ride, quick cuts when it comes to the mouth",
+   "inst": "voice",
+   "genres": [
+    "hip-hop"
+   ],
+   "subgenres": [
+    "boom-bap",
+    "hardcore-hip-hop",
+    "east-coast-hip-hop"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "tight"
+   ],
+   "default": false,
+   "params": {
+    "time": 300,
+    "boost": 12,
+    "cut": 15,
+    "cut_rate": 300,
+    "catch": 80,
+    "integ": 250
+   },
+   "notes": "Rap is dense and close-miked: shorter loudness window and ride, the comp after it does the rest"
+  },
+  {
+   "id": "clean-and-harsh",
+   "type": "leveler",
+   "name": "Clean and harsh vocals",
+   "desc": "Level detection so screams count too: rides clean and harsh parts alike, cuts fast, boosts little",
+   "inst": "voice",
+   "genres": [
+    "metal",
+    "punk"
+   ],
+   "subgenres": [
+    "metalcore",
+    "post-hardcore",
+    "nu-metal"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "aggressive"
+   ],
+   "default": false,
+   "params": {
+    "detect": "Level",
+    "boost": 6,
+    "cut": 15,
+    "cut_rate": 400,
+    "window": 15,
+    "floor": -40,
+    "hpf": 150
+   },
+   "notes": "Voice mode ignores unpitched screams; Level sees them. Use with a gate before it: Level rides any bleed"
+  },
+  {
+   "id": "mc-between-songs",
+   "type": "leveler",
+   "name": "Talking between songs",
+   "desc": "Speech levelling for announcements: quick catch, returns to 0 dB when the talking stops",
+   "inst": "voice",
+   "genres": [
+    "other",
+    "pop",
+    "rock"
+   ],
+   "subgenres": [
+    "spoken-word"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "time": 500,
+    "boost": 9,
+    "cut": 12,
+    "catch": 100,
+    "pause": "Return",
+    "integ": 300
+   },
+   "notes": "Speech is less voiced than singing: Voice mode still works on its vowels"
+  },
+  {
+   "id": "acoustic-rider",
+   "type": "leveler",
+   "name": "Acoustic guitar rider",
+   "desc": "Slow level riding for a miked or piezo acoustic: strumming and picking sit at one level, 8 dB either way",
+   "inst": "guitar",
+   "genres": [
+    "folk",
+    "pop",
+    "rock"
+   ],
+   "subgenres": [
+    "contemporary-folk",
+    "singer-songwriter",
+    "folk-rock"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": true,
+   "params": {
+    "detect": "Level",
+    "time": 1500,
+    "boost": 8,
+    "cut": 8,
+    "amount": 80,
+    "window": 24,
+    "floor": -55,
+    "hpf": 80,
+    "integ": 800
+   },
+   "notes": "Level mode: YIN misreads chords as unvoiced. A long window keeps strum accents"
+  },
+  {
+   "id": "bass-section-rider",
+   "type": "leveler",
+   "name": "Bass section rider",
+   "desc": "Evens bass level between fingers, pick and slap sections over seconds, never note by note",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "rnb",
+    "pop"
+   ],
+   "subgenres": [
+    "funk",
+    "pop-rock",
+    "hard-rock"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": true,
+   "params": {
+    "detect": "Level",
+    "time": 2000,
+    "boost": 6,
+    "cut": 6,
+    "amount": 70,
+    "integ": 1500,
+    "hpf": 0,
+    "window": 24,
+    "floor": -55
+   },
+   "notes": "Detector low cut off: the bass's lows are its level. 1.5 s window: sections, not notes"
+  },
+  {
+   "id": "keys-patch-leveler",
+   "type": "leveler",
+   "name": "Keys patch leveler",
+   "desc": "Brings keyboard patches of different loudness to one level over a couple of seconds",
+   "inst": "keys",
+   "genres": [
+    "pop",
+    "rock",
+    "electronic"
+   ],
+   "subgenres": [
+    "synth-pop",
+    "pop-rock",
+    "electropop"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": true,
+   "params": {
+    "detect": "Level",
+    "time": 2500,
+    "boost": 9,
+    "cut": 9,
+    "amount": 80,
+    "integ": 1500,
+    "hpf": 40,
+    "window": 30,
+    "floor": -60
+   },
+   "notes": "Slow enough to keep a pad swell and a stab's accent; patch changes level out in 2 - 5 s"
+  }
+ ]
+}

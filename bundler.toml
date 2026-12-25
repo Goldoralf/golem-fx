@@ -161,3 +161,6 @@ name = "GoleM FX Morph"
 
 [gfx-formant]
 name = "GoleM FX Formant"
+
+[gfx-leveler]
+name = "GoleM FX Leveler"

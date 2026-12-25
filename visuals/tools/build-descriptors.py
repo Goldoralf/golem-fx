@@ -216,6 +216,9 @@ def chorus_presets(labels: dict) -> list:
 # ---------- build ----------
 
 PRESETS = ROOT / "presets"
+# Pedals whose output level is absolute (gfx-leveler: its target): their presets never set these
+# parameters, so switching presets never moves the lane's level (presets/README.md)
+ABSOLUTE_LEVEL = {"gfx-leveler": ("target", "output")}
 INSTS = {"guitar", "bass", "voice", "keys", "drums", "any"}
 GAINS = {"clean", "crunch", "high", "any"}
 USES = {"rhythm", "lead", "solo", "ambient", "texture", "utility"}
@@ -291,6 +294,10 @@ def validate_presets(crate, presets, params, labels, blocks, errors):
                     errors.append(f"{where}: {k2}={v!r} outside {q['min']}..{q['max']}")
         if not p.get("params"):
             errors.append(f"{where}: no params")
+        # a pedal whose output level is absolute: a preset carries no level (presets/README.md)
+        for k2 in ABSOLUTE_LEVEL.get(crate, ()):
+            if k2 in p.get("params", {}):
+                errors.append(f"{where}: sets {k2}; {crate}'s output level is absolute, its presets leave {k2} at its default")
 
 
 def complete(params, manifest_params, labels):

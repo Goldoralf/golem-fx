@@ -74629,6 +74629,927 @@
      "notes": "README 4: vowel 50 % is i; vowel_amt 100 % replaces the input's envelope entirely"
     }
    ]
+  },
+  "gfx-leveler": {
+   "name": "GoleM FX Leveler",
+   "class_id": "GoleMFxLevelr001",
+   "blocks": [
+    "leveler"
+   ],
+   "front": [
+    "target",
+    "time",
+    "boost",
+    "cut",
+    "detect",
+    "freeze"
+   ],
+   "groups": [
+    {
+     "id": "ride",
+     "name": "Ride",
+     "custom": null,
+     "params": [
+      "amount",
+      "cut_rate",
+      "catch",
+      "pause"
+     ]
+    },
+    {
+     "id": "detection",
+     "name": "Detection",
+     "custom": null,
+     "params": [
+      "integ",
+      "window",
+      "floor",
+      "voicing",
+      "hpf"
+     ]
+    },
+    {
+     "id": "key",
+     "name": "Key",
+     "custom": null,
+     "params": [
+      "music",
+      "above"
+     ]
+    },
+    {
+     "id": "output",
+     "name": "Output",
+     "custom": null,
+     "params": [
+      "output",
+      "bypass"
+     ]
+    }
+   ],
+   "params": {
+    "target": {
+     "name": "Target",
+     "kind": "float",
+     "min": -40,
+     "max": -6,
+     "default": -18,
+     "unit": "LUFS",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Loudness the voice is held at while singing (K-weighted, ~400 ms)"
+    },
+    "time": {
+     "name": "Ride Time",
+     "kind": "float",
+     "min": 100,
+     "max": 5000,
+     "default": 700,
+     "unit": "ms",
+     "display": "log",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Time constant of the fader's move toward the target"
+    },
+    "boost": {
+     "name": "Max Boost",
+     "kind": "float",
+     "min": 0,
+     "max": 24,
+     "default": 6,
+     "unit": "dB",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Most it will raise a quiet voice"
+    },
+    "cut": {
+     "name": "Max Cut",
+     "kind": "float",
+     "min": 0,
+     "max": 24,
+     "default": 12,
+     "unit": "dB",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Most it will lower a loud voice"
+    },
+    "detect": {
+     "name": "Detect",
+     "kind": "enum",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": 1,
+     "decimals": 0,
+     "options": [
+      "Voice",
+      "Level"
+     ],
+     "exp": false,
+     "structural": true,
+     "gesture": false,
+     "depends": null,
+     "help": "Voice: rides only on pitched, sung sound (ignores breaths, noise, drum bleed)"
+    },
+    "freeze": {
+     "name": "Freeze",
+     "kind": "bool",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": true,
+     "depends": null,
+     "help": "Gesture: hold the current gain (sing off-mic, scream, harmonica)"
+    },
+    "amount": {
+     "name": "Amount",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 100,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Share of the gap to the target that is corrected (50 % ≈ 2 : 1 around the target)"
+    },
+    "cut_rate": {
+     "name": "Cut Speed",
+     "kind": "float",
+     "min": 100,
+     "max": 400,
+     "default": 200,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Cuts ride this many times faster than boosts (100 % = the same)"
+    },
+    "catch": {
+     "name": "Phrase Catch",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 60,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "After a pause, the start of a phrase rides up to 6× faster (60 % = 4×): 0.4 s for the loudness, 0.8 s for the gain"
+    },
+    "pause": {
+     "name": "In Pauses",
+     "kind": "enum",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": 1,
+     "decimals": 0,
+     "options": [
+      "Hold",
+      "Return"
+     ],
+     "exp": false,
+     "structural": true,
+     "gesture": false,
+     "depends": null,
+     "help": "Hold the gain in the gaps, or glide back to 0 dB after 4 s of silence"
+    },
+    "integ": {
+     "name": "Loudness Time",
+     "kind": "float",
+     "min": 100,
+     "max": 3000,
+     "default": 400,
+     "unit": "ms",
+     "display": "log",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Time constant of the voice loudness, counted in singing time only (200 ms ≈ the 400 ms \"momentary\" window)"
+    },
+    "window": {
+     "name": "Voice Window",
+     "kind": "float",
+     "min": 6,
+     "max": 40,
+     "default": 18,
+     "unit": "dB",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Sound more than this far under the voice is not voice (bleed, room)"
+    },
+    "floor": {
+     "name": "Floor",
+     "kind": "float",
+     "min": -80,
+     "max": -20,
+     "default": -50,
+     "unit": "LUFS",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Nothing under this level is voice"
+    },
+    "voicing": {
+     "name": "Voicing",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": {
+      "param": "detect",
+      "equals": "Voice"
+     },
+     "help": "How pitched a sound must be to count (Voice)"
+    },
+    "hpf": {
+     "name": "Detector Low Cut",
+     "kind": "float",
+     "min": 0,
+     "max": 500,
+     "default": 100,
+     "unit": "Hz",
+     "display": "log",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "High-pass on the measurement only: ignores proximity bass and plosives (0 = off)"
+    },
+    "music": {
+     "name": "Music Follow",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 0,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "With a band key: how much the target follows the band's loudness"
+    },
+    "above": {
+     "name": "Over the Band",
+     "kind": "float",
+     "min": -12,
+     "max": 12,
+     "default": 3,
+     "unit": "LU",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "With music at 100 %: the voice's loudness relative to the band's"
+    },
+    "output": {
+     "name": "Output",
+     "kind": "float",
+     "min": -12,
+     "max": 12,
+     "default": 0,
+     "unit": "dB",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Level after the ride"
+    },
+    "bypass": {
+     "name": "Bypass",
+     "kind": "bool",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "VST3 bypass"
+    }
+   },
+   "meters": [
+    {
+     "id": "ride",
+     "name": "Ride",
+     "kind": "float",
+     "min": -24.0,
+     "max": 24.0
+    },
+    {
+     "id": "loud",
+     "name": "Voice Loudness",
+     "kind": "float",
+     "min": -70.0,
+     "max": 0.0
+    },
+    {
+     "id": "state",
+     "name": "Voice",
+     "kind": "float",
+     "min": 0.0,
+     "max": 1.0
+    }
+   ],
+   "presets": [
+    {
+     "id": "live-lead-vocal",
+     "type": "leveler",
+     "name": "Live lead vocal",
+     "desc": "Holds a lead vocal at its target loudness as the singer moves, up to +6 / -12 dB; holds the gain in the gaps",
+     "inst": "voice",
+     "genres": [
+      "rock",
+      "pop",
+      "folk"
+     ],
+     "subgenres": [
+      "pop-rock",
+      "indie-rock",
+      "singer-songwriter"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "subtle"
+     ],
+     "default": true,
+     "params": {
+      "target": -18,
+      "time": 700,
+      "boost": 6,
+      "cut": 12,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 100,
+      "cut_rate": 200,
+      "catch": 60,
+      "pause": "Hold",
+      "integ": 400,
+      "window": 18,
+      "floor": -50,
+      "voicing": 50,
+      "hpf": 100,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "The prototype's defaults: 0.5 % false activity at -22 dB of band bleed, 1.3 dB median walk error. Boost 6: safe with wedges"
+    },
+    {
+     "id": "mic-wanderer",
+     "type": "leveler",
+     "name": "Mic wanderer",
+     "desc": "Wider, quicker ride for a singer who moves a lot: up to 12 dB of boost, phrase starts caught 5.5 times faster",
+     "inst": "voice",
+     "genres": [
+      "rock",
+      "punk",
+      "pop"
+     ],
+     "subgenres": [
+      "garage-rock",
+      "punk-rock",
+      "indie-rock"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 450,
+      "boost": 12,
+      "cut": 15,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 100,
+      "cut_rate": 250,
+      "catch": 90,
+      "pause": "Hold",
+      "integ": 400,
+      "window": 18,
+      "floor": -50,
+      "voicing": 50,
+      "hpf": 100,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Faster ride and catch trade transparency for following head turns (prototype p95 5.8 dB at 0.4 s). 12 dB of boost: in-ears or a PA with margin"
+    },
+    {
+     "id": "transparent-rider",
+     "type": "leveler",
+     "name": "Transparent rider",
+     "desc": "Corrects 60 % of the level drift, slowly, within 6 dB: an engineer's light hand on the fader",
+     "inst": "voice",
+     "genres": [
+      "jazz",
+      "folk",
+      "pop"
+     ],
+     "subgenres": [
+      "vocal-jazz",
+      "contemporary-folk",
+      "singer-songwriter"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "subtle"
+     ],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 1500,
+      "boost": 6,
+      "cut": 6,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 60,
+      "cut_rate": 200,
+      "catch": 40,
+      "pause": "Hold",
+      "integ": 400,
+      "window": 18,
+      "floor": -50,
+      "voicing": 50,
+      "hpf": 100,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "For trained singers who work the mic on purpose: their moves are reduced, not erased"
+    },
+    {
+     "id": "loud-room-rehearsal",
+     "type": "leveler",
+     "name": "Loud rehearsal room",
+     "desc": "Strict voice detection for a mic full of band bleed: pitched voice only, 15 dB window, high floor",
+     "inst": "voice",
+     "genres": [
+      "rock",
+      "metal",
+      "punk"
+     ],
+     "subgenres": [
+      "hard-rock",
+      "alternative-rock",
+      "punk-rock"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 700,
+      "boost": 9,
+      "cut": 12,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 100,
+      "cut_rate": 200,
+      "catch": 60,
+      "pause": "Hold",
+      "integ": 400,
+      "window": 15,
+      "floor": -40,
+      "voicing": 35,
+      "hpf": 150,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Measured at -15 dB of bleed: 0.1 % false activity (defaults 2.1 %), 42 % of sung time counted. Put a gate before it"
+    },
+    {
+     "id": "backing-vocals",
+     "type": "leveler",
+     "name": "Backing vocal mic",
+     "desc": "Gentle levelling for a backing singer who steps in and out: slow ride, returns to 0 dB in long gaps",
+     "inst": "voice",
+     "genres": [
+      "pop",
+      "rock",
+      "rnb"
+     ],
+     "subgenres": [
+      "pop-rock",
+      "classic-soul",
+      "dance-pop"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "subtle"
+     ],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 1200,
+      "boost": 9,
+      "cut": 9,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 80,
+      "cut_rate": 200,
+      "catch": 60,
+      "pause": "Return",
+      "integ": 400,
+      "window": 18,
+      "floor": -50,
+      "voicing": 50,
+      "hpf": 100,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Return: a backing mic sits unused for minutes; the next entry starts from 0 dB, not a stale boost"
+    },
+    {
+     "id": "rap-in-hand",
+     "type": "leveler",
+     "name": "Handheld rap mic",
+     "desc": "Fast ride for rapid delivery with the mic in hand: 300 ms ride, quick cuts when it comes to the mouth",
+     "inst": "voice",
+     "genres": [
+      "hip-hop"
+     ],
+     "subgenres": [
+      "boom-bap",
+      "hardcore-hip-hop",
+      "east-coast-hip-hop"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "tight"
+     ],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 300,
+      "boost": 12,
+      "cut": 15,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 100,
+      "cut_rate": 300,
+      "catch": 80,
+      "pause": "Hold",
+      "integ": 250,
+      "window": 18,
+      "floor": -50,
+      "voicing": 50,
+      "hpf": 100,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Rap is dense and close-miked: shorter loudness window and ride, the comp after it does the rest"
+    },
+    {
+     "id": "clean-and-harsh",
+     "type": "leveler",
+     "name": "Clean and harsh vocals",
+     "desc": "Level detection so screams count too: rides clean and harsh parts alike, cuts fast, boosts little",
+     "inst": "voice",
+     "genres": [
+      "metal",
+      "punk"
+     ],
+     "subgenres": [
+      "metalcore",
+      "post-hardcore",
+      "nu-metal"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "aggressive"
+     ],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 700,
+      "boost": 6,
+      "cut": 15,
+      "detect": "Level",
+      "freeze": false,
+      "amount": 100,
+      "cut_rate": 400,
+      "catch": 60,
+      "pause": "Hold",
+      "integ": 400,
+      "window": 15,
+      "floor": -40,
+      "voicing": 50,
+      "hpf": 150,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Voice mode ignores unpitched screams; Level sees them. Use with a gate before it: Level rides any bleed"
+    },
+    {
+     "id": "mc-between-songs",
+     "type": "leveler",
+     "name": "Talking between songs",
+     "desc": "Speech levelling for announcements: quick catch, returns to 0 dB when the talking stops",
+     "inst": "voice",
+     "genres": [
+      "other",
+      "pop",
+      "rock"
+     ],
+     "subgenres": [
+      "spoken-word"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [],
+     "default": false,
+     "params": {
+      "target": -18,
+      "time": 500,
+      "boost": 9,
+      "cut": 12,
+      "detect": "Voice",
+      "freeze": false,
+      "amount": 100,
+      "cut_rate": 200,
+      "catch": 100,
+      "pause": "Return",
+      "integ": 300,
+      "window": 18,
+      "floor": -50,
+      "voicing": 50,
+      "hpf": 100,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Speech is less voiced than singing: Voice mode still works on its vowels"
+    },
+    {
+     "id": "acoustic-rider",
+     "type": "leveler",
+     "name": "Acoustic guitar rider",
+     "desc": "Slow level riding for a miked or piezo acoustic: strumming and picking sit at one level, 8 dB either way",
+     "inst": "guitar",
+     "genres": [
+      "folk",
+      "pop",
+      "rock"
+     ],
+     "subgenres": [
+      "contemporary-folk",
+      "singer-songwriter",
+      "folk-rock"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "subtle"
+     ],
+     "default": true,
+     "params": {
+      "target": -18,
+      "time": 1500,
+      "boost": 8,
+      "cut": 8,
+      "detect": "Level",
+      "freeze": false,
+      "amount": 80,
+      "cut_rate": 200,
+      "catch": 60,
+      "pause": "Hold",
+      "integ": 800,
+      "window": 24,
+      "floor": -55,
+      "voicing": 50,
+      "hpf": 80,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Level mode: YIN misreads chords as unvoiced. A long window keeps strum accents"
+    },
+    {
+     "id": "bass-section-rider",
+     "type": "leveler",
+     "name": "Bass section rider",
+     "desc": "Evens bass level between fingers, pick and slap sections over seconds, never note by note",
+     "inst": "bass",
+     "genres": [
+      "rock",
+      "rnb",
+      "pop"
+     ],
+     "subgenres": [
+      "funk",
+      "pop-rock",
+      "hard-rock"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "subtle"
+     ],
+     "default": true,
+     "params": {
+      "target": -18,
+      "time": 2000,
+      "boost": 6,
+      "cut": 6,
+      "detect": "Level",
+      "freeze": false,
+      "amount": 70,
+      "cut_rate": 200,
+      "catch": 60,
+      "pause": "Hold",
+      "integ": 1500,
+      "window": 24,
+      "floor": -55,
+      "voicing": 50,
+      "hpf": 0,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Detector low cut off: the bass's lows are its level. 1.5 s window: sections, not notes"
+    },
+    {
+     "id": "keys-patch-leveler",
+     "type": "leveler",
+     "name": "Keys patch leveler",
+     "desc": "Brings keyboard patches of different loudness to one level over a couple of seconds",
+     "inst": "keys",
+     "genres": [
+      "pop",
+      "rock",
+      "electronic"
+     ],
+     "subgenres": [
+      "synth-pop",
+      "pop-rock",
+      "electropop"
+     ],
+     "gain": "any",
+     "use": "utility",
+     "refs": [],
+     "level_db": 0,
+     "tags": [],
+     "default": true,
+     "params": {
+      "target": -18,
+      "time": 2500,
+      "boost": 9,
+      "cut": 9,
+      "detect": "Level",
+      "freeze": false,
+      "amount": 80,
+      "cut_rate": 200,
+      "catch": 60,
+      "pause": "Hold",
+      "integ": 1500,
+      "window": 30,
+      "floor": -60,
+      "voicing": 50,
+      "hpf": 40,
+      "music": 0,
+      "above": 3,
+      "output": 0,
+      "bypass": false
+     },
+     "notes": "Slow enough to keep a pad swell and a stab's accent; patch changes level out in 2 - 5 s"
+    }
+   ]
   }
  }
 }

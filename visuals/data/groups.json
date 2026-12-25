@@ -2764,6 +2764,49 @@
           "trails"
         ]
       }
+    ],
+    "gfx-leveler": [
+      {
+        "id": "ride",
+        "name": "Ride",
+        "custom": null,
+        "params": [
+          "amount",
+          "cut_rate",
+          "catch",
+          "pause"
+        ]
+      },
+      {
+        "id": "detection",
+        "name": "Detection",
+        "custom": null,
+        "params": [
+          "integ",
+          "window",
+          "floor",
+          "voicing",
+          "hpf"
+        ]
+      },
+      {
+        "id": "key",
+        "name": "Key",
+        "custom": null,
+        "params": [
+          "music",
+          "above"
+        ]
+      },
+      {
+        "id": "output",
+        "name": "Output",
+        "custom": null,
+        "params": [
+          "output",
+          "bypass"
+        ]
+      }
     ]
   },
   "help": {
@@ -3219,6 +3262,12 @@
     }
   },
   "depends": {
+    "gfx-leveler": {
+      "voicing": {
+        "param": "detect",
+        "equals": "Voice"
+      }
+    },
     "gfx-delay": {
       "time_ms": {
         "param": "time",
@@ -3725,6 +3774,7 @@
     "gfx-vocoder": ["freeze"],
     "gfx-stretch": ["capture", "freeze"],
     "gfx-grains": ["freeze"],
-    "gfx-sustainer": ["feed"]
+    "gfx-sustainer": ["feed"],
+    "gfx-leveler": ["freeze"]
   }
 }

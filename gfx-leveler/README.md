@@ -1,10 +1,24 @@
 # gfx-leveler
 
-> **Status: DESIGN, reviewed** (2026-12-25): written by Claude Opus 5.5, reviewed the same day by Claude Fable 5.2
-> (Review section at the end; its fixes are applied in the body, and its decisions override the body where they
-> differ). Not coded. This directory holds this document and `proto/` (the numpy prototype; it reads local stems
-> that are not in the repository). Working crate `gfx-leveler`, displayed **"GoleM FX Leveler"**,
-> proposed new golem block type **`leveler`**, category `dynamics`.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the design below (written by Claude Opus 5.5,
+> reviewed the same day by Claude Fable 5.2: the Review at the end, whose decisions override the body). Displayed
+> **"GoleM FX Leveler"**, VST3 class id `GoleMFxLevelr001`, proposed golem block **`leveler`**, category
+> `dynamics`. **The release to golem's catalogue waits for Raph's three rehearsal takes** (gate §3.4); the
+> code, the bench and the plugin are done. Measured on the Rust code (details in **As coded**, at the end):
+> - §9's rows on the bench's sung signal: steady state at the target within 0.25 LU from −30 / −18 / −6 LUFS,
+>   clamps exact; whole-chain step times within 3.5 % of §2.6's table; phrase catch 0.81 s (−12 dB) and
+>   0.35 s (+12 dB) to 90 %; Return, Freeze, transparency (bit-exact), stereo, bypass, determinism as specified;
+>   rates within 0.04 dB; gain sidebands −78.6 / −65.8 dBc (defaults / fastest) on a 100 Hz glottal voice.
+> - Latency 0. CPU 0.06 µs / sample mean in Voice (worst block 0.7), 0.03 in Level; gfx-bench check 32 / 32
+>   in both modes at 44.1 – 192 kHz.
+> - The gate's rows, coded as `gfx-bench leveler` on file paths, run on synthetic takes with golem's drum and
+>   bass DIs as bleed: the defaults pass at −20 / −21 dB of bleed, fail at −18 (the Loud rehearsal room preset
+>   passes), and the preset fails the rise row at −15 dB: the review's figures. Raph's takes are pending.
+> - Presets: eleven, none sets `target` or `output` (the build refuses it); the absolute mode of
+>   `tools/preset-levels.py` settles every one within +0.0 … +0.9 dB.
+>
+> This directory holds this document, `src/` and `proto/` (the numpy prototype; it reads local stems that are
+> not in the repository).
 >
 > - **What it is**: a zero-latency gain rider for a live voice. It keeps a singer's level constant as they move
 >   toward and away from the mic (10 – 20 dB swings), phrase by phrase. It rides like a hand on a fader, not like a
@@ -502,7 +516,7 @@ Enums grow only at the end.
 
 ### 4.1 Front panel (face)
 
-| id | Name | Type | Range | Default | Unit | Curve | Smooth | EXP | Help |
+| id | Name | Type | Range | Default | Unit | Curve | Smooth | EXP | Role |
 |---|---|---|---|---|---|---|---|---|---|
 | `target` | Target | f | −40 – −6 | −18 | LUFS | lin | — (decision) | | Loudness the voice is held at while singing (K-weighted, ~400 ms) |
 | `time` | Ride Time | f | 100 – 5,000 | 700 | ms | log | — | | Time constant of the fader's move toward the target. Short = tight, long = transparent |
@@ -515,7 +529,7 @@ Six controls: four knobs, one selector, one toggle, like gfx-ducker's face.
 
 ### 4.2 Expert
 
-| id | Name | Type | Range | Default | Unit | Curve | Smooth | EXP | Group | Help |
+| id | Name | Type | Range | Default | Unit | Curve | Smooth | EXP | Group | Role |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `amount` | Amount | f | 0 – 100 | 100 | % | lin | — | | Ride | Share of the gap to the target that is corrected (50 % ≈ 2 : 1 around the target) |
 | `cut_rate` | Cut Speed | f | 100 – 400 | 200 | % | lin | — | | Ride | Cuts ride this many times faster than boosts (100 % = the same) |
@@ -542,7 +556,7 @@ builder knows only `equals`), so it is left active.
 
 ### 4.3 Meters (read-only)
 
-| id | Name | Range | Unit | Help |
+| id | Name | Range | Unit | Role |
 |---|---|---|---|---|
 | `ride` | Ride | −24 – +24 | dB | The gain applied now (the fader) |
 | `loud` | Voice Loudness | −70 – 0 | LUFS | The singing loudness being levelled (held in pauses) |
@@ -1065,3 +1079,167 @@ repository; the prototype's present stems are copyrighted and stay where they ar
 - Whether the catch is heard as a "grab" (by ear), and the CPU (after code).
 - golem-rack: the Learn action, the `ride` fader and `state` light on the block, `key_from` with a band sum, the
   foot mode of `freeze`, and whether REAPER's bypass should go through the parameter for this block.
+
+## As coded (v0.1.0, 2026-12-25)
+
+Coded by Claude Opus 5.5 from the body and the Review, with Raph's decisions of 2026-12-25: `boost` 6 dB and
+`cut` 12 dB by default, the name "Leveler", `freeze` momentary on the foot by default, golem's Learn writes
+`target` (never `output`), and the block ships before Learn exists (`target` set by hand from the `loud`
+meter until then). **The gate (§3.4) blocks the release, not the code**: its rows are coded on file paths
+and wait for Raph's three takes.
+
+**Files.** `gfx-dsp/src/loudness.rs` (new: `KWeighting`, `Biquad64`, `MeanSquare`, `lufs`; §11);
+`src/lib.rs` (the processor: detector, levels, VAD, ride, key, audio path), `src/plugin.rs` (VST3
+"GoleM FX Leveler", class id `GoleMFxLevelr001`, 1 / 1 then 2 / 2 each with a 1- or 2-channel Key aux bus,
+latency 0, read-only meters `ride`, `loud`, `state`), `src/sung.rs` (the bench's sung signal of §9, plus
+synthetic drum and bass bleeds), `src/tests.rs` (§9's rows); `gfx-bench/src/leveler.rs` (the gate on
+files, `gfx-bench leveler`); `presets/gfx-leveler.json` (the eleven presets of §6, as reviewed), face, groups
+(Ride, Detection, Key, Output), `depends` (`voicing` on `detect` = Voice), gesture `freeze`, glyph `leveler`,
+motif `rider`, `CRATE_FINISH` anodized, `ai.json` entry and rules, gfx-ui bundle and meters; gfx-bench
+`EFFECTS` holds `gfx-leveler` and `gfx-leveler-level` (the same plugin in Level mode, so the common checks
+run in both detection modes; left out of the manifest like gfx-pitch-poly).
+
+### §9's rows, measured (`cargo test --release -p gfx-leveler --no-default-features -- --nocapture`)
+
+On the sung signal of `src/sung.rs` (glottal pulses through /a/ /i/ /u/, 5 Hz vibrato, each phrase at the
+same RMS, breaths in the gaps; a take's phrases carry syllables of −6 … +3 dB, so that its louder syllables
+reach above the mean as a real voice's do), 48 kHz unless said. The generator itself at f0 110 / 220 / 330 /
+660 Hz (the review asked for the last two): 97.7 – 98.1 % of the sung time counted, nothing in the pauses.
+
+| Row | Measured | Pass |
+|---|---|---|
+| K-weighting | 48 kHz coefficients equal the standard's table within 10⁻⁶; every rate within 0.1 dB of the 48 kHz response 20 Hz – 20 kHz; 997 Hz at 0 dBFS −3.010 LUFS at 48 kHz, −3.037 at 192 kHz | yes |
+| Loudness calibration | 997 Hz at −20 dBFS: `loud` −23.01 ± 0.05 with `hpf` 0 and 100 Hz, mono and 2 / 2 | yes |
+| Steady state | input −30 / −18 / −6 LUFS, `boost` / `cut` 24: output −17.75 LUFS while singing in all three; `boost` / `cut` 6: the ride exactly +6.00 / −6.00 dB | yes |
+| Amount | 10 dB under, `amount` 50 %: +5.0 dB | yes |
+| Ride stage | `target` +6 / −6 dB, `catch` 0: 63 % in 0.721 s (τ 0.70) / 0.351 s (τ 0.35) | yes |
+| Whole chain | −12 dB 1.64 / 2.70 s (table 1.59 / 2.65), −6 dB 1.36 / 2.37 (1.35 / 2.38), +6 dB 0.67 / 1.28 (0.66 / 1.28), +12 dB 0.58 / 1.16 (0.57 / 1.16) | yes, within 3.5 % |
+| Phrase catch | after 2 s: 90 % in 0.81 s (−12 dB, mark 0.83) and 0.35 s (+12 dB, mark 0.39); `catch` 0: 2.72 / 1.21 s | yes |
+| Lock-out | from reset, 20 dB under the target: counted at 1.92 s, in the first phrase (0.5 – 4.2 s); 25 dB under: not counted in 60 s (the documented limit; the synthetic voice's syllables span 9 dB) | yes / reported |
+| Hold in pauses | breaths and pink noise at −45 LUFS: `state` 0 for 100 % of pause time, the ride still (0.00 dB); synthetic drum loop 22 dB under: `state` 0 for 73.8 %, the ride within 0.24 dB in every pause | breaths, pink: yes; synthetic drums: the ride yes, `state` **no** (below) |
+| Periodic bleed | synthetic bass line (E1 – G2) 22 dB under, defaults: 96.3 %; 15 dB under, Loud rehearsal room: 97.1 % | yes |
+| Return | the ride holds 4 s, then falls 2.0 dB / s to exactly 0 | yes |
+| Freeze | during a −12 dB step: the ride within 0.01 dB; released, it resumes and rides | yes |
+| Transparency | `amount` 0, `output` 0: bit-identical; silence in, silence out | yes |
+| Gain sidebands | 100 Hz glottal voice (the low voice), a 12 dB cut in the catch: −78.6 dBc at the defaults (mark −75), −65.8 dBc at the fastest settings (mark −65). A 40-harmonic pulse, which no voice produces, gives −75.5 / −62.9 (reported) | yes |
+| Rates | 44.1 – 192 kHz: ride trajectories within 0.038 dB | yes |
+| Music follow | key = pink noise +6 LU, `music` 100 %, `above` +3: target_eff = M + 3 within 0.3 LU, 63 % (in power) in 1.49 s; no key: inert | yes |
+| Stereo | L = R: the same ride as mono (< 10⁻⁴ dB), L = R out; L ≠ R: one gain | yes |
+| Bypass | bypassed: the input exactly, while the ride moves; engaged: the full gain after 10 ms, no jump | yes |
+| Determinism | two renders equal; blocks of 37, 512 and 4,096 equal | yes |
+| CPU (`cpu`, ignored test, flush-to-zero as in a host) | Voice 0.062 µs / sample mean, worst block of 32 0.72 µs / sample; Level 0.031 / 0.52. gfx-bench check: 55 ns (Voice), 28 ns (Level) mono | yes (≤ 0.4 / 0.1) |
+| Presets | absolute mode of `tools/preset-levels.py`: last Δ +0.0 … +0.9 dB (below); none sets `target`, `output` or `freeze` | yes |
+
+`gfx-bench check gfx-leveler` and `gfx-bench check gfx-leveler-level`: 32 / 32 each at 44.1 / 48 / 96 /
+192 kHz, no exemption (latency 0 measured = reported; click bound −50 dB). The VST3 is proven by
+`cargo build -p gfx-leveler --release --features gui` (GetPluginFactory exported); `cargo xtask bundle` is
+not run from a nested worktree.
+
+**The synthetic drum row that misses.** It is the hard problem of §2.4 (periodic bleed within the window),
+made harsher than a kit by the test signal: the synthetic snare holds a 190 Hz shell tone as loud as its
+wires for 80 ms and its kick sweeps 150 → 50 Hz (YIN clarity 0.9), so `state` reads them as voice for a
+quarter of the pause time, while the ride moves less than 0.5 dB in each pause. Kept as a regression bound
+(≥ 70 %), not as a pass; §9's mark is checked instead on golem's real drum DIs, through the gate tool (next).
+The [I] of §2.4 ("drum and cymbal bleed … are aperiodic") holds for cymbals and snare wires, not for every
+kick and tom: see the funk kit below.
+
+### The gate on files (`gfx-bench leveler`, README §3.4)
+
+```sh
+gfx-bench leveler take1.wav take2.wav take3.wav --pauses take1.pauses     # Raph's takes
+gfx-bench leveler --synthetic <dir> [--bleed a.wav]… [--bleed-db -22] [--f0 110]
+```
+
+Takes: mono (a stereo file's first channel), PCM or float WAV, any rate; `take1.pauses` holds take 1's
+pauses marked by hand, one `start end` in seconds per line, `#` comments. Each take runs at the defaults
+and with the Loud rehearsal room preset, and the tool prints §3.4's rows and the decision rule's verdict.
+Coded choices, stated: the pause rows start **200 ms into each marked pause** (the 150 ms hangover, in which
+the ride finishes its step by design, and YIN's 29 ms window belong to the phrase; the prototype's pauses
+started later still, its voice truth falling 45 dB through a 50 ms smoother); the bleed level is take 3's
+BS.1770 integrated loudness against take 1's over its sung part; the spread row compares 3 s loudness
+spreads of take 2 in and out and take 1 out, over the windows within 20 dB of the loudest; the Loud
+rehearsal room preset's sung-time mark is 40 % (the design accepts its 42 %). Without `--pauses` the
+pause rows read take 3, played after take 1, as all pause.
+
+`--synthetic` writes take1 / take2 / take3 and the pauses file (180 s of the sung signal at −22 LUFS, f0
+110 Hz; take 2 walked ±8 dB with five −12 dB head turns, as `proto/test2.py`; take 3 the bleed alone, 40 s)
+and runs the same code. With golem's DIs as bleed (converted to WAV, looped):
+
+| Bleed (golem DIs; level as measured) | Defaults: false activity / rise per min / counted / levelling | Loud rehearsal room: false / rise | Verdict |
+|---|---|---|---|
+| rock drums + finger bass, −21.0 dB | 0.33 % / 0.79 dB / 97.6 % / 4.54 → 3.10 dB (0.68 ×) | 0.01 % / 0.15 dB | pass at the defaults |
+| metal drums + sustain bass, −19.9 dB, f0 220 Hz | 0.00 % / 0.03 dB / 98.0 % / 0.68 × | 0.00 % / 0.00 dB | pass at the defaults |
+| finger bass alone, −20.0 dB | 0.01 % / 0.09 dB / 97.6 % / 0.68 × | 0.00 % / 0.00 dB | pass at the defaults |
+| rock drums + pick bass, −17.8 dB | **2.87 %** / **2.19 dB** | 0.20 % / 0.49 dB | the preset's values would become the default's |
+| rock drums + pick bass, −14.9 dB | **6.24 %** / **4.54 dB** | 0.42 % / **1.11 dB** | fail: §3.4's remedies |
+| funk drums alone, −19.1 dB | **2.23 %** / **4.64 dB** | 1.00 % / **3.81 dB** | fail: §3.4's remedies |
+| synthetic drums + bass, −22.1 dB | **1.25 %** / **1.54 dB** | 0.00 % / 0.00 dB | the preset's |
+
+This is the review's picture: the defaults hold to about −20 dB of band bleed, the preset to about
+−17 dB, and the start row passes everywhere (the first phrase counted 0.06 – 0.07 s in). Two cautions: the
+synthetic voice is voiced throughout, so it counts 94 – 98 % of the sung time where a real voice counted 60 %
+(the counted row and the levelling row are optimistic until Raph's takes); and the funk kit alone, whose
+toms and kick ring as pitched notes, is the worst bleed found, which a gate before the leveler or the
+first remedy (a voice range for YIN) would have to answer. Read without its pauses file, the rock drums +
+finger bass case gives 1.68 % of false activity on take 3 (40 s of bleed alone after the song) against
+0.33 % in the song's own pauses: a long instrumental stretch lets the ride drift toward the bleed more
+than short gaps do; the Loud rehearsal room preset holds it to 0.16 %.
+
+**Pending Raph's takes** (§3.4): the bleed level of his room, the gate's rows on take 1 – 3, the listening
+row through the PA and on headphones, and with them the Voice presets' detection values (`window`,
+`voicing`, `floor`) and the release.
+
+### Presets (§6)
+
+The eleven presets as reviewed, unchanged: no preset sets `target` or `output` (build-descriptors.py now
+refuses one that does, for every pedal listed in its `ABSOLUTE_LEVEL`), `freeze` off, `music` 0.
+`tools/preset-levels.py` has the absolute mode (`--absolute`, the default for gfx-leveler; `--inst` keeps
+one instrument's presets; DIs that are not WAV go through ffmpeg). Last pass's Δ (the four passes'
+Δ in the script's output):
+
+| Presets | DIs | Last Δ |
+|---|---|---|
+| the eight Voice presets | synthetic takes 1 and 2 with golem's rock drums + finger bass at −21 dB (no voice DI yet) | +0.0 … +0.2 dB |
+| Acoustic guitar rider | golem's `clean`, `funk` | +0.1 / +0.2 |
+| Keys patch leveler | golem's `clean`, `funk` (keys exist as MIDI only: a guitar stand-in, to redo on a rendered patch) | +0.1 / +0.5 |
+| Bass section rider | golem's bass `finger`, `pick`, `sustain` | +0.5 / +0.8 / +0.9 |
+
+`level_db` 0 is therefore true in §6's sense. The Voice rows are to be run again on Raph's take 1.
+
+### Deviations from the design, and why
+
+- **Voiced test: the chosen lag's refined frequency** (`candidates()[0]`, in the open interval
+  70 – 1,000 Hz) instead of `period_hz()`. `period_hz()` keeps its last interior value when an analysis
+  lands on the edge of the lag range, so a fresh clarity could pair with a stale frequency; the candidate
+  reads at or under 70 Hz there and is refused, which is the edge rejection §2.4 asked for.
+- **The ride's catch floor** is min(τ, max(τ / k, 50 ms)): the catch never slows a time constant that
+  `time` / `cut_rate` already put under 50 ms (`time` 100 ms at `cut_rate` 400 % is 25 ms outside the catch).
+- **Freeze** also holds the inactivity and catch counters and the Return glide (the design said g and V);
+  `state` shows the detector while frozen, without the hangover.
+- **The key's M** starts at the key's fast level the first time it crosses −60 LUFS, so the 3 s before
+  music follow acts are a real short-term reading rather than a rise from silence.
+- **YIN's silence floor** is `floor` − 10 dB read as dBFS on its decimated window (YIN's own measure), not
+  LUFS.
+- **Two bench signals added for honesty**: the gain-sideband row uses a glottal voice at 100 Hz (the row's
+  "low voice") and reports the 40-harmonic pulse beside it; the hold and bleed rows report their synthetic
+  drum and bass results as regression bounds and check §9's marks on golem's DIs through the gate tool.
+- **The §4 tables' last column is "Role"** (was "Help"), the column build-descriptors.py reads for help.
+- **ai.json**: `gfx-suppressor` is not in `pairs_well_with` yet (the crate is not on main; the build
+  refuses an unknown id): to add when it lands, with the suppressor's "before gfx-leveler". The rule
+  `voice-lane-order` now names gfx-leveler after the gate; `leveler-before-comp` and `leveler-not-a-comp`
+  are added.
+
+### What golem-rack must do
+
+1. **Catalogue entry** of §5.1 as written (`type` `leveler`, plugin "VST3: GoleM FX Leveler (GoleM)", face
+   `target` −40 … −6 LUFS default −18, `time` 100 – 5,000 ms default 700, `boost` 0 – 24 dB default 6, `cut`
+   0 – 24 dB default 12, `detect` Voice · Level, `freeze` bool), category `dynamics`, roles voice / guitar /
+   bass / keys, `role_blocks` for voice; class id `GoleMFxLevelr001`; **after the gate passes**.
+2. Engine table row **without `key: true`** until `key_from` routes a band sum (§2.8); `output` is the
+   EXP-capable parameter (descriptor `exp: true`).
+3. Meters: `ride` (−24 … +24 dB) as a moving fader on the block, `state` as the Ride / Idle light, `loud`
+   (−70 … 0 LUFS) on the sheet for setting `target` by hand.
+4. **Learn target** (§5.2): read `loud` over 5 s of `state` = 1 and write `target`; never `output`.
+5. Foot mode for `freeze`: **momentary** by default, latched as the option (gesture: never stored on).
+6. Later: `key_from` with the sum of the other lanes, for music follow; whether REAPER's bypass should go
+   through the parameter for this block (the detector keeps running while Ardour bypasses by parameter).

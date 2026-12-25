@@ -914,6 +914,7 @@ dependencies = [
  "gfx-grit",
  "gfx-irfx",
  "gfx-killswitch",
+ "gfx-leveler",
  "gfx-limiter",
  "gfx-mbcomp",
  "gfx-met",
@@ -1202,6 +1203,15 @@ dependencies = [
 
 [[package]]
 name = "gfx-killswitch"
+version = "0.1.0"
+dependencies = [
+ "gfx-dsp",
+ "gfx-ui",
+ "nih_plug",
+]
+
+[[package]]
+name = "gfx-leveler"
 version = "0.1.0"
 dependencies = [
  "gfx-dsp",

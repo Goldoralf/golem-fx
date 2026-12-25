@@ -1397,6 +1397,27 @@
       {"id": "mix", "name": "Mix", "kind": "float", "min": 0, "max": 100, "default": 100, "exp": true},
       {"id": "output", "name": "Output", "kind": "float", "min": -12, "max": 12, "default": 0},
       {"id": "bypass", "name": "Bypass", "kind": "bool", "min": 0, "max": 1, "default": 0}
+    ],
+    "gfx-leveler": [
+      {"id": "target", "name": "Target", "kind": "float", "min": -40, "max": -6, "default": -18},
+      {"id": "time", "name": "Ride Time", "kind": "float", "min": 100, "max": 5000, "default": 700},
+      {"id": "boost", "name": "Max Boost", "kind": "float", "min": 0, "max": 24, "default": 6},
+      {"id": "cut", "name": "Max Cut", "kind": "float", "min": 0, "max": 24, "default": 12},
+      {"id": "detect", "name": "Detect", "kind": "enum", "min": 0, "max": 1, "default": 0, "options": 2},
+      {"id": "freeze", "name": "Freeze", "kind": "bool", "min": 0, "max": 1, "default": 0},
+      {"id": "amount", "name": "Amount", "kind": "float", "min": 0, "max": 100, "default": 100},
+      {"id": "cut_rate", "name": "Cut Speed", "kind": "float", "min": 100, "max": 400, "default": 200},
+      {"id": "catch", "name": "Phrase Catch", "kind": "float", "min": 0, "max": 100, "default": 60},
+      {"id": "pause", "name": "In Pauses", "kind": "enum", "min": 0, "max": 1, "default": 0, "options": 2},
+      {"id": "integ", "name": "Loudness Time", "kind": "float", "min": 100, "max": 3000, "default": 400},
+      {"id": "window", "name": "Voice Window", "kind": "float", "min": 6, "max": 40, "default": 18},
+      {"id": "floor", "name": "Floor", "kind": "float", "min": -80, "max": -20, "default": -50},
+      {"id": "voicing", "name": "Voicing", "kind": "float", "min": 0, "max": 100, "default": 50},
+      {"id": "hpf", "name": "Detector Low Cut", "kind": "float", "min": 0, "max": 500, "default": 100},
+      {"id": "music", "name": "Music Follow", "kind": "float", "min": 0, "max": 100, "default": 0},
+      {"id": "above", "name": "Over the Band", "kind": "float", "min": -12, "max": 12, "default": 3},
+      {"id": "output", "name": "Output", "kind": "float", "min": -12, "max": 12, "default": 0, "exp": true},
+      {"id": "bypass", "name": "Bypass", "kind": "bool", "min": 0, "max": 1, "default": 0}
     ]
   }
 }

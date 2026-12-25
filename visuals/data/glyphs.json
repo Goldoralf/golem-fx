@@ -490,6 +490,11 @@
    "label": "Guitar organ (gfx)",
    "uni": "⫼",
    "svg": "<path d='M2 12Q4 7 6 12T10 12' opacity='.45'/><path d='M11 3H22M13 3V16M16.5 3V16M20 3V9'/><path d='M13 16v.01M16.5 16v.01M20 9v.01' stroke-width='3.4'/>"
+  },
+  "leveler": {
+   "label": "Leveler (gfx)",
+   "uni": "≑",
+   "svg": "<path d='M12 3v18' opacity='.45'/><path d='M9.5 10h5v4h-5z'/><path d='M2 8.5C4 8.5 4 16 6 16S8 12 9.5 12'/><path d='M14.5 12H22'/>"
   }
  }
 }

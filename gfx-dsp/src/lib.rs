@@ -40,6 +40,7 @@ pub mod ir_engine;
 #[cfg(feature = "ir-host")]
 pub mod ir_host;
 pub mod lfo;
+pub mod loudness;
 pub mod matched;
 pub mod modal;
 pub mod multipitch;
