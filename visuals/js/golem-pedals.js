@@ -449,7 +449,8 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-spectralcomp': 'skyline',
     'gfx-morph': 'canned',
     'gfx-formant': 'formants',
-    'gfx-organ': 'drawbars' };
+    'gfx-organ': 'drawbars',
+    'gfx-dyneq': 'flex' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
@@ -768,6 +769,33 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
         lens(r0, r1, a, .3);
         lens(r0, rm, a, 1);
         lens(rm, r1, a, 1);
+        break;
+      }
+      case 'flex': {
+        // an EQ curve breathing (gfx-dyneq): gfx-eq's grid, the static curve faint (two shallow dips) and the
+        // dynamic curve over it (the same dips deeper, 0.8 / 0.6 ch), both dips outside the cartouche; a down
+        // chevron at each dip centre (the gain moving down) and, under the right dip, three faint ticks on a
+        // baseline: the burst that triggered it (gfx-ducker's `dips` grammar)
+        for (let i = 1; i < 8; i++) line(`M${f1(W * i / 8)} ${f1(cy - ch)}V${f1(cy + ch)}`, .35);
+        const y0 = cy - .35 * ch, hw = .07 * W, xs = [.1 * W, .9 * W];
+        const curve = (dl, dr) => {
+          let d = `M0 ${f1(y0)}`;
+          [[xs[0], dl], [xs[1], dr]].forEach(([x, dp]) => {
+            const yb = y0 + dp;
+            d += `H${f1(x - hw)}C${f1(x - hw / 2)} ${f1(y0)} ${f1(x - hw / 2)} ${f1(yb)} ${f1(x)} ${f1(yb)}` +
+                 `S${f1(x + hw / 2)} ${f1(y0)} ${f1(x + hw)} ${f1(y0)}`;
+          });
+          return d + `H${W}`;
+        };
+        line(curve(.25 * ch, .25 * ch), .45);
+        line(curve(.8 * ch, .6 * ch));
+        [[xs[0], .8 * ch], [xs[1], .6 * ch]].forEach(([x, dp]) => {
+          const ya = y0 + .25 * ch + 1, yb = y0 + dp - 2;
+          if (yb - ya > 2) line(`M${f1(x)} ${f1(ya)}V${f1(yb)}M${f1(x - 1.5)} ${f1(yb - 1.5)}L${f1(x)} ${f1(yb)}L${f1(x + 1.5)} ${f1(yb - 1.5)}`, .7);
+        });
+        const yt = cy + ch, xt = xs[1];
+        line(`M${f1(xt - hw)} ${f1(yt)}H${f1(xt + hw)}`, .35);
+        line(`M${f1(xt - 1.75)} ${f1(yt)}v-3M${f1(xt)} ${f1(yt)}v-6M${f1(xt + 1.75)} ${f1(yt)}v-4`, .35);
         break;
       }
       case 'drawbars': {

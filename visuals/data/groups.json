@@ -2764,6 +2764,101 @@
           "trails"
         ]
       }
+    ],
+    "gfx-dyneq": [
+      {
+        "id": "band-1",
+        "name": "Band 1 (Low)",
+        "custom": null,
+        "params": [
+          "b1_shape",
+          "b1_freq",
+          "b1_q",
+          "b1_gain",
+          "b1_mode",
+          "b1_thresh",
+          "b1_ratio",
+          "b1_range",
+          "b1_attack",
+          "b1_release",
+          "b1_sc"
+        ]
+      },
+      {
+        "id": "band-2",
+        "name": "Band 2 (Low Mid)",
+        "custom": null,
+        "params": [
+          "b2_shape",
+          "b2_freq",
+          "b2_q",
+          "b2_gain",
+          "b2_mode",
+          "b2_thresh",
+          "b2_ratio",
+          "b2_range",
+          "b2_attack",
+          "b2_release",
+          "b2_sc"
+        ]
+      },
+      {
+        "id": "band-3",
+        "name": "Band 3 (High Mid)",
+        "custom": null,
+        "params": [
+          "b3_shape",
+          "b3_freq",
+          "b3_q",
+          "b3_gain",
+          "b3_mode",
+          "b3_thresh",
+          "b3_ratio",
+          "b3_range",
+          "b3_attack",
+          "b3_release",
+          "b3_sc"
+        ]
+      },
+      {
+        "id": "band-4",
+        "name": "Band 4 (High)",
+        "custom": null,
+        "params": [
+          "b4_shape",
+          "b4_freq",
+          "b4_q",
+          "b4_gain",
+          "b4_mode",
+          "b4_thresh",
+          "b4_ratio",
+          "b4_range",
+          "b4_attack",
+          "b4_release",
+          "b4_sc"
+        ]
+      },
+      {
+        "id": "dynamics",
+        "name": "Dynamics",
+        "custom": null,
+        "params": [
+          "detect",
+          "knee",
+          "guard",
+          "link"
+        ]
+      },
+      {
+        "id": "listen",
+        "name": "Listen",
+        "custom": null,
+        "params": [
+          "audition",
+          "delta",
+          "bypass"
+        ]
+      }
     ]
   },
   "help": {
@@ -3216,6 +3311,63 @@
       "db135": "Custom only. Drawbar 1⅗' (the tempered third, two octaves up): 0 out, 1 – 8 in 3 dB steps, 8 = 0 dB",
       "db113": "Custom only. Drawbar 1⅓' (nineteenth): 0 out, 1 – 8 in 3 dB steps, 8 = 0 dB",
       "db1": "Custom only. Drawbar 1' (three octaves; muted while percussion is on): 0 out, 1 – 8 in 3 dB steps, 8 = 0 dB"
+    },
+    "gfx-dyneq": {
+      "amount": "Scales every band's dynamic move: 0 = the static EQ alone, 100 = as set, 200 = twice",
+      "sens": "Moves every threshold toward more action (+) or less (−), whatever the band's mode",
+      "time": "Scales every attack and release",
+      "level": "Output level",
+      "b1_shape": "The band's curve: Off, Bell, Low Shelf or High Shelf; its detector hears the same shape",
+      "b1_freq": "Centre (bell) or corner (shelf) of the band; held at or under 0.45 × the sample rate",
+      "b1_q": "Width of the band: higher = narrower. On shelves, the corner's resonance, held at or under 2",
+      "b1_gain": "Static gain of the band, always applied; the dynamic move adds to it",
+      "b1_mode": "Which side of the threshold acts, and whether the band cuts or boosts",
+      "b1_thresh": "Relative: dB re the full band (a bass's low band plays at −7 … −2 dB). Absolute: dBFS. Sensitivity shifts it",
+      "b1_ratio": "How fast the band's gain reaches its range past the threshold",
+      "b1_range": "Largest dynamic move of the band at Amount 100 %; 0 = a static band",
+      "b1_attack": "How fast the band reacts; scaled by Time, never under 0.5 ms",
+      "b1_release": "How fast the band lets go; scaled by Time",
+      "b1_sc": "What the band listens to: its own band, the whole input (Wide), or the key bus. No key routed = no action",
+      "b2_shape": "The band's curve: Off, Bell, Low Shelf or High Shelf; its detector hears the same shape",
+      "b2_freq": "Centre (bell) or corner (shelf) of the band; held at or under 0.45 × the sample rate",
+      "b2_q": "Width of the band: higher = narrower. On shelves, the corner's resonance, held at or under 2",
+      "b2_gain": "Static gain of the band, always applied; the dynamic move adds to it",
+      "b2_mode": "Which side of the threshold acts, and whether the band cuts or boosts",
+      "b2_thresh": "Relative: dB re the full band (a bass's low band plays at −7 … −2 dB). Absolute: dBFS. Sensitivity shifts it",
+      "b2_ratio": "How fast the band's gain reaches its range past the threshold",
+      "b2_range": "Largest dynamic move of the band at Amount 100 %; 0 = a static band",
+      "b2_attack": "How fast the band reacts; scaled by Time, never under 0.5 ms",
+      "b2_release": "How fast the band lets go; scaled by Time",
+      "b2_sc": "What the band listens to: its own band, the whole input (Wide), or the key bus. No key routed = no action",
+      "b3_shape": "The band's curve: Off, Bell, Low Shelf or High Shelf; its detector hears the same shape",
+      "b3_freq": "Centre (bell) or corner (shelf) of the band; held at or under 0.45 × the sample rate",
+      "b3_q": "Width of the band: higher = narrower. On shelves, the corner's resonance, held at or under 2",
+      "b3_gain": "Static gain of the band, always applied; the dynamic move adds to it",
+      "b3_mode": "Which side of the threshold acts, and whether the band cuts or boosts",
+      "b3_thresh": "Relative: dB re the full band (a bass's low band plays at −7 … −2 dB). Absolute: dBFS. Sensitivity shifts it",
+      "b3_ratio": "How fast the band's gain reaches its range past the threshold",
+      "b3_range": "Largest dynamic move of the band at Amount 100 %; 0 = a static band",
+      "b3_attack": "How fast the band reacts; scaled by Time, never under 0.5 ms",
+      "b3_release": "How fast the band lets go; scaled by Time",
+      "b3_sc": "What the band listens to: its own band, the whole input (Wide), or the key bus. No key routed = no action",
+      "b4_shape": "The band's curve: Off, Bell, Low Shelf or High Shelf; its detector hears the same shape",
+      "b4_freq": "Centre (bell) or corner (shelf) of the band; held at or under 0.45 × the sample rate",
+      "b4_q": "Width of the band: higher = narrower. On shelves, the corner's resonance, held at or under 2",
+      "b4_gain": "Static gain of the band, always applied; the dynamic move adds to it",
+      "b4_mode": "Which side of the threshold acts, and whether the band cuts or boosts",
+      "b4_thresh": "Relative: dB re the full band (a bass's low band plays at −7 … −2 dB). Absolute: dBFS. Sensitivity shifts it",
+      "b4_ratio": "How fast the band's gain reaches its range past the threshold",
+      "b4_range": "Largest dynamic move of the band at Amount 100 %; 0 = a static band",
+      "b4_attack": "How fast the band reacts; scaled by Time, never under 0.5 ms",
+      "b4_release": "How fast the band lets go; scaled by Time",
+      "b4_sc": "What the band listens to: its own band, the whole input (Wide), or the key bus. No key routed = no action",
+      "detect": "Relative: band level re the full band, the same at any input level. Absolute: band level in dBFS",
+      "knee": "Soft knee of every band, centred on its threshold",
+      "guard": "A boost never exceeds the band's height above this level: hiss is never lifted",
+      "link": "Stereo only: 100 % = both channels move together",
+      "audition": "Hear what one band's detector hears (setting up only)",
+      "delta": "Hear only what the pedal changes: output minus input (setting up only)",
+      "bypass": "Bypass to the input, 10 ms crossfade"
     }
   },
   "depends": {

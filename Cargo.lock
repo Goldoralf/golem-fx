@@ -899,6 +899,7 @@ dependencies = [
  "gfx-drive",
  "gfx-dsp",
  "gfx-ducker",
+ "gfx-dyneq",
  "gfx-emet",
  "gfx-eq",
  "gfx-flanger",
@@ -1067,6 +1068,17 @@ dependencies = [
  "gfx-dsp",
  "gfx-ui",
  "nih_plug",
+]
+
+[[package]]
+name = "gfx-dyneq"
+version = "0.1.0"
+dependencies = [
+ "gfx-dsp",
+ "gfx-ui",
+ "nih_plug",
+ "realfft",
+ "serde_json",
 ]
 
 [[package]]

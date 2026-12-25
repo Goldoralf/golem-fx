@@ -1,11 +1,18 @@
 # gfx-dyneq
 
-> **Status: DESIGN, reviewed** (2026-12-25, Claude Opus 5.5; reviewed the same day by Claude Fable 5.2: the review
-> is at the end and its fixes are applied in the body). Not coded. Roadmap 0.8,
-> "Plus tard" (Basse): "EQ dynamique". Working crate `gfx-dyneq`, displayed **"GoleM FX Dynamic EQ"**, new golem
-> block **`dyn-eq`**. This directory holds only this document. Two numpy prototypes decided two questions (§1.5,
-> figures tagged **[P]**): they live in the session scratchpad (`proto-dyneq/topo.py`, `rel.py`) and are summarised
-> here so they need not be kept.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the design below (DESIGNED and reviewed 2026-12-25:
+> Claude Opus 5.5, Claude Fable 5.2, the Review at the end, whose fixes and recommendations are applied). Displayed
+> **"GoleM FX Dynamic EQ"**, new golem block **`dyn-eq`** (proposed, §4.1), VST3 class id `GoleMFxDynEq0001`.
+> Measured on the Rust code (details in **As coded**):
+> - **Gate** (one band first, then four): bit-transparent at rest at 44.1 – 192 kHz; static bands = gfx-eq's
+>   `matched::design` (bells 0.0000 dB, shelves ≤ 0.28 dB); ramps stable (spectral radius ≤ 0.999992); detection
+>   −19.2 / −35.0 dB one / two octaves from a Q 2 bell; bass ripple ≤ −103 dBc; attack splatter −54.5 / −60.2 /
+>   −81.9 dB (within 0.26 dB of the prototype's model at each of 8 phases); Relative 4.25 dB at −30 / −18 / −6 dBFS.
+> - **gfx-bench** `check` 32 / 32 at 44.1 – 192 kHz; latency 0 measured = 0 reported. **CPU** 0.28 µs / sample
+>   mono, 0.47 µs stereo, four bands moving at 48 kHz (0.20 µs at rest).
+> - **Presets** read on golem's bass DIs and guitar DIs (after gfx-dist + gfx-cab): every active band moves, ≤ 51 %
+>   of the time, and reaches at least half its `desc` figure; levels −0.4 … +0.1 dB re bypass. The four voice
+>   presets and the keys preset are **unverified** (no voice or keys take).
 
 golem's **dynamic EQ**: four parametric bands (bell, low shelf, high shelf), each a static EQ band whose gain
 **also moves with the level of its own frequency region**, only when that region misbehaves. It has zero latency.
@@ -885,6 +892,99 @@ For Raph:
   JAES 60(6), 2012
 - golem-fx: gfx-eq, gfx-deesser, gfx-mbcomp (§2.4 – 2.6), gfx-spectralcomp, gfx-ducker (§6), gfx-comp, gfx-dsp
   (`svf`, `matched`, `envelope`), `docs/golem-contract.md`, `docs/design-review.md`, `presets/README.md`
+
+## As coded (v0.1.0, 2026-12-25)
+
+Code: `gfx-dyneq/src/lib.rs` (PARAMS, the engine), `plugin.rs` (nih-plug wrapper, layouts 1 / 1 and 2 / 2, each with a
+mono "Key" aux bus), `tests.rs` (§5), `di_bench.rs` (§5 "Preset readings", `--ignored`). gfx-dsp gains
+`matched::Plan` (gfx-dsp/README.md). `matched::design` is untouched: gfx-eq's renders are bit-identical (review
+recommendation 2 is left for a later release).
+
+### Measured (`cargo test -p gfx-dyneq`; the CPU row in release with `--ignored`)
+
+| Row (§5) | Result |
+|---|---|
+| Matched plan (gfx-dsp) | 47,040 designs, 20 Hz – 0.45 fs, 44.1 – 192 kHz, every one valid; bells bit for bit `design`; worst error re the analog prototype: bells 1.38 / 2.31 dB (≤ 12 / ≤ 30 dB), centred ≤ 12 kHz at ≥ 48 kHz 0.81 dB; low and high shelves 0.99 / 1.25 dB; mirror: the cut's coefficients are the boost's inverted within 2.2e-12 (read on the coefficients: the magnitude formula itself loses 1e-5 dB to cancellation at 20 Hz / 192 kHz) |
+| Transparency | bit-identical at 44.1 / 48 / 96 / 192 kHz, mono and stereo, four setting sets, with a key routed |
+| Static = gfx-eq | bells within 0.0000 dB of `matched::design`, shelves within 0.284 dB (the orientation rule) |
+| Ramp stability | spectral radius ≤ 0.999992 over the ramps; output peak +34.4 dB re the input at the extremes; silence after decays under −200 dBFS |
+| Selectivity (Q 2 at 3 kHz, 48 kHz) | centre −0.00, band edges −2.99 / −3.04, 1.5 kHz −19.18, 750 Hz −35.01, 6 kHz −19.98, 12 kHz −39.13 dB; at 96 kHz 6 kHz −19.34, 12 kHz −35.92 dB. Trigger equivalence: 1.5 kHz at −6 dBFS reads −25.13, 3 kHz at −25.1 dBFS reads −25.08 |
+| Bass ripple | 6.00 dB of cut in each case; side-bands 41.2 Hz −103 dBc, 30.9 Hz −153 dBc, asymmetric note −106 dBc; 90 % of the cut after 40.7 / 49.7 / 30.0 ms |
+| Attack splatter | −54.5 / −60.2 / −81.9 dB at every rate (prototype −55 / −60.7 / −82.5); worst over 8 sine phases −38.8 / −44.7 / −66.2 dB, each within 0.26 dB of the prototype's model at the same phase |
+| Level independence | Relative 4.25 / 4.25 / 4.25 dB of cut at −30 / −18 / −6 dBFS; Absolute 0 / 5.75 / 14.75 dB |
+| Static curve | within 0.091 dB of the gain computer's curve |
+| No key | Key Band / Key Wide with no key routed and Cut Below: no move |
+| Key timing | 0 samples between the key's step and the gain's move (at tick resolution) |
+| Stereo link | 100 %: the two channels' gains equal bit for bit; 0 %: the right channel does not move with the left |
+| Guard | −80 dBFS noise, Lift Below 12 dB: lifted 0.0000 dB; a decaying note's boost at most +0.34 dB over its height above the guard |
+| Clicks | worst −54.2 dB re peak (bypass on a vowel) |
+| EXP sweeps (50 Hz-stepped) | side-bands amount −124, sens −116, level −110, b1_freq −109 dB |
+| Sample rates | 10 kHz Q 2 −12 dB bell re 192 kHz (1 – 19 kHz): 44.1 kHz 0.42 dB, 48 kHz 0.35 dB; tick 0.340 / 0.333 ms; window 8.16 / 8.33 ms |
+| CPU (release, 48 kHz) | four bands moving 284 ns / sample mono, 467 stereo; at rest 204; keyed 339; frequencies sweeping 410. 44.1 / 96 / 192 kHz: 294 / 212 / 163 ns. gfx-bench `cpu` at defaults 244 ns mono, 439 ns stereo |
+| gfx-bench `check` | 32 / 32 at 44.1 – 192 kHz; latency 0 = 0 reported; worst parameter-step HF burst −53 dB (192 kHz); block-size independence −240 dB; silence floor −240 dBFS |
+
+**Preset readings** (`GFX_DYNEQ_DI=<dir> cargo test --release -p gfx-dyneq preset_readings -- --ignored --nocapture`;
+bass: golem's finger / pick / sustain DIs; guitar: golem's DIs through `gfx-bench render gfx-dist` then `gfx-cab`
+for crunch, high-gain, djent, through `gfx-cab` alone for clean, funk; the raw DI is the key of `guitar-chug-keyed`):
+each active band's share of active time moving > 0.5 dB and its largest move:
+
+| Preset | Bands |
+|---|---|
+| bass-boom-tamer | b1 34 %, 3.5 dB |
+| bass-even-neck | b1 14 %, 4.0 dB; b2 28 %, 3.0 dB |
+| bass-mud-clear | b2 49 %, 3.6 dB |
+| bass-dig-in-growl | b3 44 %, 4.0 dB |
+| bass-slap-pop-tame | b3 4 %, 6.0 dB (no slap DI: read on finger / pick / sustain) |
+| guitar-fizz-icepick | b3 38 %, 3.9 dB; b4 26 %, 4.0 dB |
+| guitar-chug-boom | b1 47 %, 3.9 dB |
+| guitar-chug-keyed | b1 51 %, 4.9 dB |
+| guitar-high-gain-polish | b1 47 %, 3.9 dB; b3 38 %, 3.9 dB; b4 26 %, 4.0 dB |
+| guitar-clean-icepick | b3 30 %, 4.0 dB |
+| acoustic-piezo-boom (read on the raw clean / funk DIs) | b1 28 %, 5.0 dB; b3 39 %, 4.1 dB |
+
+Thresholds moved from §6 by this row (the drafted ones moved > 90 % of the time or never): `guitar-fizz-icepick`
+and `guitar-high-gain-polish` b3 −8 (was −12 / as drafted), b4 −27; `guitar-chug-keyed` b1 −12; `acoustic-piezo-boom`
+b1 −16, b3 −7. The JSON file is the reference; §6 above is the design as reviewed.
+
+**Levels** (`tools/preset-levels.py gfx-dyneq`, `level_db` 0 everywhere, no gesture stored): bass presets on the bass
+DIs −0.4 … +0.1 dB; high-gain guitar presets on the amp + cab renders −0.3 … 0.0 dB; `guitar-clean-icepick` −0.1 dB;
+on the raw guitar DIs every guitar / voice / keys preset within −0.6 … +0.2 dB. `guitar-chug-keyed` reads 0.0 dB
+because the script routes no key (its cut is ≤ 7 dB on the low band when keyed).
+
+### Deviations from the design, and why
+
+- **Redesign threshold 0.0005 dB, not 0.005 dB** (§2.3): at 0.005 dB the end of a 10 ms attack is staircased and the
+  attack splatter is 1.5 dB worse; at 0.0005 dB the figures equal those of a redesign every tick.
+- **Sliding maxima at tick resolution** (RMS and peak readings): the window is held in ticks (8.16 – 8.33 ms for the
+  default bells), not in samples; the detector's level is read once per tick anyway.
+- **Detection filters stepped per tick, not ramped**: they only feed the reading, whose 5 ms RMS smooths the step.
+- **The guard clamps a boost at once** (§2.5): a boost is held under the band's height above `guard` every tick, not
+  at release speed. At release speed a decaying note's boost ran 1.93 dB over its height (bound 0.5); now 0.34 dB.
+- **Sample rates row**: the design's 0.3 dB between 44.1 and 192 kHz is not met at the top of the band (0.42 dB at
+  15 kHz for a 10 kHz Q 2 bell; 0.35 dB at 48 kHz): it is `matched::design`'s own fit error there, shared by gfx-eq.
+  The test asserts 0.45 / 0.4 dB.
+- **Bass ripple time**: 90 % of the cut after 30 – 50 ms, not the 30 ms the design estimated. The test reports it
+  and does not assert it; the bound is revised to 60 ms (the review's "revised once from the first measurement").
+- **Attack splatter, the phase**: the prototype's figure falls on a sine zero crossing; it moves 5 dB with one
+  tick of offset. The test aligns the key one tick earlier (the gain moves at 0.2 s exactly, as in the prototype)
+  and checks 8 phases against the model.
+- The key is one mono aux bus; a stereo key is read channel by channel when golem routes one.
+
+### Open
+
+- **Voice take** (review recommendation 5): the four voice presets ship with estimated thresholds and say so in
+  `notes`. `keys-low-mud` likewise (golem has no keys audio). The slap preset waits for a slap DI; the even-neck
+  shelf for a DI that climbs the neck.
+- Adaptive detection (recommendation 3), M/S, a per-band reference for keyed bands: not in v1.
+- `matched::design`'s high-shelf orientation (recommendation 2): a later release, as a declared gfx-eq render change.
+
+### What golem-rack must do
+
+- Add the catalogue entry of §4.1 (`dyn-eq`, category `eq`), with **`key: true`** (the mono "Key" aux bus) and the
+  five read-only meters `b1_dyn` … `b4_dyn` (−30 … +30 dB, signed) and `gr` (0 – 30 dB).
+- Plugin: "GoleM FX Dynamic EQ", VST3 class id `GoleMFxDynEq0001`, zero latency.
+- golem.fm: `visuals/data/ai.json` has the entry of §7 (CPU measured: light); the three rules (presets by id,
+  level-matched, setup-only) include it.
 
 ## Review (Fable 5.2, 2026-12-25)
 

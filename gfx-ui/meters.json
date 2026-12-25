@@ -75,5 +75,8 @@
                                 { "kind": "bands", "label": "Strings", "ids": ["s1_cents", "s2_cents", "s3_cents", "s4_cents", "s5_cents", "s6_cents", "s7_cents", "s8_cents"],
                                   "labels": ["1", "2", "3", "4", "5", "6", "7", "8"], "max": 50 }],
                        "hide": ["confidence", "string", "seq", "s1_conf", "s2_conf", "s3_conf", "s4_conf", "s5_conf", "s6_conf", "s7_conf", "s8_conf"] },
-  "gfx-formant":     { "rows": [{ "id": "state", "kind": "state", "label": "Voice", "states": ["Held", "Untracked", "Voiced"] }] }
+  "gfx-formant":     { "rows": [{ "id": "state", "kind": "state", "label": "Voice", "states": ["Held", "Untracked", "Voiced"] }] },
+  "gfx-dyneq":       { "rows": [{ "id": "gr", "kind": "gr", "label": "Largest cut", "max": 30 },
+                                { "kind": "bands", "label": "Bands", "ids": ["b1_dyn", "b2_dyn", "b3_dyn", "b4_dyn"],
+                                  "labels": ["1", "2", "3", "4"], "max": 12 }] }
 }
