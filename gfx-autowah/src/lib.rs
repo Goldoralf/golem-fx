@@ -15,6 +15,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use gfx_dsp::adaa::{Adaa1, Shaper};
+use gfx_dsp::envelope::RelativeWindow;
 use gfx_dsp::lfo::Rng;
 use gfx_dsp::smooth::{LinearRamp, OnePole};
 use gfx_dsp::svf::{Svf, SvfMode};
@@ -135,9 +136,8 @@ pub struct Autowah {
     s: Settings,
     sr: f32,
     ch: [Channel; MAX_CH],
-    sc_hp: Svf,
-    env: f32,
-    slow_db: f32,
+    /// the follower, relative to the playing's long-term level (gfx-dsp `envelope`)
+    follower: RelativeWindow,
     lfo_phase: f64,
     sh_target: f32,
     sh: f32,
@@ -166,9 +166,7 @@ impl Autowah {
             s: d,
             sr: 48000.0,
             ch: Default::default(),
-            sc_hp: Svf::new(),
-            env: 0.0,
-            slow_db: -40.0,
+            follower: RelativeWindow::new(),
             lfo_phase: 0.0,
             sh_target: 0.5,
             sh: 0.5,
@@ -249,8 +247,7 @@ impl Autowah {
     pub fn position_of(level_db: f32, slow_db: f32, sensitivity: f32) -> f32 {
         // the window starts near the long-term level (lower with more sensitivity), 30 dB wide:
         // the filter rests low and opens on the attacks, as GxAutoWah does
-        let floor = slow_db + 4.0 - 8.0 * sensitivity;
-        ((level_db - floor) / 30.0).clamp(0.0, 1.0)
+        RelativeWindow::position_of(level_db, slow_db, sensitivity)
     }
 
     pub fn process_block(&mut self, buffers: &mut [&mut [f32]]) {
@@ -263,7 +260,6 @@ impl Autowah {
             rel_ms *= 2.0;
         }
         let att = one_pole_coef(att_ms as f64 * 0.001 * sr as f64) as f32;
-        let slow = one_pole_coef(1.5 * sr as f64) as f32;
         let rate = match Sync::from_index(self.s.sync as usize).beats() {
             Some(b) => (self.transport.bpm() / 60.0 / b) as f32,
             None => self.s.rate,
@@ -296,19 +292,13 @@ impl Autowah {
                     x = buffers[c][i];
                 }
             }
-            let d = self.sc_hp.process(x).abs();
             let sens = self.sens.next();
-            let pos_now = Self::position_of(20.0 * self.env.max(1e-6).log10(), self.slow_db, sens);
+            let pos_now = Self::position_of(self.follower.level_db(), self.follower.slow_db(), sens);
             // opto: the release lags more as the light dims
             let rel_eff = if self.s.response == 2 { rel_ms * (1.0 + 3.0 * (1.0 - pos_now)) } else { rel_ms };
             let rel = one_pole_coef(rel_eff as f64 * 0.001 * sr as f64) as f32;
-            let k = if d > self.env { att } else { rel };
-            self.env = d + (self.env - d) * k;
-            let env_db = 20.0 * self.env.max(1e-6).log10();
-            if env_db > -70.0 {
-                self.slow_db = env_db + (self.slow_db - env_db) * slow;
-            }
-            let pos_env = Self::position_of(env_db, self.slow_db, sens);
+            let env_db = self.follower.next(x, att, rel);
+            let pos_env = Self::position_of(env_db, self.follower.slow_db(), sens);
 
             // LFO and sample & hold (deterministic: phase 0, fixed seed at reset)
             self.lfo_phase += rate as f64 / sr as f64;
@@ -411,7 +401,7 @@ impl Effect for Autowah {
             s.prepare(sample_rate);
         }
         self.gate.prepare(sample_rate);
-        self.sc_hp.set(SvfMode::HighPass, 120.0, std::f32::consts::FRAC_1_SQRT_2, 0.0, sample_rate);
+        self.follower.prepare(sample_rate);
     }
 
     fn reset(&mut self) {
@@ -426,9 +416,7 @@ impl Effect for Autowah {
             c.split_b.reset();
             c.adaa.reset(Shaper::Tanh);
         }
-        self.sc_hp.reset();
-        self.env = 0.0;
-        self.slow_db = -40.0;
+        self.follower.reset();
         self.lfo_phase = 0.0;
         self.rng.reset();
         self.sh_target = 0.5;

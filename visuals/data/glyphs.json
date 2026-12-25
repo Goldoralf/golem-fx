@@ -505,6 +505,11 @@
    "label": "Arpeggiator (gfx)",
    "uni": "⋰",
    "svg": "<path d='M2.5 16h4M8.5 11.5h4M14.5 7h4M19.5 16h2'/><path d='M2.5 20.5h19' opacity='.45'/><path d='M4.5 20.5v.01M10.5 20.5v.01M16.5 20.5v.01M20.5 20.5v.01' stroke-width='3.4'/>"
+  },
+  "seq-filter": {
+   "label": "Seq filter (gfx)",
+   "uni": "⫶",
+   "svg": "<path d='M2 15H5.5L7 8H10L11.5 12.5H14L15.5 5H18L19.5 10H22'/><path d='M3.75 20.5h.01M8.5 20.5h.01M12.75 20.5h.01M20.75 20.5h.01' stroke-width='2.4' opacity='.5'/><circle cx='16.75' cy='20.5' r='1.6' fill='currentColor' stroke='none'/>"
   }
  }
 }

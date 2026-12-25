@@ -1,17 +1,26 @@
 # gfx-seqfilter
 
-> **Status: DESIGN, reviewed** (2026-12-25, Claude Opus 5.5; reviewed the same day by Claude Fable 5.2: the
-> review at the end of this document overrides the body where they differ). Not coded. Working crate `gfx-seqfilter`,
-> displayed **"GoleM FX Seq Filter"**, new golem block type **`seq-filter`** (category `filter`). Roadmap 0.8,
-> "Plus tard": *filtre synthé à LFO / séquenceur / sample & hold*. This directory holds only this document.
-> The prototype quoted in §1.5 [A] is in `proto/` (`ladder.py`, `p2.py`, `p3.py`). Two results decide the
-> design, as corrected by the review [P]: the **drive stage and the ladder need 2× oversampling at
-> 44.1 / 48 kHz** (the ladder alone: −41 dBc worst alias at 1× with a +12 dBFS input, ≤ −86 dBc at 2× through
-> the real half-band; the drive stage sets the limit, hence `drive` ≤ +24 dB), and the ladder's
-> **self-oscillation goes flat by 5 – 39 cents** as resonance rises from 91 to 100 %, at every cutoff, so a
-> tuning table over the resonance is needed before the filter can "sing" a sequence in tune. The cores are
-> solved without iteration, by **a predictor and one corrector pass** (§2.2): the single lagged pass of the
-> draft detuned the self-oscillation by up to 50 cents more at high cutoffs.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the design below (designed and reviewed 2026-12-25:
+> Claude Opus 5.5, Claude Fable 5.2, the Review at the end, whose decisions are applied). Displayed **"GoleM FX Seq
+> Filter"**, new golem block **`seq-filter`** (category `filter`, proposed in §5.1), VST3 class id `GoleMFxSeqFilt01`.
+> Measured on the Rust code (details in **As coded**):
+> - **Row 1** pass: harmonics 2 – 7 within 0.99 dB (Ladder) / 0.78 dB (SVF) of the converged solve at 8 f_i; untabled
+>   self-oscillation pitch within 0.84 c (Ladder) / 1.22 c (SVF) of it, 80 Hz – 5 kHz.
+> - **Row 2** failed at 2× (2.5 kHz at `drive` 100 %: −50.2 dBc worst at 44.1 kHz), so the **named fallback ships: 4×
+>   at 44.1 / 48 kHz** (worst −91.2 dBc there; 2× at 88.2 / 96 kHz, 1× from 176.4 kHz).
+> - **Row 3** pass: untabled detuning one column (spread ≤ 0.99 c Ladder, 1.42 c SVF), tabled ≤ ±0.96 c / ±1.34 c.
+> - **Row 5** pass: the SVF peaks at +1.2 dBFS under ±4 oct at 100 Hz, reso 100 %, drive 100 %; −240 dBFS 1 s after.
+> - **Row 4** pass with the 1 ms glide floor: worst step-edge burst −55.3 dB (bound −50).
+> - gfx-autowah moved onto `envelope::RelativeWindow` renders **bit-identically**; gfx-bench `check` 32 / 32 at
+>   44.1 – 192 kHz; presets −0.2 … +0.2 dB re bypass. **CPU over the design's budget** (≈ 1.1 – 1.5 µs / sample mono
+>   at 48 kHz, Ladder, measured on a loaded machine): the 4× fallback and a slower ladder core than estimated.
+>
+> The design's original status: DESIGN, reviewed (2026-12-25). The prototype quoted in §1.5 [A] is in `proto/`
+> (`ladder.py`, `p2.py`, `p3.py`). Two results decided the design, as corrected by the review [P]: the **drive stage
+> and the ladder need oversampling at 44.1 / 48 kHz** (2× designed, 4× coded after row 2), the drive stage setting the
+> limit, hence `drive` ≤ +24 dB; and the ladder's **self-oscillation goes flat by 5 – 39 cents** as resonance rises
+> from 91 to 100 %, at every cutoff, so a tuning table over the resonance is needed before the filter can "sing" a
+> sequence in tune. The cores are solved without iteration, by **a predictor and one corrector pass** (§2.2).
 
 golem's **sequenced synth filter**: a resonant synth filter that moves in time with the song. Its cutoff
 follows a 16-step sequence, a tempo-synced LFO or a sample-and-hold random source. A per-step contour
@@ -887,6 +896,82 @@ For Raph:
 - Moog MF-101: [manual (Full Compass)](https://www.fullcompass.com/common/files/86271-MF101SManual.pdf)
 - Plugins: [Soundtoys FilterFreak manual](https://www.soundtoys.com/wp-content/uploads/FilterFreak-Manual.pdf); [Sugar Bytes WOW2 manual](https://downloads.sugar-bytes.de/manuals/WOW2.pdf); [MusicRadar, WOW](https://musicradar.com/reviews/tech/sugar-bytes-wow-137074); [FabFilter Volcano help](https://www.fabfilter.com/help/volcano/using/filtercontrols); [MusicRadar, Volcano 3](https://musicradar.com/news/fabfilter-volcano-3-plugin); [Cableguys ShaperBox 2 manual](https://www.cableguys.com/downloads/Cableguys-ShaperBox-2-Manual.pdf); [MusicRadar, FilterShaper 2](https://www.musicradar.com/reviews/tech/cableguys-filtershaper-2-237747)
 - Filters: [Huovilainen, DAFx-04](https://dafx.de/paper-archive/2004/P_061.PDF); [Levien, ladder notes](https://levien.com/ladder.pdf); [Zavalishin, The Art of VA Filter Design 2.1.0](https://www.native-instruments.com/fileadmin/ni_media/downloads/pdf/VAFilterDesign_2.1.0.pdf); [DAFx-26 paper 29](https://www.dafx.de/paper-archive/2026/papers/DAFx26_paper_29.pdf) (search summary only)
+
+## As coded (v0.1.0, 2026-12-25)
+
+**Crate.** `gfx-seqfilter/src/lib.rs` (DSP, PARAMS: 53 entries in the order of §3, then the meters `step` and `fc`),
+`plugin.rs` (nih-plug, mono 1 / 1 then stereo 2 / 2, generated from PARAMS; enum ids `sequence` / `lfo` / `random` /
+`off`, `lowpass` …, `ladder` / `svf` / `clean`, `2` / `4`, `gated` / `free`, gfx-arp's order ids, `engage` / `pick` /
+`beat`, `off` / `semitone`, the LFO shapes, `cutoff` / `depth`), `tests.rs` (15 behaviour tests; row 4 and a CPU
+probe ignored: `cargo test -p gfx-seqfilter --release -- --ignored --nocapture`). gfx-dsp: new `nlfilter` (the two
+cores, the tap mixes, the tuning columns; gate rows 1, 2, 3, 5 as ignored tests: `cargo test -p gfx-dsp nlfilter --
+--ignored --nocapture`), `envelope::RelativeWindow` (gfx-autowah's follower, moved), `lfo::shape_value` (the stateless
+shapes at a phase; `Lfo::value_at` delegates to it, same arithmetic). `stepclock` and `onset::Pick` used as they are
+in main (gfx-arp's pick settings).
+
+**Measured** (f_i 96 kHz for the core rows unless said)
+
+| Row | Bound | Measured |
+|---|---|---|
+| 1 harmonics vs converged solve | ≤ 1 dB | Ladder 0.990 dB (drive 50 %; drive 0 ≤ 0.37 dB), SVF 0.782 dB |
+| 1 untabled pitch vs reference | ≤ 3 c | Ladder ≤ 0.84 c (5 kHz, 100 %), SVF ≤ 1.22 c |
+| 2 aliasing, 2× (as designed) | ≤ −70 / −65 dBc | drive 0 ≤ −121 dBc, 1,235 Hz at drive 100 % ≤ −72.0 dBc; **2.5 kHz at drive 100 %: −50.2 (Ladder, 44.1 k), −51.9 (SVF), −54.7 (Clean); −60.7 (Ladder, 48 k)**: fails |
+| 2 aliasing, 4× (shipped) | same | 2.5 kHz at drive 100 %: worst −91.2 dBc (Ladder, 48 k); 1,235 Hz ≤ −102 dBc; drive 0 ≤ −134 dBc |
+| 3 untabled detuning one column | spread ≤ 2 c | Ladder ≤ 0.99 c (100 %), SVF ≤ 1.42 c (100 %), 80 Hz – 5 kHz, f_i 88.2 – 192 kHz |
+| 3 tabled | ±5 c | Ladder ±0.96 c, SVF ±1.34 c; through the plugin (oversampler, control blocks) ±5 c at 110 / 1,000 / 4,000 Hz, 94 / 100 %, 44.1 – 192 kHz (test) |
+| 4 step clicks | ≤ −50 dB | worst −55.3 dB (Clean, 48 k, 800 BPM); Ladder ≤ −60.0, SVF ≤ −56.5; 1 ms floor kept |
+| 5 SVF under fast modulation | ≤ +6 dBFS, seed floor 1 s after | +1.2 dBFS (88.2 / 96 k), +0.3 (192 k); −240 dBFS 1 s after |
+| `RelativeWindow` null | bit-identical | identical (FNV-1a 0x26c10e58607dba57 before and after, 14 settings × 4 rates × mono / stereo) |
+| Clean = `vcf` | bit-identical at 1× | identical (176.4 / 192 kHz, every type × poles, drive 0 / 50 %) |
+| Self-oscillation level, reso 100 % | −18 … −6 dBFS; Notch fundamental ≥ 30 dB under | passes in Low-pass, Band-pass, High-pass, Peak of both voices; Notch passes with its cap (below) |
+| Gated / Free | ≤ −90 dBFS 1 s after; Free steady ±1 dB | passes (80 Hz and 1 kHz, both voices) |
+| Mix 50 % / latency | within 0.1 dB, no comb; 0 reported | passes; the dry path's group delay < 0.2 ms at 1 kHz at every rate |
+| Sync, slew, slide, contour, accent, quantize, pick, hold, stereo phase, bass keep, envelope level independence, determinism | §9 | passes (tests) |
+| gfx-bench `check` | green | 32 / 32 at 44.1 / 48 / 96 / 192 kHz (options below) |
+| CPU | ≤ 0.5 µs (Ladder, SVF), ≤ 0.2 (Clean) | **over**: bench 1.1 – 1.5 µs / sample mono at 48 kHz (2.0 – 2.9 stereo frame), probe Ladder 1.39 / SVF 0.86 / Clean 0.54 µs at 48 kHz, 0.78 / 0.53 / 0.36 at 96 kHz, 0.58 / 0.36 / 0.37 at 192 kHz; a loaded machine (load ≈ 11 on 20 threads), to remeasure idle |
+| Presets | ±2 dB | −0.2 … +0.2 dB (clean and funk DIs), `level` moved on all 14 (−5 … +3.5 dB) |
+
+**Deviations and why**
+
+- **4× at 44.1 / 48 kHz** (row 2's named fallback; gfx-dsp `OversamplerN`, two half-band stages; the dry share runs
+  through a twin cascade's `identity`, skipped after 1,024 silent samples). Rates 88.2 / 96 kHz stay at 2×, and from
+  160 kHz 1× (f_i ≥ 176.4 kHz, which keeps the Clean = `vcf` identity there). The control block stays 8 internal
+  samples (2 host samples at 4×).
+- **Row 2 is read where the filter passes the tone**: a component in dBc is meaningless when the type removes the
+  fundamental (High-pass at 15 kHz on a 2.5 kHz sine read +60 dBc on a −90 dBFS fundamental). The bound applies where
+  the output fundamental is ≥ −18 dBFS; every case's absolute worst (dBFS) is printed beside it (≤ −104 dBFS at 4×).
+- **Notch is capped at 89 % resonance** (`NOTCH_CAP`): its taps cancel the oscillation only in the linear filter;
+  saturated, the Ladder's Notch leaked it at −12 dB re Low-pass, against §9's ≥ 30 dB. Under the threshold it never
+  sings, as §3.1's help says.
+- **The seed noise (10⁻⁶) is added only at an effective resonance ≥ 90 %**, where it is needed to start the
+  oscillation; below that it would only lift the silence floor.
+- **Clean's coefficients are set once per control block** (8 internal samples), not per sample; `vcf` caches them.
+- **`bass_keep`** recombines the LR4 bands (all-pass sum): the lows are dry and mono, and an open filter keeps the low E
+  within 0.2 dB; a filter removing the highs leaves the low band alone (−0.58 dB at 41 Hz under 80 Hz, LR4's own
+  skirt).
+- **gfx-bench options**: `skip_latency` (a resonant filter: the cross-correlation finds its group delay, as for gfx-wah);
+  `skip_steps` `restart`, `hold` (gestures); `click_bound_db` −35 (gfx-wah's): the steady signal is a sequence, and a
+  step value or `contour` changed mid-render moves one edge's 1 ms sweep (s5 → +48 st: −37 … −41 dB); the edges' own
+  −50 dB bound is row 4.
+- **`LadderTaps::out` lifts by √(1 + k)** computed as a square root (`LADDER_COMP` ½), not `powf`.
+- Voicing (β 3.4, trim 1.7, compensation ½) is at the design's start values: **not frozen by ear** (no listening in
+  this session).
+
+**Not done (open)**
+
+- Listening (§9's renders, Ladder against SVF blind, Gated against Free, the core against the reference at drive
+  100 %) and freezing the voicing by ear; then re-level the presets.
+- CPU: remeasure on an idle machine; if still over, fold the secant divisions into the ladder's solve (one division
+  per stage instead of two) and run the host-rate control less often.
+- The EXP sideband row, the DI rows of Pick restart (`funk`, `crunch`) and the Steps / LFO-cycle row are not run as
+  bench rows (the tests cover one restart per synthetic pick and the grid at 120 BPM).
+- Key tracking (v2, Raph's decision).
+
+**What golem-rack must do** (§5.2): add the `seq-filter` type to the catalogue (§5.1, category `filter`) and the
+engine table; give it the transport (Beat), as gfx-killswitch has; map the `hold` gesture to a momentary footswitch
+(never stored on) and `restart` optionally to a second; the step grid (§5.2) is a proposal shared with gfx-killswitch
+and gfx-arp, until then the patterns ship as presets; ask for a log taper on EXP ranges in Hz (`cutoff`). Meters
+`step` (0 – 16) and `fc` (Hz) are read-only outputs.
 
 ## Review (Fable 5.2, 2026-12-25)
 

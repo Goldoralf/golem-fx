@@ -100,6 +100,7 @@ In order. The golem block each effect stands for is its catalogue `type`.
 | 56 | [gfx-dyneq](gfx-dyneq/) | new block `dyn-eq` (four-band dynamic EQ, zero latency, key input) | — | **coded** (v0.1.0; voice presets unverified, no voice take), bench green, to test in golem (needs the `dyn-eq` catalogue entry, `key: true`) |
 | 57 | [gfx-leveler](gfx-leveler/) | new block `leveler` (zero-latency vocal gain rider, K-weighted, voice-activity gated) | — | **coded** (v0.1.0, 2026-12-25), bench green; release waits for Raph's rehearsal takes (gate §3.4) |
 | 58 | [gfx-arp](gfx-arp/) | new block `arpeggiator` (pitch sequencer / arpeggiator from a DI, in key, restarted by the pick) | — | **coded** (v0.1.0: 14 figures + Custom 16 steps, Sustain only, Re-pick out of v1 after gate G5), bench green, to test in golem (needs the `arpeggiator` catalogue entry) |
+| 59 | [gfx-seqfilter](gfx-seqfilter/) | new block `seq-filter` (sequenced synth filter: 16 steps with accents and slides, synced LFO, sample & hold; non-linear ladder / SVF that self-oscillate in tune, Clean) | — | **coded** (v0.1.0, 2026-12-25; 4× oversampling at 44.1 / 48 kHz after the aliasing gate), bench green, to test in golem (needs the `seq-filter` catalogue entry) |
 
 gfx-met, gfx-emet and gfx-shem (2026-11-13) are high-gain companions designed from the function of three
 Fortin / Neural DSP pedals, as new sounds; their A / B against the Nameless Suite waits for the Windows

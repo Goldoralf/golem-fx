@@ -44,6 +44,7 @@ pub mod loudness;
 pub mod matched;
 pub mod modal;
 pub mod multipitch;
+pub mod nlfilter;
 pub mod noise;
 pub mod onset;
 pub mod osc;

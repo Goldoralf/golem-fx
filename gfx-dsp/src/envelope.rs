@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Level detectors: peak follower and sliding maximum.
+//! Level detectors: peak follower, sliding maximum, and the relative window (gfx-autowah's follower).
 
+use crate::svf::{Svf, SvfMode};
 use crate::util::one_pole_coef;
 
 /// Peak follower on |x| with separate attack and release (one-pole each). Attack 0 = instant.
@@ -121,6 +122,81 @@ impl SlidingMax {
 impl Default for SlidingMax {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// gfx-autowah's follower (moved here for gfx-seqfilter, operation for operation, in f32): the playing
+/// read **relative to its own long-term level**, so the same phrase gives the same position at −30 or
+/// −10 dBFS.
+///
+/// The detector input (the caller's: gfx-autowah passes the channel sample of largest magnitude) is
+/// high-passed at 120 Hz (2nd order, Q 0.707); a peak follower env ← d + (env − d)·k with the caller's
+/// attack or release coefficient (gfx-autowah recomputes its release per sample for its opto response);
+/// env_dB = 20 log₁₀ max(env, 10⁻⁶); a slow level that follows env_dB with a 1.5 s one-pole only while
+/// env_dB > −70, starting at −40 dB on reset. [`RelativeWindow::position_of`] maps a level to 0 – 1 in a
+/// 30 dB window that starts near the slow level. gfx-autowah's renders are bit-identical before and after
+/// the move (its own test).
+#[derive(Clone, Debug)]
+pub struct RelativeWindow {
+    hp: Svf,
+    env: f32,
+    slow_db: f32,
+    k_slow: f32,
+}
+
+impl Default for RelativeWindow {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RelativeWindow {
+    pub fn new() -> Self {
+        Self { hp: Svf::new(), env: 0.0, slow_db: -40.0, k_slow: 0.0 }
+    }
+
+    pub fn prepare(&mut self, sample_rate: f32) {
+        self.hp.set(SvfMode::HighPass, 120.0, std::f32::consts::FRAC_1_SQRT_2, 0.0, sample_rate);
+        self.k_slow = one_pole_coef(1.5 * sample_rate as f64) as f32;
+    }
+
+    pub fn reset(&mut self) {
+        self.hp.reset();
+        self.env = 0.0;
+        self.slow_db = -40.0;
+    }
+
+    /// The follower's level now (dB), before the next sample.
+    #[inline]
+    pub fn level_db(&self) -> f32 {
+        20.0 * self.env.max(1e-6).log10()
+    }
+
+    /// The slow (long-term) level (dB).
+    #[inline]
+    pub fn slow_db(&self) -> f32 {
+        self.slow_db
+    }
+
+    /// One detector sample with the attack and release coefficients; returns env_dB.
+    #[inline]
+    pub fn next(&mut self, x: f32, k_att: f32, k_rel: f32) -> f32 {
+        let d = self.hp.process(x).abs();
+        let k = if d > self.env { k_att } else { k_rel };
+        self.env = d + (self.env - d) * k;
+        let env_db = 20.0 * self.env.max(1e-6).log10();
+        if env_db > -70.0 {
+            self.slow_db = env_db + (self.slow_db - env_db) * self.k_slow;
+        }
+        env_db
+    }
+
+    /// The position (0 – 1) of a level relative to the slow level: the window starts at
+    /// slow + 4 − 8 · sensitivity dB and is 30 dB wide (gfx-autowah's `position_of`).
+    #[inline]
+    pub fn position_of(level_db: f32, slow_db: f32, sensitivity: f32) -> f32 {
+        let floor = slow_db + 4.0 - 8.0 * sensitivity;
+        ((level_db - floor) / 30.0).clamp(0.0, 1.0)
     }
 }
 

@@ -170,3 +170,6 @@ name = "GoleM FX Leveler"
 
 [gfx-arp]
 name = "GoleM FX Arp"
+
+[gfx-seqfilter]
+name = "GoleM FX Seq Filter"

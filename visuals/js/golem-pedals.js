@@ -412,10 +412,14 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-organ': '#20226a',
     // neon mint: a step sequencer's lit LEDs (gfx-arp's design and review: ΔE*ab 33 from modulation's
     // green, 47 from the cab teal, 54 from gfx-glitch's lime, 78 from gfx-seqfilter's chartreuse)
-    'gfx-arp': '#00ffb0' };
+    'gfx-arp': '#00ffb0',
+    // acid chartreuse: acid-house flyers and a lit sequencer LED, far from the filter family's cyan so
+    // wah, autowah and seq filter part at tile size (gfx-seqfilter's design: ΔE*ab 37 from gfx-glitch's
+    // lime, 40 from gfx-ringmod's yellow, 78 from gfx-arp's mint)
+    'gfx-seqfilter': '#e6ff00' };
   const THRASH_HUE = { drive: '#c8160e' };
   // the rune's light where the body's own hue would glow too dull
-  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840' };
+  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840', 'gfx-seqfilter': '#005a6a' };
   const MOTIF = {
     'gfx-drive': 'flames', 'gfx-boost': 'chevrons', 'gfx-gate': 'barbed', 'gfx-comp': 'clamp', 'gfx-limiter': 'clamp',
     'gfx-deesser': 'clamp', 'gfx-wah': 'crescent', 'gfx-autowah': 'crescent', 'gfx-eq': 'curve', 'gfx-tremolo': 'pulse',
@@ -455,7 +459,8 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-organ': 'drawbars',
     'gfx-dyneq': 'flex',
     'gfx-leveler': 'rider',
-    'gfx-arp': 'arp' };
+    'gfx-arp': 'arp',
+    'gfx-seqfilter': 'sequence' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
@@ -827,6 +832,36 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
         };
         field(6, cx - cw / 2 - 6, [0, 4, 7, 12, 0, 4, 7, 12], [1, .7, .7, .7, 1, .7, .7, .7], [], -1);
         field(cx + cw / 2 + 6, W - 6, [0, 7, 12, null, 0, 7, 0, 9], [.7, .7, .7, 0, .7, .7, .7, .7], [true, true], 4);
+        break;
+      }
+      case 'sequence': {
+        // a step pattern with its playhead (gfx-seqfilter). Two fields in the rune band, left and right of
+        // the cartouche, clear of the knobs (the drawbars' geometry), eight steps each: the default pattern,
+        // s1 … s8 left and s9 … s16 right, each step a bar 60 % of the step pitch wide at a height on
+        // −12 … +48 st; consecutive bars joined by thin risers (.45), the risers into steps 4 and 12 slanted
+        // (a slide); accented steps 1, 5, 9, 13 drawn 1.6 × thicker. Under each field eight LED dots
+        // (r 1.2, .45), one lit: the playhead, step 5 left, step 13 right
+        const top = cy - ch / 2, bot = cy + ch / 2;
+        const yOf = st => bot - (bot - top) * (st + 12) / 60;
+        const pat = [24, 0, 12, 0, 19, 0, 12, 7, 24, 0, 12, 19, 0, 12, 7, 0];
+        const dot = (x, y, op) => shape(`M${f1(x - 1.2)} ${f1(y)}a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0Z`, op);
+        const field = (x0, x1, off, lit) => {
+          const sw = (x1 - x0) / 8, bw = .6 * sw;
+          for (let i = 0; i < 8; i++) {
+            const k = off + i, xa = x0 + sw * i + (sw - bw) / 2, xb = xa + bw, y = yOf(pat[k]);
+            if (k % 4 === 0) shape(`M${f1(xa)} ${f1(y - .8)}H${f1(xb)}V${f1(y + .8)}H${f1(xa)}Z`, 1);
+            else line(`M${f1(xa)} ${f1(y)}H${f1(xb)}`, 1);
+            if (i < 7) {
+              const xn = xb + (sw - bw), yn = yOf(pat[k + 1]);
+              // the riser into the next step: straight up / down, slanted into steps 4 and 12 (a slide)
+              if (k + 1 === 3 || k + 1 === 11) line(`M${f1(xb)} ${f1(y)}L${f1(xn)} ${f1(yn)}`, .45);
+              else line(`M${f1(xb)} ${f1(y)}H${f1(xb + (sw - bw) / 2)}V${f1(yn)}H${f1(xn)}`, .45);
+            }
+            dot(x0 + sw * (i + .5), bot + 5, i === lit ? 1 : .45);
+          }
+        };
+        field(6, cx - cw / 2 - 6, 0, 4);
+        field(cx + cw / 2 + 6, W - 6, 8, 4);
         break;
       }
       case 'drawbars': {
