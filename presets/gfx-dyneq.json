@@ -1,0 +1,692 @@
+{
+ "crate": "gfx-dyneq",
+ "presets": [
+  {
+   "id": "bass-boom-tamer",
+   "type": "dyn-eq",
+   "name": "Bass boom tamer",
+   "desc": "A 90 Hz bell cuts up to 4 dB only when a note's low fundamental takes over; the other notes keep their body",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "pop",
+    "rnb"
+   ],
+   "subgenres": [
+    "indie-rock",
+    "pop-rock",
+    "funk"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "tight"
+   ],
+   "default": true,
+   "params": {
+    "b1_shape": "Bell",
+    "b1_freq": 90,
+    "b1_q": 1.0,
+    "b1_mode": "Cut Above",
+    "b1_thresh": -5,
+    "b1_ratio": 10,
+    "b1_range": 4,
+    "b1_attack": 15,
+    "b1_release": 180,
+    "knee": 2,
+    "b2_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "On golem's bass DIs the 90 Hz band reads −7.5 … −3 dB (p50 … p95), top −1: 10:1 and knee 2 give 1.7 dB at p95, 3.7 dB at the top"
+  },
+  {
+   "id": "bass-even-neck",
+   "type": "dyn-eq",
+   "name": "Even low end up the neck",
+   "desc": "Body under 200 Hz lifted up to 4 dB when a line climbs the neck and thins out, 80 Hz cut up to 3 dB when it booms",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "rnb",
+    "jazz"
+   ],
+   "subgenres": [
+    "funk",
+    "neo-soul",
+    "jazz-fusion"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "b1_shape": "Low Shelf",
+    "b1_freq": 200,
+    "b1_q": 0.7,
+    "b1_mode": "Lift Below",
+    "b1_thresh": -9,
+    "b1_ratio": 3,
+    "b1_range": 4,
+    "b1_attack": 30,
+    "b1_release": 300,
+    "b2_shape": "Bell",
+    "b2_freq": 80,
+    "b2_q": 1.0,
+    "b2_mode": "Cut Above",
+    "b2_thresh": -5,
+    "b2_ratio": 10,
+    "b2_range": 3,
+    "b2_attack": 15,
+    "b2_release": 200,
+    "knee": 2,
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Shelf at 200 Hz: notes up the neck have their fundamental above 120 Hz. Lift is guarded. To settle on a DI that climbs the neck (none yet)"
+  },
+  {
+   "id": "bass-mud-clear",
+   "type": "dyn-eq",
+   "name": "Bass low-mid mud clear",
+   "desc": "250 Hz cut up to 5 dB only when that region takes over: double stops, chords, notes ringing up the neck",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "metal",
+    "punk"
+   ],
+   "subgenres": [
+    "hard-rock",
+    "alternative-metal",
+    "punk-rock"
+   ],
+   "gain": "any",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "tight"
+   ],
+   "default": false,
+   "params": {
+    "b2_shape": "Bell",
+    "b2_freq": 250,
+    "b2_q": 1.4,
+    "b2_mode": "Cut Above",
+    "b2_thresh": -8,
+    "b2_ratio": 6,
+    "b2_range": 5,
+    "b2_attack": 8,
+    "b2_release": 150,
+    "knee": 2,
+    "b1_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "On the finger DI the 250 Hz band reads −12.5 … −3.5 dB (p50 … p95): 3.7 dB of cut at p95, 4.8 dB at the top"
+  },
+  {
+   "id": "bass-dig-in-growl",
+   "type": "dyn-eq",
+   "name": "Growl when you dig in",
+   "desc": "800 Hz rises up to 4 dB only on hard-picked notes: soft playing stays round, digging in barks",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "metal",
+    "rnb"
+   ],
+   "subgenres": [
+    "hard-rock",
+    "nu-metal",
+    "funk"
+   ],
+   "gain": "any",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "aggressive"
+   ],
+   "default": false,
+   "params": {
+    "b3_shape": "Bell",
+    "b3_freq": 800,
+    "b3_q": 1.2,
+    "b3_mode": "Boost Above",
+    "b3_thresh": -24,
+    "b3_ratio": 3,
+    "b3_range": 4,
+    "b3_attack": 3,
+    "b3_release": 120,
+    "b1_shape": "Off",
+    "b2_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "800 Hz plays at −28 … −18 dB relative on the finger DI (p50 … p95): −24 dB lifts the brightest quarter of the notes"
+  },
+  {
+   "id": "bass-slap-pop-tame",
+   "type": "dyn-eq",
+   "name": "Slap pop tamer",
+   "desc": "2.5 kHz click of pops and slaps cut up to 6 dB in 0.5 ms, the thumb's low end kept full",
+   "inst": "bass",
+   "genres": [
+    "rnb",
+    "rock",
+    "jazz"
+   ],
+   "subgenres": [
+    "funk",
+    "p-funk",
+    "jazz-funk"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "b3_shape": "Bell",
+    "b3_freq": 2500,
+    "b3_q": 1.0,
+    "b3_mode": "Cut Above",
+    "b3_thresh": -20,
+    "b3_ratio": 6,
+    "b3_range": 6,
+    "b3_attack": 0.5,
+    "b3_release": 60,
+    "b1_shape": "Off",
+    "b2_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "No slap DI yet: on the finger and pick DIs the 2.5 kHz band stays under −28 dB (p95), so −20 dB leaves fingerstyle alone"
+  },
+  {
+   "id": "voice-shout-tamer",
+   "type": "dyn-eq",
+   "name": "Shouted vocal tamer",
+   "desc": "3 kHz cut up to 6 dB only when the singer pushes; a 400 Hz box trimmed 3 dB on ringing vowels",
+   "inst": "voice",
+   "genres": [
+    "rock",
+    "pop",
+    "punk"
+   ],
+   "subgenres": [
+    "alternative-rock",
+    "pop-rock",
+    "pop-punk"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": true,
+   "params": {
+    "b2_shape": "Bell",
+    "b2_freq": 400,
+    "b2_q": 1.4,
+    "b2_mode": "Cut Above",
+    "b2_thresh": -10,
+    "b2_ratio": 3,
+    "b2_range": 3,
+    "b2_attack": 8,
+    "b2_release": 120,
+    "b3_shape": "Bell",
+    "b3_freq": 3000,
+    "b3_q": 2.0,
+    "b3_mode": "Cut Above",
+    "b3_thresh": -18,
+    "b3_ratio": 4,
+    "b3_range": 6,
+    "b3_attack": 2,
+    "b3_release": 80,
+    "b1_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Before the compressor: it no longer reacts to the shout's harshness. Unverified: thresholds estimated, no voice take yet (README §2.9 item 5)"
+  },
+  {
+   "id": "voice-proximity-boom",
+   "type": "dyn-eq",
+   "name": "Proximity boom control",
+   "desc": "Low shelf at 180 Hz cut up to 6 dB only when the singer eats the mic; at a normal distance the voice is untouched",
+   "inst": "voice",
+   "genres": [
+    "pop",
+    "rock",
+    "hip-hop"
+   ],
+   "subgenres": [
+    "singer-songwriter",
+    "indie-rock",
+    "boom-bap"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "warm"
+   ],
+   "default": false,
+   "params": {
+    "b1_shape": "Low Shelf",
+    "b1_freq": 180,
+    "b1_q": 0.7,
+    "b1_mode": "Cut Above",
+    "b1_thresh": -8,
+    "b1_ratio": 4,
+    "b1_range": 6,
+    "b1_attack": 20,
+    "b1_release": 250,
+    "b2_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Unverified: thresholds estimated, no voice take yet (README §2.9 item 5)"
+  },
+  {
+   "id": "voice-presence-keeper",
+   "type": "dyn-eq",
+   "name": "Presence keeper",
+   "desc": "4 kHz presence lifted up to 4 dB when a backed-off or dark-sung line loses it; noise below −72 dBFS never lifted",
+   "inst": "voice",
+   "genres": [
+    "pop",
+    "folk",
+    "rnb"
+   ],
+   "subgenres": [
+    "singer-songwriter",
+    "indie-folk",
+    "neo-soul"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "bright",
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "b3_shape": "Bell",
+    "b3_freq": 4000,
+    "b3_q": 1.0,
+    "b3_mode": "Lift Below",
+    "b3_thresh": -24,
+    "b3_ratio": 3,
+    "b3_range": 4,
+    "b3_attack": 20,
+    "b3_release": 200,
+    "b1_shape": "Off",
+    "b2_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Unverified: thresholds estimated, no voice take yet (README §2.9 item 5)"
+  },
+  {
+   "id": "voice-box-clear",
+   "type": "dyn-eq",
+   "name": "Boxy vowel clear",
+   "desc": "350 Hz cut up to 4 dB, narrow, only on the vowels that ring in the box; consonants and air untouched",
+   "inst": "voice",
+   "genres": [
+    "pop",
+    "rock",
+    "jazz"
+   ],
+   "subgenres": [
+    "adult-contemporary",
+    "soft-rock",
+    "vocal-jazz"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "b2_shape": "Bell",
+    "b2_freq": 350,
+    "b2_q": 2.5,
+    "b2_mode": "Cut Above",
+    "b2_thresh": -12,
+    "b2_ratio": 4,
+    "b2_range": 4,
+    "b2_attack": 8,
+    "b2_release": 120,
+    "b1_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Unverified: thresholds estimated, no voice take yet (README §2.9 item 5)"
+  },
+  {
+   "id": "guitar-fizz-icepick",
+   "type": "dyn-eq",
+   "name": "High-gain fizz and ice-pick tamer",
+   "desc": "After the cab: 3.5 kHz ice-pick and the fizz above 6 kHz cut only on loud chords; palm mutes keep their bite",
+   "inst": "guitar",
+   "genres": [
+    "metal",
+    "rock",
+    "punk"
+   ],
+   "subgenres": [
+    "metalcore",
+    "hard-rock",
+    "melodic-hardcore"
+   ],
+   "gain": "high",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "modern",
+    "tight"
+   ],
+   "default": true,
+   "params": {
+    "b3_shape": "Bell",
+    "b3_freq": 3500,
+    "b3_q": 1.5,
+    "b3_mode": "Cut Above",
+    "b3_thresh": -8,
+    "b3_ratio": 4,
+    "b3_range": 5,
+    "b3_attack": 2,
+    "b3_release": 80,
+    "b4_shape": "High Shelf",
+    "b4_freq": 6500,
+    "b4_q": 0.7,
+    "b4_mode": "Cut Above",
+    "b4_thresh": -27,
+    "b4_ratio": 3,
+    "b4_range": 4,
+    "b4_attack": 1,
+    "b4_release": 60,
+    "b1_shape": "Off",
+    "b2_shape": "Off"
+   }
+  },
+  {
+   "id": "guitar-chug-boom",
+   "type": "dyn-eq",
+   "name": "Tight chug",
+   "desc": "After the cab: 110 Hz cut up to 6 dB on palm-mute boom only; open chords keep their low end",
+   "inst": "guitar",
+   "genres": [
+    "metal"
+   ],
+   "subgenres": [
+    "djent",
+    "groove-metal",
+    "metalcore"
+   ],
+   "gain": "high",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "tight",
+    "modern"
+   ],
+   "default": false,
+   "params": {
+    "b1_shape": "Bell",
+    "b1_freq": 110,
+    "b1_q": 0.9,
+    "b1_mode": "Cut Above",
+    "b1_thresh": -6,
+    "b1_ratio": 4,
+    "b1_range": 6,
+    "b1_attack": 8,
+    "b1_release": 120,
+    "b2_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   }
+  },
+  {
+   "id": "guitar-chug-keyed",
+   "type": "dyn-eq",
+   "name": "Tight chug, keyed from the DI",
+   "desc": "110 Hz cut triggered by the clean DI's low strings: the boom is cut on the pick, whatever the amp's gain",
+   "inst": "guitar",
+   "genres": [
+    "metal"
+   ],
+   "subgenres": [
+    "djent",
+    "deathcore",
+    "progressive-metal"
+   ],
+   "gain": "high",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "tight",
+    "extreme"
+   ],
+   "default": false,
+   "params": {
+    "b1_shape": "Bell",
+    "b1_freq": 110,
+    "b1_q": 0.9,
+    "b1_mode": "Cut Above",
+    "b1_thresh": -12,
+    "b1_ratio": 4,
+    "b1_range": 7,
+    "b1_attack": 5,
+    "b1_release": 100,
+    "b1_sc": "Key Band",
+    "b2_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Needs golem's key (the lane DI). Without one the band does nothing: use guitar-chug-boom"
+  },
+  {
+   "id": "guitar-high-gain-polish",
+   "type": "dyn-eq",
+   "name": "High-gain polish",
+   "desc": "After the cab: palm-mute boom at 110 Hz, 3.5 kHz ice-pick and fizz above 6.5 kHz, each cut only when it sticks out",
+   "inst": "guitar",
+   "genres": [
+    "metal",
+    "rock"
+   ],
+   "subgenres": [
+    "metalcore",
+    "djent",
+    "hard-rock"
+   ],
+   "gain": "high",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "modern",
+    "tight"
+   ],
+   "default": false,
+   "params": {
+    "b1_shape": "Bell",
+    "b1_freq": 110,
+    "b1_q": 0.9,
+    "b1_mode": "Cut Above",
+    "b1_thresh": -6,
+    "b1_ratio": 4,
+    "b1_range": 6,
+    "b1_attack": 8,
+    "b1_release": 120,
+    "b3_shape": "Bell",
+    "b3_freq": 3500,
+    "b3_q": 1.5,
+    "b3_mode": "Cut Above",
+    "b3_thresh": -8,
+    "b3_ratio": 4,
+    "b3_range": 5,
+    "b3_attack": 2,
+    "b3_release": 80,
+    "b4_shape": "High Shelf",
+    "b4_freq": 6500,
+    "b4_q": 0.7,
+    "b4_mode": "Cut Above",
+    "b4_thresh": -27,
+    "b4_ratio": 3,
+    "b4_range": 4,
+    "b4_attack": 1,
+    "b4_release": 60,
+    "b2_shape": "Off"
+   },
+   "notes": "guitar-chug-boom and guitar-fizz-icepick in one block: what a multiband comp and an EQ's de-harsh would need two for"
+  },
+  {
+   "id": "guitar-clean-icepick",
+   "type": "dyn-eq",
+   "name": "Bright clean ice-pick tamer",
+   "desc": "2.8 kHz cut up to 4 dB, narrow, only on hard-picked bridge-pickup notes; soft playing keeps its sparkle",
+   "inst": "guitar",
+   "genres": [
+    "rock",
+    "pop",
+    "rnb"
+   ],
+   "subgenres": [
+    "indie-rock",
+    "indie-pop",
+    "funk"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "b3_shape": "Bell",
+    "b3_freq": 2800,
+    "b3_q": 2.0,
+    "b3_mode": "Cut Above",
+    "b3_thresh": -18,
+    "b3_ratio": 4,
+    "b3_range": 4,
+    "b3_attack": 1,
+    "b3_release": 70,
+    "b1_shape": "Off",
+    "b2_shape": "Off",
+    "b4_shape": "Off"
+   }
+  },
+  {
+   "id": "acoustic-piezo-boom",
+   "type": "dyn-eq",
+   "name": "Acoustic piezo boom and quack",
+   "desc": "Piezo: 110 Hz body boom and 1 kHz quack each cut up to 5 dB only on strong strums",
+   "inst": "guitar",
+   "genres": [
+    "folk",
+    "pop"
+   ],
+   "subgenres": [
+    "contemporary-folk",
+    "singer-songwriter",
+    "americana"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "warm"
+   ],
+   "default": false,
+   "params": {
+    "b1_shape": "Bell",
+    "b1_freq": 110,
+    "b1_q": 1.2,
+    "b1_mode": "Cut Above",
+    "b1_thresh": -16,
+    "b1_ratio": 4,
+    "b1_range": 5,
+    "b1_attack": 10,
+    "b1_release": 150,
+    "b3_shape": "Bell",
+    "b3_freq": 1000,
+    "b3_q": 1.5,
+    "b3_mode": "Cut Above",
+    "b3_thresh": -7,
+    "b3_ratio": 3,
+    "b3_range": 5,
+    "b3_attack": 3,
+    "b3_release": 100,
+    "b2_shape": "Off",
+    "b4_shape": "Off"
+   }
+  },
+  {
+   "id": "keys-low-mud",
+   "type": "dyn-eq",
+   "name": "Keys left-hand mud control",
+   "desc": "200 Hz cut up to 5 dB only when the left hand piles up low chords; the bass line keeps its weight",
+   "inst": "keys",
+   "genres": [
+    "pop",
+    "rock",
+    "rnb"
+   ],
+   "subgenres": [
+    "pop-rock",
+    "soft-rock",
+    "classic-soul"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "b2_shape": "Bell",
+    "b2_freq": 200,
+    "b2_q": 1.2,
+    "b2_mode": "Cut Above",
+    "b2_thresh": -8,
+    "b2_ratio": 3,
+    "b2_range": 5,
+    "b2_attack": 10,
+    "b2_release": 150,
+    "b1_shape": "Off",
+    "b3_shape": "Off",
+    "b4_shape": "Off"
+   },
+   "notes": "Unverified: no keys audio in golem's DIs (MIDI only); threshold estimated"
+  }
+ ]
+}

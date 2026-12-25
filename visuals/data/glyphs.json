@@ -490,6 +490,11 @@
    "label": "Guitar organ (gfx)",
    "uni": "⫼",
    "svg": "<path d='M2 12Q4 7 6 12T10 12' opacity='.45'/><path d='M11 3H22M13 3V16M16.5 3V16M20 3V9'/><path d='M13 16v.01M16.5 16v.01M20 9v.01' stroke-width='3.4'/>"
+  },
+  "dyn-eq": {
+   "label": "Dynamic EQ (gfx)",
+   "uni": "≋",
+   "svg": "<path d='M2.5 8.5H7c2 0 2.5 7 5 7s3-7 5-7h4.5'/><path d='M7 8.5c2 0 2.5 3 5 3s3-3 5-3' opacity='.45'/><path d='M12 2.5v3.6M10.4 4.5 12 6.1l1.6-1.6'/><path d='M3 20.5h4l1.5-3.5 1.5 3.5h11' opacity='.7'/>"
   }
  }
 }

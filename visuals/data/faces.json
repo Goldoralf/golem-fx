@@ -1002,6 +1002,20 @@
     "leslie"
    ],
    "category": "pitch"
+  },
+  "gfx-dyneq": {
+   "name": "DynEQ",
+   "blocks": [
+    "dyn-eq"
+   ],
+   "knobs": [
+    "amount",
+    "sens",
+    "time",
+    "level"
+   ],
+   "selectors": [],
+   "category": "eq"
   }
  }
 }

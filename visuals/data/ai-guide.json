@@ -1955,6 +1955,62 @@
    "cpu": "medium",
    "cpu_note": "worst case 5.8 % of a core at 48 kHz (88 8888 888, percussion, scanner, Leslie), 7.7 % at 96 kHz, 11.5 % at 192 kHz",
    "presets": 14
+  },
+  "gfx-dyneq": {
+   "crate": "gfx-dyneq",
+   "name": "GoleM FX Dynamic EQ",
+   "blocks": [
+    "dyn-eq"
+   ],
+   "purpose": "Zero-latency 4-band dynamic EQ: bells/shelves cut or boost only when their own region takes more than its share of the signal.",
+   "roles": [
+    "guitar",
+    "bass",
+    "voice",
+    "keys"
+   ],
+   "position": "post-amp",
+   "position_note": "guitar after amp and cab; bass after the preamp, before its comp; voice after the de-esser, before the comp",
+   "pairs_well_with": [
+    {
+     "id": "gfx-comp",
+     "why": "before a compressor: the comp stops reacting to a boom or a shout's harshness"
+    },
+    {
+     "id": "gfx-deesser",
+     "why": "on voice the de-esser does the 's', gfx-dyneq the shout, box and proximity boom"
+    },
+    {
+     "id": "gfx-bassdi",
+     "why": "after the bass DI/preamp: the boom of some notes is tamed, the rest keeps its weight"
+    },
+    {
+     "id": "cab",
+     "why": "after the cab on high gain: fizz and ice-pick cut only on loud chords"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-mbcomp",
+     "why": "never both on one region: mbcomp tight-chug or dyneq guitar-chug-boom, not the two"
+    },
+    {
+     "id": "gfx-eq",
+     "why": "one harsh band only: use gfx-eq's de-harsh instead; both on one frequency double the cut"
+    },
+    {
+     "id": "gfx-deesser",
+     "why": "a voice's 's' is the de-esser's: a dynamic bell cannot tell it from a bright vowel"
+    }
+   ],
+   "cpu": "light",
+   "cpu_note": "measured 0.28 µs mono / 0.47 µs stereo per sample at 48 kHz, four bands moving; 0.20 µs at rest",
+   "setup_only": [
+    "detect",
+    "audition",
+    "delta"
+   ],
+   "presets": 16
   }
  },
  "rules": [
@@ -2019,7 +2075,8 @@
     "gfx-organ",
     "gfx-spectralcomp",
     "gfx-morph",
-    "gfx-formant"
+    "gfx-formant",
+    "gfx-dyneq"
    ]
   },
   {
@@ -2083,7 +2140,8 @@
     "gfx-organ",
     "gfx-spectralcomp",
     "gfx-morph",
-    "gfx-formant"
+    "gfx-formant",
+    "gfx-dyneq"
    ]
   },
   {
@@ -2116,7 +2174,8 @@
     "gfx-stretch",
     "gfx-spectralcomp",
     "gfx-morph",
-    "gfx-formant"
+    "gfx-formant",
+    "gfx-dyneq"
    ]
   },
   {
