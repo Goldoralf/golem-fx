@@ -416,10 +416,13 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     // ebony: the fingerboard of an upright and of a lined fretless, black anodized (gfx-upright's design:
     // ΔE*ab 33 from gfx-acoustic's rosewood; told from the blackwork family by the satin metal, the
     // f-holes and the warm rune)
-    'gfx-upright': '#16130f' };
+    'gfx-upright': '#16130f',
+    // pale lime (gfx-talkbox's design, the coordinator's hue after the reviews: ΔE*ab 38 from gfx-glitch,
+    // 39 from gfx-tape, 44 from gfx-arp, 47 from gfx-seqfilter); a light body, so a dark wine rune
+    'gfx-talkbox': '#d0f890' };
   const THRASH_HUE = { drive: '#c8160e' };
   // the rune's light where the body's own hue would glow too dull
-  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840', 'gfx-upright': '#ead9b0' };
+  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840', 'gfx-upright': '#ead9b0', 'gfx-talkbox': '#5a0a1c' };
   const MOTIF = {
     'gfx-drive': 'flames', 'gfx-boost': 'chevrons', 'gfx-gate': 'barbed', 'gfx-comp': 'clamp', 'gfx-limiter': 'clamp',
     'gfx-deesser': 'clamp', 'gfx-wah': 'crescent', 'gfx-autowah': 'crescent', 'gfx-eq': 'curve', 'gfx-tremolo': 'pulse',
@@ -460,7 +463,8 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-dyneq': 'flex',
     'gfx-leveler': 'rider',
     'gfx-arp': 'arp',
-    'gfx-upright': 'fholes' };
+    'gfx-upright': 'fholes',
+    'gfx-talkbox': 'hose' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
@@ -806,6 +810,43 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
         const yt = cy + ch, xt = xs[1];
         line(`M${f1(xt - hw)} ${f1(yt)}H${f1(xt + hw)}`, .35);
         line(`M${f1(xt - 1.75)} ${f1(yt)}v-3M${f1(xt)} ${f1(yt)}v-6M${f1(xt + 1.75)} ${f1(yt)}v-4`, .35);
+        break;
+      }
+      case 'hose': {
+        // a hose into a mouth that changes shape (gfx-talkbox). Two fields in the rune band, left and right of
+        // the cartouche. Left: the hose, two lines 2.2 units apart, rising from the band's bottom edge at x 6,
+        // one round loop (r 4.5, centre (10, cy + 5)), then running right at cy − 3 to the field's inner edge.
+        // Right: three mouths stacked, the vowels of the travel, each a lens (two arcs meeting at the ends)
+        // with a short lip-gap line: AH (width 10, opening 7, opacity 1), OH (10, 4, .75), OO (7, 1.5, .55)
+        const top = cy - ch / 2, bot = cy + ch / 2, xl1 = cx - cw / 2 - 4;
+        const pts = [], r = 4.5, lx = 10, ly = cy + 5;
+        for (let i = 0; i <= 6; i++) pts.push([6 - .5 * i / 6, bot - (bot - ly) * i / 6]);
+        for (let i = 1; i <= 60; i++) {
+          const a = Math.PI + 2.5 * Math.PI * i / 60;
+          pts.push([lx + r * Math.cos(a), ly + r * Math.sin(a)]);
+        }
+        const [ax, ay] = pts[pts.length - 1], ex = Math.min(lx + 8, xl1), ey = cy - 3;
+        for (let i = 1; i <= 12; i++) {
+          const t = i / 12, u = 1 - t;
+          pts.push([u * u * u * ax + 3 * u * u * t * (ax + 3) + 3 * u * t * t * (ex - 3) + t * t * t * ex,
+            u * u * u * ay + 3 * u * u * t * ay + 3 * u * t * t * ey + t * t * t * ey]);
+        }
+        if (xl1 > ex) pts.push([xl1, ey]);
+        [-1.1, 1.1].forEach(off => {
+          let d = '';
+          pts.forEach(([x, y], i) => {
+            const [xa, ya] = pts[Math.max(i - 1, 0)], [xb, yb] = pts[Math.min(i + 1, pts.length - 1)];
+            const dx = xb - xa, dy = yb - ya, n = Math.hypot(dx, dy) || 1;
+            d += (i ? 'L' : 'M') + f1(x - dy / n * off) + ' ' + f1(y + dx / n * off);
+          });
+          line(d);
+        });
+        const xm = (cx + cw / 2 + 4 + W - 4) / 2;
+        [[10, 7, 1, 1 / 6], [10, 4, .75, 1 / 2], [7, 1.5, .55, 5 / 6]].forEach(([w, o, op, f]) => {
+          const y = top + ch * f;
+          line(`M${f1(xm - w / 2)} ${f1(y)}Q${f1(xm)} ${f1(y - o)} ${f1(xm + w / 2)} ${f1(y)}Q${f1(xm)} ${f1(y + o)} ${f1(xm - w / 2)} ${f1(y)}Z`, op);
+          line(`M${f1(xm - w * .3)} ${f1(y)}H${f1(xm + w * .3)}`, op * .6);
+        });
         break;
       }
       case 'arp': {

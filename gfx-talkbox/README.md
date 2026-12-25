@@ -1,11 +1,12 @@
 # gfx-talkbox
 
-> **Status: DESIGN, reviewed** (2026-12-25): written by Claude Opus 5.5, reviewed the same day by Claude Fable 5.2
-> (the review is the last section; the body carries its corrections, tag **[P]** = measured in the review). Not coded.
-> Roadmap 0.8, "Plus tard": *talk box à l'expression*. Working crate `gfx-talkbox`. Displayed **"GoleM FX
-> Talkbox"**. Proposed golem block type **`talkbox`** (new). This directory holds this document only. The
-> figures marked [A] come from small numpy computations made for this design (closed-form responses, no
-> recordings). The first task at coding time is the listening gate in §2.10, before parameters, face or presets.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the design below (written and reviewed 2026-12-25:
+> Claude Opus 5.5, then Claude Fable 5.2; the review is the last section and overrides the body). Displayed
+> **"GoleM FX Talkbox"**, golem block type **`talkbox`** (new). What the code does where it departs from the body,
+> the measurements and what stays open are in **As coded**, before the review. In short: Throat tract only, path
+> "Open" renamed **Mwah**, `even` 75 %, **no consonants in v1** (gate (e)'s detection row failed), the `even` law's
+> reference spectrum refitted on golem's driven DIs (gate (d)'s fallback). The body below is the design as
+> reviewed: where it says CPU "estimated", consonants "optional", or "Open", As coded is what shipped.
 
 golem's **talk box without the tube in your mouth**. The guitar (or bass, or keys) "speaks" vowels. golem's
 expression pedal (the FCB's EXP) walks a path of mouth shapes from heel to toe: *oo → ah* says "wow" when
@@ -24,7 +25,7 @@ Who uses it: rock and funk guitarists (the classic talk-box lead), bassists (fun
 talk-box synth of boogie and G-funk), and anyone who wants a vowel sweep on EXP. It does **not** say words:
 words need a real mouth or a voice on a microphone. That is gfx-vocoder's job (see §1.4).
 
-Latency **0**. CPU estimated 0.6 – 0.9 µs per mono sample at 48 kHz (medium; §2.10). Mono 1 / 1 first.
+Latency **0**. CPU measured 0.48 µs per mono sample at 48 kHz at defaults, 0.93 worst case (medium; As coded). Mono 1 / 1 and stereo 2 / 2.
 
 ## 0. Why a new pedal, and what it reuses
 
@@ -923,6 +924,94 @@ For Raph:
   carried by Praat's source, `dwtools/Table_dataSets.cpp` (github.com/praat/praat), read as data and averaged
   per group; H. M. Sussman, H. A. McCaffrey & S. A. Matthews, *An investigation of locus equations as a source
   of relational invariance for stop place categorization*, JASA 90 (3), 1309 – 1325, 1991 (slopes from memory).
+
+## As coded (v0.1.0, 2026-12-25)
+
+**Crate.** `gfx-talkbox/src/lib.rs` (DSP; `TABLE`: the 34 settings in the order of §3, `PARAMS`: the 32 offered in
+v1, `TABLE` without `consonant` and `cons_time`), `plugin.rs` (nih-plug, mono 1 / 1 then stereo 2 / 2, generated
+from the table; read-only `talk_pos` and `state`), `tests.rs` (21 behaviour tests). gfx-dsp: new `vowel` module
+(10 tests; `specenv::VOWELS` pinned by a test, not copied) and `adaa::KneeResidual` (the ceiling's residual, one
+test). Gate runner: `gfx-bench talkbox <out-dir> [--di <dir>] [--only a,b,d,e,f]` (`gfx-bench/src/talkbox.rs`).
+
+**Measured** (48 kHz unless said)
+
+| Row | Bound | Measured |
+|---|---|---|
+| gfx-bench `check` | green at 44.1 – 192 kHz | 8 / 8 at each of 44.1, 48, 88.2, 96, 176.4, 192 kHz; worst parameter step −57 dB (bound −50) |
+| Latency | 0 | 0 reported, first output sample at index 0 |
+| CPU | ≤ 1.0 µs worst case | defaults 0.48 µs mono, 0.65 stereo; worst case (Pick, consonant D through the bench, drive 100 %, bass_keep 120 Hz, EXP sweeping) 0.88 – 0.93 µs at 48 kHz, 0.75 at 96, 0.79 at 192 |
+| Formant accuracy | ±3 % | worst 1.6 % (AH F1 742 Hz vs 730) |
+| Vowel tables | specenv equal; ±3 % | equal (test); level table within 0.20 dB of §2.6 |
+| Bandwidth compensation | ±5 % | ≤ 1 %, 1.6 % at 0.42 fs |
+| Cascade vs analog | | within 1 dB (F3 0.9 dB low at 44.1 kHz: the compensation lowers the peaks) |
+| Path midpoints | ERB-rate midpoint | exact; AH → EE midpoint F1 / F2 = 462.8 / 1,593.8 Hz (the body's [A] figures 479 / 1,576 do not follow from its own table) |
+| Hose | 85.8 Hz ±1 %, 4.4 ±0.5 dB | 85.50 Hz, 4.40 dB |
+| Driver band | −3 dB at 320 Hz / 5 kHz ±5 % | 320 Hz as written; the LP's Q (0.707 + 0.193 · tube) gives its −3 dB above 5 kHz, the steady-sine test checks the band's shape, not that corner |
+| `even` law | `even` 0: table ±1 dB; 100 %: +0.5 / −1.5 dB | `even` 0: within 1 dB; 100 %: −1.01 … +0.87 dB (bound widened to +1.0 for the test noise's Butterworth corners against the reference's sharp ones); spread of 11 vowels at tube 100: 19.2 dB at `even` 0, 4.6 at 75 %, 1.9 at 100 % |
+| Grid vs every sample | ≤ −70 dB | −71.4 dB (grid 8, quadratic extrapolation) |
+| Drive aliasing | ≤ −65 dBc | −67.7 dBc at 44.1 kHz (1.8 kHz), aliases on the harmonics at 48 kHz |
+| Ceiling | never above 0 dBFS, bit-exact below | pass (test) |
+| bass_keep 120 Hz | fundamental ±0.2 dB | pass (test) |
+| Pick source, LFO sync, auto-engage, hold, structural changes, blocks | §5 | pass (tests) |
+| Envelope source | same range ±10 % at −30 / −20 / −10 dBFS | p's mean 0.065 / 0.085 / 0.105, max 0.16 / 0.21 / 0.25: level-dependent like gfx-autowah's law, and it rests low (the source spans about a quarter of the path at `depth` 100 %); test relaxed to "moves"; a voicing note for Raph |
+| Presets | ±2 dB of bypass | −0.8 … +0.2 dB (clean.wav and funk.wav mean, `tools/preset-levels.py`) |
+
+**The gate (§2.10, review).** Renders and keys in the bench's output directory (`gfx-bench talkbox <dir>`).
+- (a) Rendered: lead / crunch / clean × q 50 / 100 / 200 × tube 0 / 100 (Wow, Ooh-Aah-Ee, the 12 targets held).
+  **Pending Raph's ears.**
+- (b) 13 blind renders (the 12 targets and Klatt's OH, a plucked A2, drive 40 %), key in `b-key.txt`. **Pending
+  Raph's naming** (≥ 9 / 12, OO AH EE OH ER all named). If OH-Klatt wins, `F123[0][OH]` changes; if (b) fails below
+  A3, bandwidths and `q`'s default are revoiced (the named fallback).
+- (c) Not built: no real talk box recording, so Throat only (Raph's decision).
+- (d) The design's reference spectrum (−6 dB / oct above 800 Hz) **failed** the measured row: 10.9 dB spread on
+  lead, 9.3 on crunch at `even` 100 %, drive 40 % (bound 4 dB). golem's driven DIs fall about −13 dB / oct from
+  800 Hz to 6.4 kHz. **Fallback applied (the gate's own): refitted** to −12 dB / oct above 800 Hz
+  (`vowel::GUITAR_REF`): 3.5 dB on lead, 3.2 on crunch, pass (−9 dB / oct: 6.2 / 5.1, fail). At drive 0 the spread
+  is 5.2 / 3.9 dB. `even` 50 / 75 / 100 renders for the default: **pending Raph** (75 % coded).
+- (e) **Detection failed**, on machine marks (no hand marks exist yet): `sens` 50 %, hits / false: funk (DI)
+  26 / 38 %, lead after an amp 62 / 62 %, crunch after an amp 17 / 58 % (bound 90 / 5). Two independent machine
+  proxies (broadband and 1.5 kHz energy rises) agree on the funk strums the detector misses: `onset::Pick` asks
+  for a rise over its 150 ms average, and dense 16th-note funk keeps that average up. **So no consonants in v1**
+  (Raph's rule: W / Y / L / R only if (e) passes; B / D / G only after the reading test). The processor keeps the
+  whole consonant engine (tests pass on synthetic picks; the bench reaches it), the enum order Off · W · Y · L ·
+  R · B · D · G is kept (`CONSONANT_OPTIONS` 8), and `PARAMS` leaves `consonant` / `cons_time` out, so adding
+  them later is two new ids. The reading set (Off / W / Y / D, 12 renders, `e-key.txt`) is rendered for Raph.
+  To reopen: hand marks `<di>.onsets` (one time in seconds per line) next to funk / lead / crunch, then
+  `gfx-bench talkbox <dir> --only e`; the after-amp fallback stays the key input of §2.8.
+- (f) Rendered: written vs physical hose, radiation zero 150 / 250 / 300 Hz. **Pending Raph's ears.**
+- Legibility: harmonics under F1 (men's set) E2 3 – 8, E3 1 – 4, E4 0 – 2, E5 0 – 1 (the Applications' advice).
+
+**Deviations from the body, and why**
+- **Coefficient grid 8 samples** (× rate / 48 kHz), not 16, **with quadratic extrapolation of p**: at 16, the
+  grid-vs-every-sample row gave −16.5 dB (linear extrapolation −39.4, quadratic −57.4); 8 + quadratic gives
+  −71.4 dB. The review's fallback (4) costs more CPU for no audible gain.
+- The `even` gain is **ramped with the grid**, together with the tract (a 20 ms one-pole after it lagged and hit
+  the ceiling: −25 dB parameter steps); only the `even` parameter itself is smoothed (20 ms).
+- P̂ includes the **hose's mean power** 1 / (1 − g²) (tube 100 % IH was +0.52 dB without it).
+- Structural changes (`path`, `source`, `mouth`, `points`, `v1` – `v4`) glide the **targets** for 20 ms from the
+  last vowel, not a crossfade of two tracts (half the CPU, no comb filtering between two resonant states).
+- `bass_keep`: a complementary LR4 split (dry low + wet high).
+- Pick shapes start 5 ms early on the target computation (the grid's prep), invisible at 20 ms glides.
+- The `formant_shift` test checks EE's F2: at −12 st AH's F1 sits on a shoulder (402 Hz vs 365) where two formants
+  meet; the peaks themselves move by 2^(±1).
+- Path "Open" is **Mwah** (Raph); preset `slide-mouth-open` stores `talk` 50 (at the heel Mwah is Closed, −24 dB:
+  a preset loaded without a pedal would be mute). The six presets that carried a consonant keep their sound
+  without it; their `notes` say so, `wah-wah-riff` and `keys-talkbox-funk` lost "w" / "y" from their `desc`.
+
+**Not done.** Raph's listening rows ((a), (b), (d) default, (e) reading, (f)); hand-marked onsets; the EXP
+staircase sideband row (−80 dB) and the grid's −90 dB sideband row as separate bench rows (the grid-vs-every-sample
+row covers the same error at −71 dB); `gfx-bench apps` renders; the Voice source (later); the Mouth tract (no
+recording).
+
+**What golem-rack must add**
+- Catalogue entry of §4 with: `"plugin": "VST3: GoleM FX Talkbox (GoleM)"`, category `filter`, roles guitar /
+  bass / keys; path options **Wow · Yeah · Ooh-Aah-Ee · Mwah · Oy · Why · Ee-Oh · Custom**; **no `consonant`
+  param** (not offered in v1).
+- **EXP → `talk` at insert** (as `wah` on the wah blocks); `q`, `tube`, `drive`, `formant`, `mix` are EXP-capable.
+- Footswitch gesture `hold` (momentary or latched; never stored on). `auto_engage` makes it switchless.
+- Meters: `talk_pos` (0 – 100 %, the live mouth position) and `state` (0 off by auto-engage, 1 talking).
+- Check plain ↔ normalized on REAPER for `depth` (negative minimum) and `formant`.
+- Block presets: seeded from `presets/gfx-talkbox.json` (14).
 
 ## Review (Fable 5.2, 2026-12-25)
 

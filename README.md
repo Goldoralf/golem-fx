@@ -101,6 +101,7 @@ In order. The golem block each effect stands for is its catalogue `type`.
 | 57 | [gfx-leveler](gfx-leveler/) | new block `leveler` (zero-latency vocal gain rider, K-weighted, voice-activity gated) | — | **coded** (v0.1.0, 2026-12-25), bench green; release waits for Raph's rehearsal takes (gate §3.4) |
 | 58 | [gfx-arp](gfx-arp/) | new block `arpeggiator` (pitch sequencer / arpeggiator from a DI, in key, restarted by the pick) | — | **coded** (v0.1.0: 14 figures + Custom 16 steps, Sustain only, Re-pick out of v1 after gate G5), bench green, to test in golem (needs the `arpeggiator` catalogue entry) |
 | 59 | [gfx-upright](gfx-upright/) | new block `bass-sim` (upright, gut upright, fretless, acoustic bass and foam-muted bass from a fretted bass DI) | — | **coded** (v0.1.0, 2026-12-25), bench green; Upright / Muted release waits for Raph's annotated bass takes (gate 1) |
+| 60 | [gfx-talkbox](gfx-talkbox/) | new block `talkbox` (talk box with no tube in the mouth: vowel paths on the expression pedal, envelope / LFO / pick sources, drive, driver and hose inside) | — | **coded** (v0.1.0, 2026-12-25), bench green; consonants out of v1 (gate (e) detection failed), vowel naming, `even` default and hose voicing wait for Raph's ears; to test in golem (needs the `talkbox` catalogue entry) |
 
 gfx-met, gfx-emet and gfx-shem (2026-11-13) are high-gain companions designed from the function of three
 Fortin / Neural DSP pedals, as new sounds; their A / B against the Nameless Suite waits for the Windows

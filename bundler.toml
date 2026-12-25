@@ -173,3 +173,6 @@ name = "GoleM FX Arp"
 
 [gfx-upright]
 name = "GoleM FX Upright"
+
+[gfx-talkbox]
+name = "GoleM FX Talkbox"

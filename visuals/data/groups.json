@@ -3026,6 +3026,69 @@
           "bypass"
         ]
       }
+    ],
+    "gfx-talkbox": [
+      {
+        "id": "vowels",
+        "name": "Vowels",
+        "custom": null,
+        "params": [
+          "mouth",
+          "formant",
+          "points",
+          "v1",
+          "v2",
+          "v3",
+          "v4"
+        ]
+      },
+      {
+        "id": "motion",
+        "name": "Motion",
+        "custom": null,
+        "params": [
+          "depth",
+          "env_sens",
+          "env_att",
+          "env_rel",
+          "rate",
+          "sync",
+          "sens",
+          "pick_shape",
+          "glide"
+        ]
+      },
+      {
+        "id": "tube",
+        "name": "Driver & Hose",
+        "custom": null,
+        "params": [
+          "length",
+          "even"
+        ]
+      },
+      {
+        "id": "engage",
+        "name": "Engage",
+        "custom": null,
+        "params": [
+          "auto_engage",
+          "engage_pos",
+          "engage_wait",
+          "hold"
+        ]
+      },
+      {
+        "id": "output",
+        "name": "Output",
+        "custom": null,
+        "params": [
+          "mix",
+          "bass_keep",
+          "level",
+          "bypass"
+        ]
+      }
     ]
   },
   "help": {
@@ -3583,6 +3646,40 @@
       "scale": "The scale the steps land in (Harmony = Scale)",
       "level": "Output level of the arpeggio",
       "pan": "Stereo: alternates the steps left and right by this much"
+    },
+    "gfx-talkbox": {
+      "talk": "Mouth position along the path: heel = first vowel, toe = last. Put golem's EXP pedal here. In auto sources, the centre of the sweep",
+      "q": "Formant sharpness relative to the vowel's own bandwidths: 200 % = narrow, chewy; 50 % = soft, open",
+      "tube": "The talk box's driver and hose: 100 % = a real talk box's band (about 320 Hz - 5 kHz) and hose ripple; 0 % = a plain vowel filter, full range",
+      "drive": "The amp pushing the driver: harmonics make the vowels readable",
+      "path": "Wow OO→AH · Yeah EE→EH→AE · Ooh-Aah-Ee OO→AH→EE · Mwah Closed→OO→OH→AH · Oy OH→EE · Why AH→EE · Ee-Oh EE→ER→OH · Custom: Vowels 1 - 4",
+      "source": "What moves the mouth: the EXP pedal, the playing's level, a (synced) LFO, or one shape per picked note",
+      "mouth": "Vowel set (Peterson & Barney averages): man, woman or child",
+      "formant": "Moves every formant: below 0 a bigger mouth, above a smaller one",
+      "points": "Custom path only: how many of Vowels 1 - 4 the path uses",
+      "v1": "Custom path only: the vowel at the heel",
+      "v2": "Custom path only: the second vowel",
+      "v3": "Custom path only: the third vowel",
+      "v4": "Custom path only: the fourth vowel (with Points 4)",
+      "depth": "Auto sources: sweep width around Talk; negative = downward",
+      "env_sens": "Envelope source: higher reacts to softer playing",
+      "env_att": "Envelope source: how fast the mouth opens on a louder note",
+      "env_rel": "Envelope source: how fast it closes after",
+      "rate": "LFO source, when Sync is Off",
+      "sync": "LFO source: the sweep's length at the song tempo; Off = the Rate control",
+      "sens": "Pick source: higher fires on softer picks",
+      "pick_shape": "Pick source: the mouth's move on each picked note (rise, rise and fall, or fall)",
+      "glide": "Pick source: the move's duration",
+      "length": "Spacing of the hose's ripple (2 m: 86 Hz between peaks)",
+      "even": "Evens the loudness of the vowels: 100 % = all equal, 0 % = open vowels up to 18 dB louder than closed ones (the natural wah swell)",
+      "auto_engage": "Pedal parked at the heel → the talk box fades out (switchless, as gfx-wah)",
+      "engage_pos": "Auto Engage: the heel zone that turns it off, with 2 % hysteresis",
+      "engage_wait": "Auto Engage: how long the pedal must rest at the heel",
+      "mix": "Dry against talk box; a real talk box is 100 %",
+      "bass_keep": "Below this frequency the signal stays dry (bass); 0 = off",
+      "level": "Output level (presets are levelled here)",
+      "bypass": "Bypass switch, 20 ms crossfade",
+      "hold": "Footswitch: freezes the mouth where it is"
     }
   },
   "depends": {
@@ -4189,6 +4286,60 @@
         "param": "harmony",
         "equals": "Scale"
       }
+    },
+    "gfx-talkbox": {
+      "points": {
+        "param": "path",
+        "equals": "Custom"
+      },
+      "v1": {
+        "param": "path",
+        "equals": "Custom"
+      },
+      "v2": {
+        "param": "path",
+        "equals": "Custom"
+      },
+      "v3": {
+        "param": "path",
+        "equals": "Custom"
+      },
+      "v4": {
+        "param": "path",
+        "equals": "Custom"
+      },
+      "env_sens": {
+        "param": "source",
+        "equals": "Envelope"
+      },
+      "env_att": {
+        "param": "source",
+        "equals": "Envelope"
+      },
+      "env_rel": {
+        "param": "source",
+        "equals": "Envelope"
+      },
+      "rate": {
+        "param": "source",
+        "equals": "LFO"
+      },
+      "sync": {
+        "param": "source",
+        "equals": "LFO"
+      },
+      "sens": {
+        "param": "source",
+        "equals": "Pick"
+      },
+      "pick_shape": {
+        "param": "source",
+        "equals": "Pick"
+      },
+      "glide": {
+        "param": "source",
+        "equals": "Pick"
+      }
     }
   },
   "gestures": {
@@ -4202,6 +4353,7 @@
     "gfx-grains": ["freeze"],
     "gfx-sustainer": ["feed"],
     "gfx-leveler": ["freeze"],
-        "gfx-arp": ["hold"]
+        "gfx-arp": ["hold"],
+    "gfx-talkbox": ["hold"]
   }
 }

@@ -2147,6 +2147,56 @@
     "low_note"
    ],
    "presets": 14
+  },
+  "gfx-talkbox": {
+   "crate": "gfx-talkbox",
+   "name": "GoleM FX Talkbox",
+   "blocks": [
+    "talkbox"
+   ],
+   "purpose": "Talk box with no tube in the mouth: the EXP pedal walks vowel paths (wow, yeah, ooh-aah-ee); envelope, LFO or per-pick shapes talk with no pedal.",
+   "roles": [
+    "guitar",
+    "bass",
+    "keys"
+   ],
+   "position": "post-amp",
+   "position_note": "after the drive or amp (a talk box is fed by the amp); with a cab sim after it, lower Tube",
+   "pairs_well_with": [
+    {
+     "id": "gfx-drive",
+     "why": "a drive before it gives the formants partials to shape: vowels read far better"
+    },
+    {
+     "id": "amp-nam",
+     "why": "a driven amp before it is the classic talk-box feed"
+    },
+    {
+     "id": "gfx-comp",
+     "why": "an even level before it keeps the vowels steady across the phrase"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-autowah",
+     "why": "two vowel or envelope filters in series fight each other"
+    },
+    {
+     "id": "gfx-wah",
+     "why": "both want the one EXP pedal; pick one per scene"
+    },
+    {
+     "id": "gfx-formant",
+     "why": "its vowel amount on top imposes a second, conflicting vowel"
+    },
+    {
+     "id": "gfx-vocoder",
+     "why": "for words use the vocoder with a mic instead; the talk box says vowels"
+    }
+   ],
+   "cpu": "medium",
+   "cpu_note": "bench, 48 kHz mono: 0.48 µs/sample at defaults, 0.88 worst case (Pick source, drive 100 %, bass keep, EXP sweeping)",
+   "presets": 14
   }
  },
  "rules": [
@@ -2215,7 +2265,8 @@
     "gfx-dyneq",
     "gfx-leveler",
     "gfx-arp",
-    "gfx-upright"
+    "gfx-upright",
+    "gfx-talkbox"
    ]
   },
   {
@@ -2283,7 +2334,8 @@
     "gfx-dyneq",
     "gfx-leveler",
     "gfx-arp",
-    "gfx-upright"
+    "gfx-upright",
+    "gfx-talkbox"
    ]
   },
   {

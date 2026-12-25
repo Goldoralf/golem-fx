@@ -947,6 +947,7 @@ dependencies = [
  "gfx-stretch",
  "gfx-sustainer",
  "gfx-swell",
+ "gfx-talkbox",
  "gfx-tape",
  "gfx-transient",
  "gfx-tremolo",
@@ -1433,6 +1434,15 @@ dependencies = [
 
 [[package]]
 name = "gfx-swell"
+version = "0.1.0"
+dependencies = [
+ "gfx-dsp",
+ "gfx-ui",
+ "nih_plug",
+]
+
+[[package]]
+name = "gfx-talkbox"
 version = "0.1.0"
 dependencies = [
  "gfx-dsp",
