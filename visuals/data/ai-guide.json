@@ -2029,6 +2029,10 @@
    "position_note": "voice: gate, suppressor, leveler, de-esser, pitch correction, comp; never after a comp, never two in series",
    "pairs_well_with": [
     {
+     "id": "gfx-suppressor",
+     "why": "before it: ring out with the leveler on, since its boost eats the margin before feedback"
+    },
+    {
      "id": "gfx-gate",
      "why": "before it, as a gentle expander: keeps bleed out of the leveler's pauses"
     },
@@ -2195,6 +2199,77 @@
     "sing"
    ],
    "presets": 14
+  },
+  "gfx-suppressor": {
+   "crate": "gfx-suppressor",
+   "name": "GoleM FX Anti-Feedback",
+   "blocks": [
+    "feedback-suppressor"
+   ],
+   "purpose": "Feedback (larsen) suppressor for a mic lane into a PA: a ring-out bank of six narrow zero-latency notches; Live notches only in Speech in v1.",
+   "roles": [
+    "voice"
+   ],
+   "position": "input",
+   "position_note": "before gfx-leveler: voice chain gate, suppressor, leveler, de-esser, dyn-eq, correct, comp; one per PA mic lane",
+   "pairs_well_with": [
+    {
+     "id": "gfx-gate",
+     "why": "gate first is fine; the suppressor still hears feedback build under a held note"
+    },
+    {
+     "id": "gfx-leveler",
+     "why": "after it: a rider's boost eats the margin before feedback, so ring out with the leveler on"
+    },
+    {
+     "id": "gfx-acoustic",
+     "why": "acoustic lane: right after gfx-acoustic, ring-out notches only in v1"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-comp",
+     "why": "a compressor before it flattens the growth it detects: put the comp after"
+    },
+    {
+     "id": "gfx-limiter",
+     "why": "a limiter before it hides a building howl: limiter after"
+    },
+    {
+     "id": "gfx-spectralcomp",
+     "why": "evens out the very peaks it must find: spectral comp after it, never before"
+    }
+   ],
+   "cpu": "medium",
+   "cpu_note": "gfx-bench 48 kHz mono: 0.8 µs/sample (two STFT grids always on, bypass included; notches cost nothing when idle)",
+   "setup_only": [
+    "content",
+    "lowest",
+    "highest",
+    "floor",
+    "live_count",
+    "shift",
+    "polarity",
+    "fix1_hz",
+    "fix1_cut",
+    "fix1_w",
+    "fix2_hz",
+    "fix2_cut",
+    "fix2_w",
+    "fix3_hz",
+    "fix3_cut",
+    "fix3_w",
+    "fix4_hz",
+    "fix4_cut",
+    "fix4_w",
+    "fix5_hz",
+    "fix5_cut",
+    "fix5_w",
+    "fix6_hz",
+    "fix6_cut",
+    "fix6_w"
+   ],
+   "presets": 10
   }
  },
  "rules": [
@@ -2662,6 +2737,27 @@
    "applies_to": [
     "gfx-leveler",
     "gfx-comp"
+   ]
+  },
+  {
+   "id": "suppressor-pa-lanes-only",
+   "text": "Add the feedback suppressor only to a mic lane whose output reaches a PA or wedges in the room (rehearsal, live); never to studio or stream-only patches, never as a tone tool.",
+   "applies_to": [
+    "gfx-suppressor"
+   ]
+  },
+  {
+   "id": "suppressor-speech-presets",
+   "text": "Choose its speech-* presets for spoken word only; a sung voice takes a vocal-* preset (ring-out notches, no Live in v1).",
+   "applies_to": [
+    "gfx-suppressor"
+   ]
+  },
+  {
+   "id": "suppressor-guitar-ring-out",
+   "text": "On an acoustic guitar lane use feedback-suppressor/acoustic-fixed-only: the ring-out notches only.",
+   "applies_to": [
+    "gfx-suppressor"
    ]
   }
  ]

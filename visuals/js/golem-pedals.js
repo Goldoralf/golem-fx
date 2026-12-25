@@ -420,10 +420,14 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     // acid chartreuse: acid-house flyers and a lit sequencer LED, far from the filter family's cyan so
     // wah, autowah and seq filter part at tile size (gfx-seqfilter's design: ΔE*ab 37 from gfx-glitch's
     // lime, 40 from gfx-ringmod's yellow, 78 from gfx-arp's mint)
-    'gfx-seqfilter': '#e6ff00' };
+    'gfx-seqfilter': '#e6ff00',
+    // earplug coral: the foam earplug, the other thing a rehearsal room hands out against a howl
+    // (gfx-suppressor's design and review: ΔE*ab 34 from gfx-polysynth's rose and gfx-fuzz's copper, 35
+    // from gfx-tape's champagne, 52 from the drive orange)
+    'gfx-suppressor': '#ffa091' };
   const THRASH_HUE = { drive: '#c8160e' };
   // the rune's light where the body's own hue would glow too dull
-  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840', 'gfx-upright': '#ead9b0', 'gfx-seqfilter': '#005a6a' };
+  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840', 'gfx-upright': '#ead9b0', 'gfx-seqfilter': '#005a6a', 'gfx-suppressor': '#3a0c00' };
   const MOTIF = {
     'gfx-drive': 'flames', 'gfx-boost': 'chevrons', 'gfx-gate': 'barbed', 'gfx-comp': 'clamp', 'gfx-limiter': 'clamp',
     'gfx-deesser': 'clamp', 'gfx-wah': 'crescent', 'gfx-autowah': 'crescent', 'gfx-eq': 'curve', 'gfx-tremolo': 'pulse',
@@ -465,7 +469,8 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-leveler': 'rider',
     'gfx-arp': 'arp',
     'gfx-upright': 'fholes',
-    'gfx-seqfilter': 'sequence' };
+    'gfx-seqfilter': 'sequence',
+    'gfx-suppressor': 'notches' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
@@ -837,6 +842,29 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
         };
         field(6, cx - cw / 2 - 6, [0, 4, 7, 12, 0, 4, 7, 12], [1, .7, .7, .7, 1, .7, .7, .7], [], -1);
         field(cx + cw / 2 + 6, W - 6, [0, 7, 12, null, 0, 7, 0, 9], [.7, .7, .7, 0, .7, .7, .7, .7], [true, true], 4);
+        break;
+      }
+      case 'notches': {
+        // howls caught and cut (gfx-suppressor). Two fields in the rune band, left and right of the
+        // cartouche, clear of the knobs (the drawbars' geometry). In each, a level line at cy − ch / 4: the
+        // flat response; three narrow V cuts hang from it, 3 px wide at the line with a 1 px flat tip,
+        // depths .35 / .9 / .6 × ch left and .6 / .3 / .85 right (not a repeated stamp); above each cut a
+        // faint spike (.35), a thin triangle up by half the cut's depth: the peak the notch removed.
+        // Between the cuts the line runs straight: the rest of the voice untouched
+        const yl = cy - ch / 4;
+        const field = (x0, x1, depths) => {
+          const xs = [.22, .5, .78].map(u => x0 + (x1 - x0) * u);
+          let d = `M${f1(x0)} ${f1(yl)}`;
+          xs.forEach((x, i) => {
+            const dep = depths[i] * ch;
+            d += `H${f1(x - 1.5)}L${f1(x - .5)} ${f1(yl + dep)}H${f1(x + .5)}L${f1(x + 1.5)} ${f1(yl)}`;
+            shape(`M${f1(x - .9)} ${f1(yl)}L${f1(x)} ${f1(yl - dep / 2)}L${f1(x + .9)} ${f1(yl)}Z`, .35);
+          });
+          d += `H${f1(x1)}`;
+          line(d, 1);
+        };
+        field(6, cx - cw / 2 - 6, [.35, .9, .6]);
+        field(cx + cw / 2 + 6, W - 6, [.6, .3, .85]);
         break;
       }
       case 'sequence': {

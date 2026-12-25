@@ -9,6 +9,10 @@
 //!                                 gfx-leveler's release gate on files (src/leveler.rs)
 //!   gfx-bench upright <take.wav>… [--model n] [--set id=value]…
 //!                                 gfx-upright's gate 1 on files (src/upright.rs)
+//!   gfx-bench loop <effect> --room <spec> [--source noise|voice|<wav>] [--gain dB|a:b] [--secs s]
+//!                                 the feedback-loop harness (src/suppressor.rs)
+//!   gfx-bench suppressor gate [--rows …] | open <wav>…
+//!                                 gfx-suppressor's gate (src/suppressor.rs)
 
 use gfx_bench::checks;
 use gfx_bench::{apply_settings, fresh, render, wav, EFFECTS};
@@ -17,7 +21,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  gfx-bench list\n  gfx-bench manifest\n  gfx-bench check <effect> [--sr <rate>]\n  gfx-bench render <effect> --in <wav> --out <wav> [--set id=value]... [--stereo] [--block n]\n  gfx-bench leveler <take1> <take2> <take3> [--pauses <file>] [--set id=value]...\n  gfx-bench leveler --synthetic <dir> [--bleed <wav>]... [--bleed-db -22] [--f0 110]\n  gfx-bench upright <take.wav>... [--model n] [--set id=value]..."
+        "usage:\n  gfx-bench list\n  gfx-bench manifest\n  gfx-bench check <effect> [--sr <rate>]\n  gfx-bench render <effect> --in <wav> --out <wav> [--set id=value]... [--stereo] [--block n]\n  gfx-bench leveler <take1> <take2> <take3> [--pauses <file>] [--set id=value]...\n  gfx-bench leveler --synthetic <dir> [--bleed <wav>]... [--bleed-db -22] [--f0 110]\n  gfx-bench upright <take.wav>... [--model n] [--set id=value]...\n  gfx-bench loop <effect> --room flat|wedge|body110|body220|modal[:t60] [--source noise|voice|<wav>] [--gain dB|a:b] [--secs s] [--comp] [--out <wav>]\n  gfx-bench suppressor gate [--rows 0,1,1b,2,3,3b,4,5] [--minutes m] [--step-s s] [--voice <wav>]... [--bass <wav>]...\n  gfx-bench suppressor open <wav>... [--set id=value]... [--minutes m]"
     );
     ExitCode::from(2)
 }
@@ -53,7 +57,20 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        Some("loop") => sub(gfx_bench::suppressor::loop_main(&args[1..])),
+        Some("suppressor") => sub(gfx_bench::suppressor::main(&args[1..])),
         _ => usage(),
+    }
+}
+
+fn sub(r: Result<bool, String>) -> ExitCode {
+    match r {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
     }
 }
 

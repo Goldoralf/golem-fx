@@ -1087,6 +1087,25 @@
     "type"
    ],
    "category": "filter"
+  },
+  "gfx-suppressor": {
+   "name": "Anti-Fb",
+   "blocks": [
+    "feedback-suppressor"
+   ],
+   "knobs": [
+    "sens",
+    "depth",
+    "width",
+    "lift"
+   ],
+   "selectors": [
+    "content"
+   ],
+   "toggles": [
+    "learn"
+   ],
+   "category": "eq"
   }
  }
 }
