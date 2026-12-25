@@ -2054,6 +2054,50 @@
    "cpu": "light",
    "cpu_note": "gfx-bench 48 kHz mono: 0.06 µs/sample in Voice (YIN; a block with an analysis 0.7), 0.03 in Level",
    "presets": 11
+  },
+  "gfx-arp": {
+   "crate": "gfx-arp",
+   "name": "GoleM FX Arp",
+   "blocks": [
+    "arpeggiator"
+   ],
+   "purpose": "Arpeggiator from a guitar, bass, keys or voice: each note becomes a tempo-synced pattern of pitch steps, in the song key, restarted by the pick.",
+   "roles": [
+    "guitar",
+    "bass",
+    "keys",
+    "voice"
+   ],
+   "position": "pre-amp",
+   "position_note": "after tuner / gate / comp, before drive or amp; delay and reverb after it multiply the pattern",
+   "pairs_well_with": [
+    {
+     "id": "gfx-delay",
+     "why": "a synced delay after the arpeggio turns it into a cascade"
+    },
+    {
+     "id": "gfx-reverb",
+     "why": "reverb after it smooths the step gates into a pad"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-killswitch",
+     "why": "two step gates on one lane fight each other"
+    },
+    {
+     "id": "gfx-pitch",
+     "why": "a second shifter before it confuses the note tracking used by Scale presets"
+    }
+   ],
+   "cpu": "medium",
+   "cpu_note": "bench, 48 kHz mono: 0.55 µs/sample at defaults, ~0.75 with Scale, ~1.0 Poly + Scale; Poly chord steps at 1/8 or slower",
+   "setup_only": [
+    "engine",
+    "range",
+    "align"
+   ],
+   "presets": 15
   }
  },
  "rules": [
@@ -2120,7 +2164,8 @@
     "gfx-morph",
     "gfx-formant",
     "gfx-dyneq",
-    "gfx-leveler"
+    "gfx-leveler",
+    "gfx-arp"
    ]
   },
   {
@@ -2186,7 +2231,8 @@
     "gfx-morph",
     "gfx-formant",
     "gfx-dyneq",
-    "gfx-leveler"
+    "gfx-leveler",
+    "gfx-arp"
    ]
   },
   {
@@ -2220,7 +2266,8 @@
     "gfx-spectralcomp",
     "gfx-morph",
     "gfx-formant",
-    "gfx-dyneq"
+    "gfx-dyneq",
+    "gfx-arp"
    ]
   },
   {

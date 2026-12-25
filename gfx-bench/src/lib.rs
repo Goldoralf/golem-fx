@@ -13,7 +13,7 @@ pub mod wav;
 use gfx_dsp::Effect;
 
 /// Every effect the bench knows, by crate name.
-pub const EFFECTS: &[&str] = &["gfx-boost", "gfx-gate", "gfx-comp", "gfx-limiter", "gfx-eq", "gfx-deesser", "gfx-wah", "gfx-autowah", "gfx-tremolo", "gfx-vibrato", "gfx-chorus", "gfx-flanger", "gfx-phaser", "gfx-rotary", "gfx-drive", "gfx-delay", "gfx-reverb", "gfx-shimmer", "gfx-killswitch", "gfx-octaver", "gfx-pitch", "gfx-pitch-poly", "gfx-pitch-classic", "gfx-detune", "gfx-gapmeter", "gfx-met", "gfx-emet", "gfx-shem", "gfx-golem", "gfx-glitch", "gfx-geq", "gfx-freqshift", "gfx-swell", "gfx-crusher", "gfx-ringmod", "gfx-bassdi", "gfx-tape", "gfx-grit", "gfx-dist", "gfx-transient", "gfx-mbcomp", "gfx-widener", "gfx-ducker", "gfx-fuzz", "gfx-octafuzz", "gfx-tuner", "gfx-cab", "gfx-irfx", "gfx-correct", "gfx-vocoder", "gfx-acoustic", "gfx-radio", "gfx-stretch", "gfx-grains", "gfx-sustainer", "gfx-polysynth", "gfx-organ", "gfx-spectralcomp", "gfx-morph", "gfx-formant", "gfx-dyneq", "gfx-leveler", "gfx-leveler-level"];
+pub const EFFECTS: &[&str] = &["gfx-boost", "gfx-gate", "gfx-comp", "gfx-limiter", "gfx-eq", "gfx-deesser", "gfx-wah", "gfx-autowah", "gfx-tremolo", "gfx-vibrato", "gfx-chorus", "gfx-flanger", "gfx-phaser", "gfx-rotary", "gfx-drive", "gfx-delay", "gfx-reverb", "gfx-shimmer", "gfx-killswitch", "gfx-octaver", "gfx-pitch", "gfx-pitch-poly", "gfx-pitch-classic", "gfx-detune", "gfx-gapmeter", "gfx-met", "gfx-emet", "gfx-shem", "gfx-golem", "gfx-glitch", "gfx-geq", "gfx-freqshift", "gfx-swell", "gfx-crusher", "gfx-ringmod", "gfx-bassdi", "gfx-tape", "gfx-grit", "gfx-dist", "gfx-transient", "gfx-mbcomp", "gfx-widener", "gfx-ducker", "gfx-fuzz", "gfx-octafuzz", "gfx-tuner", "gfx-cab", "gfx-irfx", "gfx-correct", "gfx-vocoder", "gfx-acoustic", "gfx-radio", "gfx-stretch", "gfx-grains", "gfx-sustainer", "gfx-polysynth", "gfx-organ", "gfx-spectralcomp", "gfx-morph", "gfx-formant", "gfx-dyneq", "gfx-leveler", "gfx-leveler-level", "gfx-arp"];
 
 pub fn make(name: &str) -> Option<Box<dyn Effect>> {
     match name {
@@ -79,6 +79,7 @@ pub fn make(name: &str) -> Option<Box<dyn Effect>> {
         "gfx-sustainer" | "sustainer" => Some(Box::new(gfx_sustainer::Sustainer::new())),
         "gfx-polysynth" | "polysynth" => Some(Box::new(gfx_polysynth::Polysynth::new())),
         "gfx-organ" | "guitar-organ" => Some(Box::new(gfx_organ::Organ::new())),
+        "gfx-arp" | "arpeggiator" => Some(Box::new(gfx_arp::Arp::new())),
         "gfx-spectralcomp" | "spectralcomp" => Some(Box::new(gfx_spectralcomp::SpectralComp::new())),
         "gfx-morph" | "morph" => Some(Box::new(gfx_morph::Morph::new())),
         "gfx-formant" | "formant" => Some(Box::new(gfx_formant::Formant::new())),
@@ -419,6 +420,12 @@ pub fn options(name: &str) -> checks::Options {
         // default
         o.skip_latency = true;
         o.skip_steps = vec!["engine", "register", "lookahead"];
+    }
+    if matches!(name, "gfx-arp" | "arpeggiator") {
+        // `engine`, `range` and `align` are setup only (README §4.2: structural, the output dips while the
+        // engine is rebuilt; `align` changes the reported latency); `restart` and `hold` are gestures that
+        // restart or freeze the pattern, not level changes
+        o.skip_steps = vec!["engine", "range", "align", "restart", "hold"];
     }
     if matches!(name, "gfx-dyneq" | "dyn-eq") {
         // README §5: the common checks run with a key, so `b<n>_sc` Key Band / Key Wide are exercised by

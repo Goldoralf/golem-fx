@@ -243,6 +243,19 @@ impl CenteredShifter {
         self.d
     }
 
+    /// Restarts the grains on the input `centre` ago, without touching the line (gfx-arp, 2026-12-25; no
+    /// other user calls it, so their renders do not move): head 0 at full weight, in the middle of a grain
+    /// planned at the current ratio, reading the centre; head 1 at the end of its grain, so it splices on
+    /// head 0 at the next sample. For a caller whose output is gated to silence at that instant (gfx-arp's
+    /// untied step boundaries: a fresh pair of grains instead of the ones a large ratio jump compresses;
+    /// Re-pick's replayed attack leaves the shifter on time and whole).
+    pub fn retrigger(&mut self) {
+        let life = self.grain();
+        self.life = [life, life];
+        self.age = [0.5 * life, life];
+        self.d = [self.centre, self.centre];
+    }
+
     pub fn set_ratio(&mut self, ratio: f64) {
         self.ratio = ratio.clamp(0.25, 4.0);
     }

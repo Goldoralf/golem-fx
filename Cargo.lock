@@ -860,6 +860,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gfx-arp"
+version = "0.1.0"
+dependencies = [
+ "gfx-dsp",
+ "gfx-ui",
+ "nih_plug",
+]
+
+[[package]]
 name = "gfx-autowah"
 version = "0.1.0"
 dependencies = [
@@ -884,6 +893,7 @@ name = "gfx-bench"
 version = "0.1.0"
 dependencies = [
  "gfx-acoustic",
+ "gfx-arp",
  "gfx-autowah",
  "gfx-bassdi",
  "gfx-boost",

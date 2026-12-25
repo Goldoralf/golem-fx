@@ -63,6 +63,7 @@ pub mod spectral;
 mod spectral_sieve;
 pub mod specenv;
 pub mod ssb;
+pub mod stepclock;
 pub mod stft;
 pub mod stereo;
 pub mod svf;

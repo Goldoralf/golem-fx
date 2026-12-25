@@ -2902,6 +2902,76 @@
           "bypass"
         ]
       }
+    ],
+        "gfx-arp": [
+      {
+        "id": "steps",
+        "name": "Steps",
+        "custom": null,
+        "params": [
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9",
+          "s10",
+          "s11",
+          "s12",
+          "s13",
+          "s14",
+          "s15",
+          "s16",
+          "steps",
+          "pattern",
+          "ties",
+          "accent",
+          "order",
+          "accent_depth"
+        ]
+      },
+      {
+        "id": "rhythm",
+        "name": "Rhythm",
+        "custom": null,
+        "params": [
+          "trigger",
+          "sens",
+          "rate",
+          "repeats",
+          "edge",
+          "restart",
+          "hold"
+        ]
+      },
+      {
+        "id": "pitch",
+        "name": "Pitch",
+        "custom": null,
+        "params": [
+          "harmony",
+          "key",
+          "scale",
+          "shift",
+          "artic"
+        ]
+      },
+      {
+        "id": "output",
+        "name": "Output",
+        "custom": null,
+        "params": [
+          "level",
+          "pan",
+          "engine",
+          "range",
+          "align",
+          "bypass"
+        ]
+      }
     ]
   },
   "help": {
@@ -3411,6 +3481,54 @@
       "audition": "Hear what one band's detector hears (setting up only)",
       "delta": "Hear only what the pedal changes: output minus input (setting up only)",
       "bypass": "Bypass to the input, 10 ms crossfade"
+    },
+        "gfx-arp": {
+      "figure": "The step sequence: a named arpeggio, or Custom (the sixteen step settings)",
+      "sync": "Step length at the song tempo; Off = the Rate control",
+      "mix": "Dry note against the arpeggio; unison steps keep the same loudness",
+      "length": "Open part of each step: staccato to legato",
+      "glide": "Pitch slide between steps while the gate stays open (ties, Length 100 %)",
+      "swing": "Pairs of steps last longer then shorter, for a shuffle",
+      "trigger": "What restarts the pattern at step 1: engaging, each pick, the beat, each new note, or a pick on the grid",
+      "sens": "Sensitivity of the pick detector",
+      "harmony": "Scale: the intervals land in the key and scale above the note played",
+      "shift": "Chromatic transpose added to every step (an expression-pedal whammy over the arpeggio)",
+      "artic": "Sustain: the held note steps in pitch (Re-pick, each step replaying the pick, comes later)",
+      "engine": "Mono: single notes. Poly: chords move together, cleanest at 1/8 or slower (setup only)",
+      "range": "Guitar or Bass: the shifter's window and the note detector's floor (setup only)",
+      "align": "Reports the shifter's latency and delays the dry, for recorded takes (setup only)",
+      "hold": "Footswitch: freezes the sounding step, gate open; the clock runs on",
+      "bypass": "Bypass switch; engaging restarts the pattern",
+      "s1": "Interval of step 1 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s2": "Interval of step 2 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s3": "Interval of step 3 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s4": "Interval of step 4 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s5": "Interval of step 5 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s6": "Interval of step 6 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s7": "Interval of step 7 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s8": "Interval of step 8 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s9": "Interval of step 9 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s10": "Interval of step 10 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s11": "Interval of step 11 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s12": "Interval of step 12 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s13": "Interval of step 13 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s14": "Interval of step 14 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s15": "Interval of step 15 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "s16": "Interval of step 16 in semitones (Custom), or scale degrees with Harmony = Scale",
+      "steps": "How many steps the Custom pattern runs before it loops",
+      "pattern": "Which steps sound (one bit per step; the others are rests)",
+      "ties": "Which steps run into the next one without closing the gate (legato)",
+      "accent": "Which steps are accented (louder by Accent depth)",
+      "order": "How the steps are walked: forward, reverse, ping-pong, random, pendulum or a random walk",
+      "accent_depth": "How much louder an accented step plays",
+      "rate": "Step rate when Sync is Off",
+      "repeats": "Passes of the pattern before the arpeggio stops until the next restart; 0 = endless",
+      "edge": "Gate edge time: short clicks, long swells",
+      "restart": "Footswitch: restarts the pattern at step 1",
+      "key": "The song key (Harmony = Scale)",
+      "scale": "The scale the steps land in (Harmony = Scale)",
+      "level": "Output level of the arpeggio",
+      "pan": "Stereo: alternates the steps left and right by this much"
     }
   },
   "depends": {
@@ -3915,6 +4033,108 @@
         "param": "register",
         "equals": "Custom"
       }
+    },
+        "gfx-arp": {
+      "s1": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s2": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s3": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s4": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s5": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s6": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s7": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s8": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s9": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s10": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s11": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s12": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s13": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s14": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s15": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "s16": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "steps": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "pattern": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "ties": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "accent": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "accent_depth": {
+        "param": "figure",
+        "equals": "Custom"
+      },
+      "artic": {
+        "param": "engine",
+        "equals": "Mono"
+      },
+      "rate": {
+        "param": "sync",
+        "equals": "Off"
+      },
+      "key": {
+        "param": "harmony",
+        "equals": "Scale"
+      },
+      "scale": {
+        "param": "harmony",
+        "equals": "Scale"
+      }
     }
   },
   "gestures": {
@@ -3927,6 +4147,7 @@
     "gfx-stretch": ["capture", "freeze"],
     "gfx-grains": ["freeze"],
     "gfx-sustainer": ["feed"],
-    "gfx-leveler": ["freeze"]
+    "gfx-leveler": ["freeze"],
+        "gfx-arp": ["hold"]
   }
 }

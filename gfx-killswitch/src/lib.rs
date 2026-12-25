@@ -19,6 +19,7 @@
 
 use gfx_dsp::exp_smooth::ExpSmoother;
 use gfx_dsp::smooth::{LinearRamp, OnePole};
+use gfx_dsp::stepclock::{self, rc, StepClock};
 use gfx_dsp::svf::{Svf, SvfMode};
 use gfx_dsp::transport::TransportInfo;
 use gfx_dsp::util::one_pole_coef;
@@ -94,12 +95,7 @@ fn idx(v: f32, n: usize) -> usize {
     (v.round().max(0.0) as usize).min(n - 1)
 }
 
-#[inline]
-fn rc(x: f64) -> f64 {
-    0.5 - 0.5 * (std::f64::consts::PI * x.clamp(0.0, 1.0)).cos()
-}
-
-/// Where the pattern is: step index and samples into it, plus the step's and the next step's lengths.
+/// Where the pattern is: step index and samples into it, plus the step's length.
 struct Pos {
     k: usize,
     /// the absolute step number (not wrapped)
@@ -112,8 +108,9 @@ pub struct Killswitch {
     s: Settings,
     sr: f32,
     transport: TransportInfo,
-    /// free-running position, in steps (Engage / Pick, or Beat with the transport stopped)
-    pos: f64,
+    /// the position, in steps (gfx-dsp `stepclock`): free-running (Engage / Pick, or Beat with the
+    /// transport stopped) or the host's
+    clock_pos: StepClock,
     depth: ExpSmoother,
     length: ExpSmoother,
     rate: ExpSmoother,
@@ -130,7 +127,6 @@ pub struct Killswitch {
     refractory: u32,
     steps_count: u64,
     picks_count: u64,
-    last_step: i64,
     /// pattern, steps, accents, shape and swing are latched at each step boundary (like a sequencer): a
     /// change mid-step would cut or open the current step at once
     latched: [f32; 5],
@@ -151,7 +147,7 @@ impl Killswitch {
             s,
             sr: 48000.0,
             transport: TransportInfo::default(),
-            pos: 0.0,
+            clock_pos: StepClock::new(),
             depth: ExpSmoother::new(0.0, 100.0, v[p::DEPTH]),
             length: ExpSmoother::new(5.0, 95.0, v[p::LENGTH]),
             rate: ExpSmoother::new(1.0, 30.0, v[p::RATE]),
@@ -167,7 +163,6 @@ impl Killswitch {
             refractory: 0,
             steps_count: 0,
             picks_count: 0,
-            last_step: -1,
             latched: [v[p::PATTERN], v[p::STEPS], v[p::ACCENT], v[p::SHAPE], v[p::SWING]],
             offset: OnePole::new(30.0, v[p::OFFSET], 1e-5),
             g_out: [1.0; 2],
@@ -199,8 +194,7 @@ impl Killswitch {
 
     /// Restarts the pattern at step 1.
     pub fn restart(&mut self) {
-        self.pos = 0.0;
-        self.last_step = -1;
+        self.clock_pos.restart();
         self.latch();
     }
 
@@ -222,14 +216,9 @@ impl Killswitch {
 
     /// Step index and position from a position counted in steps, with swing (pairs last (1 ± s)·T).
     fn locate(&self, steps_f: f64, step_len: f64, n_steps: usize) -> Pos {
-        let s = self.latched[4] as f64 * 0.01;
-        let pair = (steps_f / 2.0).floor();
-        let within = steps_f - 2.0 * pair; // 0 … 2 in plain steps
-        let first = 1.0 + s;
-        let (half, t_steps, len) = if within < first { (0, within, first) } else { (1, within - first, 1.0 - s) };
-        let abs = (2.0 * pair) as i64 + half;
-        let k = abs as usize % n_steps.max(1);
-        Pos { k, abs, t: t_steps * step_len, len: len * step_len }
+        let p = stepclock::locate(steps_f, step_len, self.latched[4] as f64 * 0.01);
+        let k = p.abs as usize % n_steps.max(1);
+        Pos { k, abs: p.abs, t: p.t, len: p.len }
     }
 
     /// The gain of the pattern at a position (in steps).
@@ -348,22 +337,17 @@ impl Killswitch {
                 self.armed = true;
             }
             // the position, in steps
-            let steps_f = if beat_sync {
+            let tick = if beat_sync {
                 let beats = SYNC_BEATS[idx(v[p::SYNC], 7)];
                 let pos = self.transport.pos_beats.unwrap_or(0.0) + i as f64 / self.transport.samples_per_beat(sr);
-                // anchored on beat 0, so in 4 / 4 step 1 falls on every downbeat; the epsilon keeps a host
-                // position that lands a hair under a boundary on the right step
-                pos / beats - offset + 1e-9
+                // anchored on beat 0, so in 4 / 4 step 1 falls on every downbeat
+                self.clock_pos.tick_host(pos, beats, offset)
             } else {
-                let p0 = self.pos;
-                self.pos += 1.0 / step_len;
-                p0 - offset
-            }
-            .max(0.0);
-            let k = steps_f.floor() as i64;
-            if k != self.last_step {
+                self.clock_pos.tick_free(step_len, offset)
+            };
+            let steps_f = tick.steps_f;
+            if tick.boundary {
                 self.steps_count += 1;
-                self.last_step = k;
                 self.latch();
             }
             let gl = self.gain_at(steps_f, step_len, depth, length);

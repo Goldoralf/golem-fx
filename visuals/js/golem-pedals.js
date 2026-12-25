@@ -409,10 +409,13 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-morph': '#9a0d2a',
     // midnight blue: a lacquered console at night, the darkest blue of the family (gfx-organ's design:
     // ΔE*ab 41 from the eq blue, 41 from gfx-correct's plum, 43 from the dynamics slate)
-    'gfx-organ': '#20226a' };
+    'gfx-organ': '#20226a',
+    // neon mint: a step sequencer's lit LEDs (gfx-arp's design and review: ΔE*ab 33 from modulation's
+    // green, 47 from the cab teal, 54 from gfx-glitch's lime, 78 from gfx-seqfilter's chartreuse)
+    'gfx-arp': '#00ffb0' };
   const THRASH_HUE = { drive: '#c8160e' };
   // the rune's light where the body's own hue would glow too dull
-  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8' };
+  const RUNE_LIGHT = { dynamics: '#5fb0ff', preamp: '#ecb8ff', 'gfx-gapmeter': '#d8dde3', 'gfx-swell': '#ffd0dc', 'gfx-tape': '#94461a', 'gfx-widener': '#3a7fc0', 'gfx-tuner': '#3ddc2e', 'gfx-correct': '#ff5fb4', 'gfx-acoustic': '#ffc46b', 'gfx-radio': '#c8d86a', 'gfx-stretch': '#3040c8', 'gfx-polysynth': '#8a1060', 'gfx-morph': '#ff6a4d', 'gfx-organ': '#f0e6c8', 'gfx-arp': '#5a0840' };
   const MOTIF = {
     'gfx-drive': 'flames', 'gfx-boost': 'chevrons', 'gfx-gate': 'barbed', 'gfx-comp': 'clamp', 'gfx-limiter': 'clamp',
     'gfx-deesser': 'clamp', 'gfx-wah': 'crescent', 'gfx-autowah': 'crescent', 'gfx-eq': 'curve', 'gfx-tremolo': 'pulse',
@@ -451,7 +454,8 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-formant': 'formants',
     'gfx-organ': 'drawbars',
     'gfx-dyneq': 'flex',
-    'gfx-leveler': 'rider' };
+    'gfx-leveler': 'rider',
+    'gfx-arp': 'arp' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
@@ -797,6 +801,32 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
         const yt = cy + ch, xt = xs[1];
         line(`M${f1(xt - hw)} ${f1(yt)}H${f1(xt + hw)}`, .35);
         line(`M${f1(xt - 1.75)} ${f1(yt)}v-3M${f1(xt)} ${f1(yt)}v-6M${f1(xt + 1.75)} ${f1(yt)}v-4`, .35);
+        break;
+      }
+      case 'arp': {
+        // a piano roll (gfx-arp). Two fields in the rune band, left and right of the cartouche, clear of the
+        // knobs (the drawbars' geometry): a faint baseline at the bottom, eight step slots; in each slot a
+        // horizontal bar 70 % of the slot wide, 2.5 × the stroke thick, its height the interval on 0 – 12.
+        // Left: Up twice (0 4 7 12), steps 1 and 5 accented (opacity 1, the others .7). Right: Swoop (0,
+        // gliding to 7 and 12 by thin diagonals, then a rest) and Pedal's first half (0 7 0 9). Under each
+        // field the step clock: eight dots on the baseline, the right field's fifth lit
+        const top = cy - ch / 2, base = top + ch, hgt = ch - 3;
+        const yOf = iv => base - 1.5 - hgt * iv / 12;
+        const dot = (x, op) => shape(`M${f1(x - 1.1)} ${f1(base)}a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0Z`, op);
+        const field = (x0, x1, ivs, ops, glides, lit) => {
+          line(`M${f1(x0)} ${f1(base)}H${f1(x1)}`, .45);
+          const sw = (x1 - x0) / 8, bw = .7 * sw;
+          ivs.forEach((iv, i) => {
+            const xa = x0 + sw * i + (sw - bw) / 2, xb = xa + bw;
+            dot(x0 + sw * (i + .5), i === lit ? 1 : .35);
+            if (iv == null) return;
+            const y = yOf(iv);
+            shape(`M${f1(xa)} ${f1(y - 1.25)}H${f1(xb)}V${f1(y + 1.25)}H${f1(xa)}Z`, ops[i]);
+            if (glides[i] && ivs[i + 1] != null) line(`M${f1(xb)} ${f1(y)}L${f1(xb + (sw - bw))} ${f1(yOf(ivs[i + 1]))}`, .7);
+          });
+        };
+        field(6, cx - cw / 2 - 6, [0, 4, 7, 12, 0, 4, 7, 12], [1, .7, .7, .7, 1, .7, .7, .7], [], -1);
+        field(cx + cw / 2 + 6, W - 6, [0, 7, 12, null, 0, 7, 0, 9], [.7, .7, .7, 0, .7, .7, .7, .7], [true, true], 4);
         break;
       }
       case 'drawbars': {

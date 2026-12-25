@@ -500,6 +500,11 @@
    "label": "Leveler (gfx)",
    "uni": "≑",
    "svg": "<path d='M12 3v18' opacity='.45'/><path d='M9.5 10h5v4h-5z'/><path d='M2 8.5C4 8.5 4 16 6 16S8 12 9.5 12'/><path d='M14.5 12H22'/>"
+  },
+  "arpeggiator": {
+   "label": "Arpeggiator (gfx)",
+   "uni": "⋰",
+   "svg": "<path d='M2.5 16h4M8.5 11.5h4M14.5 7h4M19.5 16h2'/><path d='M2.5 20.5h19' opacity='.45'/><path d='M4.5 20.5v.01M10.5 20.5v.01M16.5 20.5v.01M20.5 20.5v.01' stroke-width='3.4'/>"
   }
  }
 }

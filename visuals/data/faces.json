@@ -1035,6 +1035,23 @@
     "freeze"
    ],
    "category": "dynamics"
+  },
+  "gfx-arp": {
+   "name": "Arp",
+   "blocks": [
+    "arpeggiator"
+   ],
+   "knobs": [
+    "mix",
+    "length",
+    "glide",
+    "swing"
+   ],
+   "selectors": [
+    "figure",
+    "sync"
+   ],
+   "category": "pitch"
   }
  }
 }

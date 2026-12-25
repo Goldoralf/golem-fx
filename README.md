@@ -99,6 +99,7 @@ In order. The golem block each effect stands for is its catalogue `type`.
 | 55 | [gfx-organ](gfx-organ/) | new block `guitar-organ` (polyphonic tonewheel organ from a DI) | — | **coded** (v0.1.0: nine registers + Custom, root sieve, percussion, click, scanner, Rotor), bench green, to test in golem |
 | 56 | [gfx-dyneq](gfx-dyneq/) | new block `dyn-eq` (four-band dynamic EQ, zero latency, key input) | — | **coded** (v0.1.0; voice presets unverified, no voice take), bench green, to test in golem (needs the `dyn-eq` catalogue entry, `key: true`) |
 | 57 | [gfx-leveler](gfx-leveler/) | new block `leveler` (zero-latency vocal gain rider, K-weighted, voice-activity gated) | — | **coded** (v0.1.0, 2026-12-25), bench green; release waits for Raph's rehearsal takes (gate §3.4) |
+| 58 | [gfx-arp](gfx-arp/) | new block `arpeggiator` (pitch sequencer / arpeggiator from a DI, in key, restarted by the pick) | — | **coded** (v0.1.0: 14 figures + Custom 16 steps, Sustain only, Re-pick out of v1 after gate G5), bench green, to test in golem (needs the `arpeggiator` catalogue entry) |
 
 gfx-met, gfx-emet and gfx-shem (2026-11-13) are high-gain companions designed from the function of three
 Fortin / Neural DSP pedals, as new sounds; their A / B against the Nameless Suite waits for the Windows

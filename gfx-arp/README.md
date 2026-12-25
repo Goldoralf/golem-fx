@@ -1,13 +1,23 @@
 # gfx-arp
 
-> **Status: DESIGN, REVIEWED** (designed 2026-12-25 by Claude Opus 5.5; reviewed the same day by Claude Fable 5.2:
-> see "Review (Fable 5.2, 2026-12-25)" at the end, whose decisions are already applied to the body). Not coded.
-> Roadmap 0.8, "Plus tard": *séquenceur de hauteur*. Working crate `gfx-arp`, displayed **"GoleM FX Arp"**, new golem
-> block type **`arpeggiator`** (category `pitch`). This directory holds this document only: no crate yet. No prototype
-> was run. The design reuses engines that are already coded and measured (gfx-pitch's centred splice shifter
-> and its phase vocoder, gfx-killswitch's step clock, gfx-dsp's YIN and onset detectors), so the open risks are
-> named as bench gates (§3.9). The first coding tasks: gfx-dsp `stepclock` with gfx-killswitch moved onto it
-> byte-identically (§11), then gates G1 + G6 on gfx-bench, before the plugin.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the design below (designed and reviewed 2026-12-25:
+> Claude Opus 5.5, Claude Fable 5.2, the Review at the end, whose decisions are applied). Displayed **"GoleM FX Arp"**,
+> new golem block **`arpeggiator`** (category `pitch`, proposed in §5.1), VST3 class id `GoleMFxArpeggi01`.
+> Measured on the Rust code (details in **As coded**):
+> - **G2**: gfx-dsp `stepclock` written to §11's API; gfx-killswitch moved onto it renders **bit-identically** (hash of
+>   26 presets × 44.1 – 192 kHz × mono / stereo × playing / stopped, taken before the move); host grid ±1 sample
+>   over 64 bars.
+> - **G1** pass: untied step changes −93.3 dB (`length` 75 %) / −79.2 dB (100 %), ties −59.9 dB (after the named
+>   fallback: a 1 ms dip on shifted ↔ shifted ties), pitch ≤ 0.23 ¢ from 5 ms; unison ↔ shifted ties on `lead-clean`
+>   66 / 67 within ±4 dB of their neighbours.
+> - **G5 fails** after its fallback (`CenteredShifter::retrigger()`): envelope correlation 0.33 at worst (≥ 0.9
+>   asked). v1 ships **`artic` = Sustain only**; Re-pick is appended later (§3.9's rule).
+> - **G6** partial: Poly targets −1.25 / −1.32 dB mean at 120 / 180 BPM (≥ −3 asked), bursts ≤ −61.8 dB; the
+>   previous step's partials −11.7 dB at worst (≤ −30 asked), mostly the phase vocoder's own stationary floor.
+> - **gfx-bench** `check` 32 / 32 at 44.1 – 192 kHz; latency 0 measured = 0 reported. **CPU** 0.55 µs / sample mono,
+>   1.14 µs stereo at 48 kHz (defaults: Mono, Pick); ≈ 0.75 with Scale, ≈ 1.0 with Poly + Scale.
+> - **Presets** (15) levelled on golem's clean and funk DIs: means −1.4 … −0.0 dB re bypass. G3, G4 and the
+>   listening renders are not run yet (no annotated takes): see As coded.
 
 golem's **pitch sequencer / arpeggiator**. Each note you play becomes a tempo-synced pattern of pitch-shifted
 steps: hold one note and it plays root, third, fifth, octave in sixteenths, in the song's key, restarting on
@@ -791,6 +801,81 @@ For Raph:
 - gfx-pitch README (Whammy and Poly measurements, harmony, triggered bend), gfx-killswitch README (step clock, pick
   detector), gfx-dsp README (`detect`, `onset`, `pv_shift`, `pitch`)
 - Laroche & Dolson 1999; Mauler & Martin 2007; de Cheveigné & Kawahara 2002; Verhelst & Roelands 1993; Bello et al. 2005
+
+## As coded (v0.1.0, 2026-12-25)
+
+**Crate.** `gfx-arp/src/lib.rs` (DSP, PARAMS: 46 entries in the order of §4), `plugin.rs` (nih-plug, mono 1 / 1
+then stereo 2 / 2, generated from PARAMS: `harmony`, `key`, `scale` carry gfx-pitch's option ids), `tests.rs`
+(9 behaviour tests, the gate benches ignored: `cargo test -p gfx-arp --release -- --ignored --nocapture`). gfx-dsp:
+new `stepclock` (§11), `CenteredShifter::retrigger()` (new, called by nobody else). gfx-killswitch moved onto
+`stepclock`, `renders_are_bit_identical_to_before_the_stepclock_move` holds the reference hash.
+
+**Measured** (48 kHz unless said)
+
+| Row | Bound | Measured |
+|---|---|---|
+| G2 killswitch renders | bit-identical | identical (FNV-1a 1421358152776681120 before and after) |
+| G2 grid | ±1 sample, 64 bars | ±1 sample at 44.1 – 192 kHz; swing pairs exact; deterministic orders follow a seek |
+| G1 untied boundaries | ≤ −60 dB | −93.3 dB (`length` 75 %), −79.2 dB (100 %), sines 82 – 880 Hz, steps 0 / ±12 / ±24 / +7, every order |
+| G1 ties | ≤ −50 dB | −59.9 dB with the fallback dip (without: −24.5 dB; with a 4 st / ms slew: −38.8 dB) |
+| G1 pitch from 5 ms | ≤ 5 ¢ | ≤ 0.23 ¢ (segments shorter than 4 periods skipped: the estimator, not the shifter; Tuning covers them) |
+| G1 unison ↔ shifted ties, `lead-clean` | 10 ms RMS within 4 dB | 66 / 67 ties (median −0.12 dB, worst +6.58 dB) |
+| G5 Re-pick envelope corr. | ≥ 0.9 | **0.33** worst (unison replays 0.998, octaves 0.79 – 0.98, +4 / +7 0.33 – 0.87): fails |
+| G5 rise | ≤ original + 3 ms | up to +10.25 ms (low notes): fails |
+| G5 onset | ±2 ms | ±0.50 ms (with the history search and a 0.5 ms pre-roll) |
+| G5 pitch from 30 ms | ≤ 10 ¢ | ≤ 1 ¢ on guitar notes; 33.7 ¢ on a 55 Hz bass pedal (likely the estimator) |
+| G6 targets from 15 ms | ≥ −3 dB mean | −1.25 dB (120 BPM), −1.32 dB (180 BPM); worst partial −8.6 / −17.7 dB |
+| G6 previous step at 20 ms | ≤ −30 dB | **−11.7 / −20.9 dB** worst: fails as written (below) |
+| G6 bursts | ≤ −50 dB | −64.2 / −61.8 dB |
+| Identity | ≤ −120 dB | passes (test) |
+| Tied unison null | ≤ −90 dB | passes (test) |
+| Zero latency, dry at `mix` 0 | null | passes (test) |
+| Unison coherence | ±0.5 dB | passes (test, `mix` 25 / 50 / 75 %) |
+| Scale, D in C major | D F A D' ±15 ¢ | passes (test) |
+| Repeats 1 / 3 | exact passes, wet ≤ −90 dB | passes (test) |
+| Hold | pitch constant, clock runs on | passes (test) |
+| Tuning, Guitar | ≤ 0.2 ¢ | **0.333 ¢** worst (82.41 Hz at −21 st, a 24.5 Hz output); 0.2 ¢ elsewhere |
+| Tuning, Bass range | ≤ 0.2 ¢ | 0.201 ¢ worst (41.2 Hz at +19 st) |
+| gfx-bench `check` | green | 32 / 32 at 44.1 / 48 / 96 / 192 kHz; worst step burst −114 dB |
+| CPU | ≤ 1.5 µs | 0.55 µs mono, 1.14 µs stereo frame (bench, defaults); Scale ≈ +0.2, Poly + Scale ≈ 1.0 µs (render wall time) |
+| Presets | ±2 dB | −1.4 … −0.0 dB (clean and funk DIs); `fifths-grid-trance` needed `level` +3.5 dB |
+
+**Deviations and why**
+
+- **Re-pick is out of v1** (G5, §3.9's rule): `artic` has one option, Sustain; the processor keeps the Re-pick path
+  (history, pre-roll, refined onset) for the bench. The preset `updown-repick-harp` became `updown-triplet-harp`
+  (Sustain, its note says what it waits for): the id was never released. Adding Re-pick later appends the option.
+- **Ties between two shifted steps dip 2 × 1 ms** (G1's fallback, after the 4 st / ms slew failed at −38.8 dB): the
+  splice shifter cannot jump ±24 st mid-grain without a burst. Unison ↔ shifted ties keep the 6 ms path crossfade.
+- **Untied shifted steps retrigger the shifter** (`CenteredShifter::retrigger`, Mono): the new pitch starts on a
+  fresh grain (untied bursts −53 → −79 dB).
+- **Unison gain** is 1 − cos θ (the design's tan(θ / 2) alone left the null at −18 dB): the unison step then nulls
+  and keeps the shifted step's loudness.
+- **G6's previous-step row**: the profile over time (40 ms windows 20 – 120 ms after the boundary) is flat, and the
+  same chords held on one interval read −19.5 … −45.7 dB at those frequencies: what remains is mostly the phase
+  vocoder's stationary floor (gfx-pitch Poly's engine), not the previous step. One chord (G B D G, low) stays ~10 dB
+  above its floor through 120 ms. §3.9's fallback (raise Poly's edge floor) cannot lower a stationary floor, so the
+  DSP is unchanged and the rate limit is written instead: Poly chord steps at 1/8 or slower (the `engine` help and
+  the AI guide's cpu_note). `chord-octave-steps` is at 1/8; `keys-updown-grid` is Poly at 1/16 untied (its gate
+  closes 20 % of each step): to hear.
+- **Tuning 0.333 ¢** at a 24.5 Hz output (82 Hz −21 st), over the 0.2 ¢ bound: recorded, not hidden; inaudible.
+- `widget: "step-grid"` (§4.3) is left out of groups.json: build-descriptors does not pass it through; it stays a
+  proposal to golem-rack (§5.3).
+- `artic` depends on `engine` = Mono (§4.3) is kept though it has one option today.
+
+**Not done (open)**
+
+- **G3** (Pick / Note restarts on `funk`, `clean`; Note on a legato phrase) and **G4** (Scale on `lead`,
+  `lead-clean`) are not run: they need annotated takes (picks, hammer-ons). The behaviour tests cover one restart
+  per synthetic pick.
+- The listening renders (`bench-out/arp/`), the EXP sideband row and the Re-pick cap row (Re-pick is out).
+- Raph's takes: Poly chords on a real strum, the voice and keys presets (no take), Bass presets on the bass DIs.
+
+**What golem-rack must do** (§5.2): add the `arpeggiator` type to the catalogue (§5.1: category `pitch`, the
+`harmony` / `key` / `scale` ids and option order of `pitch`) and the engine table; extend `_expand_pitch_harmony`
+to it (song key); map the `hold` gesture to a momentary footswitch (like `pitch.bend`), `restart` optionally to a
+second; give it the transport (Beat, Pick on Beat), as killswitch has; the step grid (§5.3) is a proposal shared
+with gfx-killswitch. Meters `step` (0 – 16) and `note` (0 – 11, 12 none) are read-only outputs.
 
 ## Review (Fable 5.2, 2026-12-25)
 
