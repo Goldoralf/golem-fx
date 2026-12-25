@@ -81,5 +81,7 @@
                                   "labels": ["1", "2", "3", "4"], "max": 12 }] },
   "gfx-leveler":     { "rows": [{ "id": "state", "kind": "state", "label": "Voice", "states": ["Idle", "Ride"] },
                                 { "id": "ride", "kind": "bar", "label": "Ride", "min": -24, "max": 24, "center": true },
-                                { "id": "loud", "kind": "value", "label": "Voice loudness" }] }
+                                { "id": "loud", "kind": "value", "label": "Voice loudness" }] },
+  "gfx-upright":     { "rows": [{ "id": "state", "kind": "state", "label": "Note", "states": ["Silent", "Attack", "Decay", "Lengthened"] },
+                                { "id": "gr", "kind": "gr", "label": "Comp", "max": 30 }] }
 }

@@ -941,6 +941,7 @@ dependencies = [
  "gfx-transient",
  "gfx-tremolo",
  "gfx-tuner",
+ "gfx-upright",
  "gfx-vibrato",
  "gfx-vocoder",
  "gfx-wah",
@@ -1478,6 +1479,17 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gfx-upright"
+version = "0.1.0"
+dependencies = [
+ "gfx-acoustic",
+ "gfx-comp",
+ "gfx-dsp",
+ "gfx-ui",
+ "nih_plug",
 ]
 
 [[package]]

@@ -1,0 +1,481 @@
+{
+ "crate": "gfx-upright",
+ "presets": [
+  {
+   "id": "upright-walking",
+   "type": "bass-sim",
+   "name": "Walking upright",
+   "desc": "Steel-string upright pizzicato: thump, short woody notes, weak low fundamentals, light growl",
+   "inst": "bass",
+   "genres": [
+    "jazz"
+   ],
+   "subgenres": [
+    "straight-ahead-jazz",
+    "hard-bop"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [
+    {
+     "artist": "Ray Brown",
+     "why": "round, swinging steel-string pizzicato walking lines",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "warm",
+    "vintage"
+   ],
+   "default": true,
+   "params": {
+    "model": "Upright",
+    "growl": 50,
+    "decay": 50,
+    "body": 50,
+    "attack": 50,
+    "mix": 100
+   },
+   "notes": "The model at its own voicing; neck pickup, fingers"
+  },
+  {
+   "id": "upright-ballad",
+   "type": "bass-sim",
+   "name": "Ballad upright",
+   "desc": "Upright with longer notes and more body, soft attack, gently compressed for slow tempos",
+   "inst": "bass",
+   "genres": [
+    "jazz"
+   ],
+   "subgenres": [
+    "cool-jazz",
+    "vocal-jazz"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "warm",
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "model": "Upright",
+    "growl": 30,
+    "decay": 35,
+    "body": 62,
+    "attack": 40,
+    "comp": 20
+   }
+  },
+  {
+   "id": "upright-hard-growl",
+   "type": "bass-sim",
+   "name": "Hard-plucked growl",
+   "desc": "Upright with a strong fingerboard growl on hard plucks and a forward attack",
+   "inst": "bass",
+   "genres": [
+    "jazz"
+   ],
+   "subgenres": [
+    "post-bop",
+    "hard-bop"
+   ],
+   "gain": "clean",
+   "use": "solo",
+   "refs": [
+    {
+     "artist": "Charles Mingus",
+     "why": "hard, growling pizzicato attack",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "aggressive",
+    "vintage"
+   ],
+   "default": false,
+   "params": {
+    "model": "Upright",
+    "growl": 85,
+    "decay": 50,
+    "body": 50,
+    "attack": 70,
+    "growl_pitch": 45
+   }
+  },
+  {
+   "id": "upright-stage-piezo",
+   "type": "bass-sim",
+   "name": "Stage upright (mic + piezo)",
+   "desc": "Upright with a bridge piezo blended in, lows trimmed and light comp for a loud stage",
+   "inst": "bass",
+   "genres": [
+    "folk",
+    "jazz"
+   ],
+   "subgenres": [
+    "contemporary-folk",
+    "indie-folk"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "modern"
+   ],
+   "default": false,
+   "params": {
+    "model": "Upright",
+    "piezo": 50,
+    "low_cut": 45,
+    "comp": 30,
+    "body": 45,
+    "level": 3.0
+   }
+  },
+  {
+   "id": "rockabilly-slap",
+   "type": "bass-sim",
+   "name": "Rockabilly slap",
+   "desc": "Gut-string upright with a fingerboard snap on every pluck, very short notes, big thump",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "punk"
+   ],
+   "subgenres": [
+    "rockabilly",
+    "psychobilly"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [
+    {
+     "artist": "Stray Cats",
+     "song": "Rock This Town",
+     "why": "slapped upright driving a rockabilly trio",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "vintage",
+    "tight"
+   ],
+   "default": false,
+   "params": {
+    "model": "Gut Upright",
+    "slap": 70,
+    "attack": 65,
+    "decay": 55,
+    "growl": 40,
+    "level": 2.5
+   }
+  },
+  {
+   "id": "bluegrass-thump",
+   "type": "bass-sim",
+   "name": "Bluegrass thump",
+   "desc": "Gut-string upright, round thump on the beat, short notes, a little snap",
+   "inst": "bass",
+   "genres": [
+    "folk"
+   ],
+   "subgenres": [
+    "bluegrass",
+    "americana"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "warm",
+    "vintage"
+   ],
+   "default": false,
+   "params": {
+    "model": "Gut Upright",
+    "slap": 15,
+    "growl": 30,
+    "body": 60,
+    "attack": 55
+   }
+  },
+  {
+   "id": "fretless-mwah",
+   "type": "bass-sim",
+   "name": "Fretless mwah",
+   "desc": "Fretless roundwound: no fret clank, soft attack then a down-sweeping mwah, singing upper mids",
+   "inst": "bass",
+   "genres": [
+    "jazz"
+   ],
+   "subgenres": [
+    "jazz-fusion",
+    "jazz-funk"
+   ],
+   "gain": "clean",
+   "use": "lead",
+   "refs": [
+    {
+     "artist": "Jaco Pastorius",
+     "song": "Continuum",
+     "why": "fretless roundwound mwah on held melodic notes",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "bright"
+   ],
+   "default": false,
+   "params": {
+    "model": "Fretless",
+    "growl": 55,
+    "decay": 50,
+    "attack": 50
+   },
+   "notes": "Bridge pickup works best; the mwah shows on held notes"
+  },
+  {
+   "id": "fretless-singing-lead",
+   "type": "bass-sim",
+   "name": "Singing fretless lead",
+   "desc": "Fretless with strong mwah and longer upper-mid sustain, compressed for melodies",
+   "inst": "bass",
+   "genres": [
+    "pop",
+    "rnb"
+   ],
+   "subgenres": [
+    "sophisti-pop",
+    "blue-eyed-soul"
+   ],
+   "gain": "clean",
+   "use": "lead",
+   "refs": [
+    {
+     "artist": "Paul Young",
+     "song": "Wherever I Lay My Hat (That's My Home)",
+     "why": "Pino Palladino's melodic fretless line singing over a pop ballad",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "modern"
+   ],
+   "default": false,
+   "params": {
+    "model": "Fretless",
+    "growl": 75,
+    "decay": 75,
+    "comp": 35,
+    "growl_speed": 40
+   }
+  },
+  {
+   "id": "fretless-flat-dark",
+   "type": "bass-sim",
+   "name": "Dark fretless flats",
+   "desc": "Fretless flatwound: dark, round, a soft cello-like swell instead of a bright mwah",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "pop"
+   ],
+   "subgenres": [
+    "roots-rock",
+    "art-pop"
+   ],
+   "gain": "clean",
+   "use": "lead",
+   "refs": [
+    {
+     "artist": "The Band",
+     "why": "Rick Danko's round, dark fretless tone of the early 70s",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "dark",
+    "warm"
+   ],
+   "default": false,
+   "params": {
+    "model": "Fretless Flat",
+    "growl": 50,
+    "decay": 55
+   }
+  },
+  {
+   "id": "fretless-touch",
+   "type": "bass-sim",
+   "name": "Fretless touch",
+   "desc": "A light fretless colour blended with the bass: clank gone, a hint of mwah",
+   "inst": "bass",
+   "genres": [
+    "pop",
+    "rnb"
+   ],
+   "subgenres": [
+    "adult-contemporary",
+    "neo-soul"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "model": "Fretless",
+    "growl": 25,
+    "decay": 30,
+    "mix": 70
+   }
+  },
+  {
+   "id": "acoustic-bass-unplugged",
+   "type": "bass-sim",
+   "name": "Unplugged acoustic bass",
+   "desc": "Acoustic bass guitar: jumbo flat-top body, medium-short notes, woody mids",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "folk"
+   ],
+   "subgenres": [
+    "alternative-rock",
+    "contemporary-folk"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [
+    {
+     "artist": "Nirvana",
+     "why": "Krist Novoselic's acoustic bass guitar on the MTV Unplugged set",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "warm"
+   ],
+   "default": false,
+   "params": {
+    "model": "Acoustic Bass",
+    "body": 55
+   }
+  },
+  {
+   "id": "muted-motown-thud",
+   "type": "bass-sim",
+   "name": "Foam-mute thud",
+   "desc": "Foam-muted bass: very short round notes, thump kept, top end gone",
+   "inst": "bass",
+   "genres": [
+    "rnb"
+   ],
+   "subgenres": [
+    "motown",
+    "classic-soul"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [
+    {
+     "artist": "James Jamerson",
+     "why": "muted flatwound thud under 60s soul",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "vintage",
+    "dark"
+   ],
+   "default": false,
+   "params": {
+    "model": "Muted",
+    "attack": 55,
+    "level": 2.0
+   }
+  },
+  {
+   "id": "muted-pick-session",
+   "type": "bass-sim",
+   "name": "Picked and muted",
+   "desc": "Muted bass played with a pick: short notes, a clear click on the attack",
+   "inst": "bass",
+   "genres": [
+    "rock",
+    "pop"
+   ],
+   "subgenres": [
+    "sunshine-pop",
+    "pop-rock"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [
+    {
+     "artist": "Carol Kaye",
+     "why": "pick and felt mute on 60s session bass",
+     "verified": false
+    }
+   ],
+   "level_db": 0,
+   "tags": [
+    "vintage",
+    "tight"
+   ],
+   "default": false,
+   "params": {
+    "model": "Muted",
+    "attack": 25,
+    "decay": 45,
+    "level": 2.5
+   }
+  },
+  {
+   "id": "dub-round-thud",
+   "type": "bass-sim",
+   "name": "Dub round thud",
+   "desc": "Muted model with the attack softened: deep, round, short notes for reggae and dub",
+   "inst": "bass",
+   "genres": [
+    "caribbean"
+   ],
+   "subgenres": [
+    "roots-reggae",
+    "dub"
+   ],
+   "gain": "clean",
+   "use": "rhythm",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "dark",
+    "warm"
+   ],
+   "default": false,
+   "params": {
+    "model": "Muted",
+    "attack": 20,
+    "decay": 35,
+    "comp": 25,
+    "level": 2.0
+   }
+  }
+ ]
+}

@@ -78016,6 +78016,1239 @@
      "notes": "Slow enough to keep a pad swell and a stab's accent; patch changes level out in 2 - 5 s"
     }
    ]
+  },
+  "gfx-upright": {
+   "name": "GoleM FX Upright",
+   "class_id": "GoleMFxUpright01",
+   "blocks": [
+    "bass-sim"
+   ],
+   "front": [
+    "model",
+    "growl",
+    "decay",
+    "body",
+    "attack",
+    "mix"
+   ],
+   "groups": [
+    {
+     "id": "bass",
+     "name": "Bass",
+     "custom": null,
+     "params": [
+      "pickup",
+      "pickup_pos",
+      "low_note"
+     ]
+    },
+    {
+     "id": "notes",
+     "name": "Notes",
+     "custom": null,
+     "params": [
+      "sens",
+      "legato",
+      "floor",
+      "slap"
+     ]
+    },
+    {
+     "id": "growl",
+     "name": "Growl",
+     "custom": null,
+     "params": [
+      "growl_pitch",
+      "growl_speed",
+      "top"
+     ]
+    },
+    {
+     "id": "body",
+     "name": "Body",
+     "custom": null,
+     "params": [
+      "size",
+      "piezo"
+     ]
+    },
+    {
+     "id": "output",
+     "name": "Output",
+     "custom": null,
+     "params": [
+      "low_cut",
+      "comp",
+      "width",
+      "level",
+      "bypass"
+     ]
+    }
+   ],
+   "params": {
+    "model": {
+     "name": "Model",
+     "kind": "enum",
+     "min": 0,
+     "max": 5,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": 1,
+     "decimals": 0,
+     "options": [
+      "Upright",
+      "Gut Upright",
+      "Fretless",
+      "Fretless Flat",
+      "Acoustic Bass",
+      "Muted"
+     ],
+     "exp": false,
+     "structural": true,
+     "gesture": false,
+     "depends": null,
+     "help": "The instrument: owns attack, growl, decay, source and body voicings"
+    },
+    "growl": {
+     "name": "Growl",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "The string on the fingerboard: an upright's growl, a fretless's mwah"
+    },
+    "decay": {
+     "name": "Decay",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "How each note dies, per band: 0 = the bass's own, 50 = the model's, 100 = double (shorter upright, longer fretless upper mids)"
+    },
+    "body": {
+     "name": "Body",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "The wooden body's resonances, ±12 dB around the model's own (50 %)"
+    },
+    "attack": {
+     "name": "Attack",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Pluck shaping: thump and clank"
+    },
+    "mix": {
+     "name": "Mix",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 100,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Linear crossfade, 0 = the bass, 100 = the transformed bass"
+    },
+    "pickup": {
+     "name": "Pickup",
+     "kind": "enum",
+     "min": 0,
+     "max": 4,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": 1,
+     "decimals": 0,
+     "options": [
+      "Single Coil",
+      "Humbucker",
+      "P-90",
+      "Active",
+      "Piezo"
+     ],
+     "exp": false,
+     "structural": true,
+     "gesture": false,
+     "depends": null,
+     "help": "setup_only"
+    },
+    "pickup_pos": {
+     "name": "Pickup Position",
+     "kind": "enum",
+     "min": 0,
+     "max": 5,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": 1,
+     "decimals": 0,
+     "options": [
+      "Neck",
+      "Middle",
+      "Bridge",
+      "Neck + Middle",
+      "Middle + Bridge",
+      "Neck + Bridge"
+     ],
+     "exp": false,
+     "structural": true,
+     "gesture": false,
+     "depends": null,
+     "help": "setup_only"
+    },
+    "low_note": {
+     "name": "Lowest Note",
+     "kind": "float",
+     "min": 20,
+     "max": 100,
+     "default": 41.2,
+     "unit": "Hz",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "setup_only"
+    },
+    "sens": {
+     "name": "Sensitivity",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Pick detection: higher re-arms on softer plucks"
+    },
+    "legato": {
+     "name": "Legato",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Hammer-ons, pull-offs and slides start a new note (pitch + flux): how readily"
+    },
+    "floor": {
+     "name": "Floor",
+     "kind": "float",
+     "min": -90,
+     "max": -40,
+     "default": -70,
+     "unit": "dB",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Below it nothing is re-armed or lengthened"
+    },
+    "growl_pitch": {
+     "name": "Growl Pitch",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Formant height, ±1 octave around the model's (50 %)"
+    },
+    "growl_speed": {
+     "name": "Growl Speed",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "How fast the formant falls: 0 = 4× slower, 50 = the model's, 100 = 4× faster"
+    },
+    "top": {
+     "name": "Top",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 50,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "±10 dB shelf at 2.5 kHz on the string before the body, 50 % = the model's: brightness and pickup trim"
+    },
+    "size": {
+     "name": "Size",
+     "kind": "float",
+     "min": 70,
+     "max": 140,
+     "default": 100,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Body scale (modes at f · 100 / size)"
+    },
+    "piezo": {
+     "name": "Piezo Blend",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 0,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Adds a bridge piezo to the miked body: the stage upright"
+    },
+    "slap": {
+     "name": "Slap",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 0,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "Fingerboard snap on each pluck (rockabilly)"
+    },
+    "low_cut": {
+     "name": "Low Cut",
+     "kind": "float",
+     "min": 20,
+     "max": 300,
+     "default": 20,
+     "unit": "Hz",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "2-pole high-pass, 20 = off: band mix, stage feedback"
+    },
+    "comp": {
+     "name": "Comp",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 0,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "One-knob Opto compressor, auto make-up"
+    },
+    "width": {
+     "name": "Width",
+     "kind": "float",
+     "min": 0,
+     "max": 100,
+     "default": 40,
+     "unit": "%",
+     "display": "lin",
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "2 / 2 only: decorrelation of the body's high band"
+    },
+    "level": {
+     "name": "Level",
+     "kind": "float",
+     "min": -24,
+     "max": 12,
+     "default": 0,
+     "unit": "dB",
+     "display": "lin",
+     "step": null,
+     "decimals": 1,
+     "options": null,
+     "exp": true,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "0 dB = the bypass loudness on every model"
+    },
+    "bypass": {
+     "name": "Bypass",
+     "kind": "bool",
+     "min": 0,
+     "max": 1,
+     "default": 0,
+     "unit": null,
+     "display": null,
+     "step": null,
+     "decimals": 0,
+     "options": null,
+     "exp": false,
+     "structural": false,
+     "gesture": false,
+     "depends": null,
+     "help": "make_bypass"
+    }
+   },
+   "meters": [
+    {
+     "id": "gr",
+     "name": "Comp GR",
+     "kind": "float",
+     "min": 0.0,
+     "max": 30.0
+    },
+    {
+     "id": "state",
+     "name": "Note State",
+     "kind": "float",
+     "min": 0.0,
+     "max": 3.0
+    }
+   ],
+   "presets": [
+    {
+     "id": "upright-walking",
+     "type": "bass-sim",
+     "name": "Walking upright",
+     "desc": "Steel-string upright pizzicato: thump, short woody notes, weak low fundamentals, light growl",
+     "inst": "bass",
+     "genres": [
+      "jazz"
+     ],
+     "subgenres": [
+      "straight-ahead-jazz",
+      "hard-bop"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [
+      {
+       "artist": "Ray Brown",
+       "why": "round, swinging steel-string pizzicato walking lines",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "warm",
+      "vintage"
+     ],
+     "default": true,
+     "params": {
+      "model": "Upright",
+      "growl": 50,
+      "decay": 50,
+      "body": 50,
+      "attack": 50,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     },
+     "notes": "The model at its own voicing; neck pickup, fingers"
+    },
+    {
+     "id": "upright-ballad",
+     "type": "bass-sim",
+     "name": "Ballad upright",
+     "desc": "Upright with longer notes and more body, soft attack, gently compressed for slow tempos",
+     "inst": "bass",
+     "genres": [
+      "jazz"
+     ],
+     "subgenres": [
+      "cool-jazz",
+      "vocal-jazz"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "warm",
+      "subtle"
+     ],
+     "default": false,
+     "params": {
+      "model": "Upright",
+      "growl": 30,
+      "decay": 35,
+      "body": 62,
+      "attack": 40,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 20,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "upright-hard-growl",
+     "type": "bass-sim",
+     "name": "Hard-plucked growl",
+     "desc": "Upright with a strong fingerboard growl on hard plucks and a forward attack",
+     "inst": "bass",
+     "genres": [
+      "jazz"
+     ],
+     "subgenres": [
+      "post-bop",
+      "hard-bop"
+     ],
+     "gain": "clean",
+     "use": "solo",
+     "refs": [
+      {
+       "artist": "Charles Mingus",
+       "why": "hard, growling pizzicato attack",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "aggressive",
+      "vintage"
+     ],
+     "default": false,
+     "params": {
+      "model": "Upright",
+      "growl": 85,
+      "decay": 50,
+      "body": 50,
+      "attack": 70,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 45,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "upright-stage-piezo",
+     "type": "bass-sim",
+     "name": "Stage upright (mic + piezo)",
+     "desc": "Upright with a bridge piezo blended in, lows trimmed and light comp for a loud stage",
+     "inst": "bass",
+     "genres": [
+      "folk",
+      "jazz"
+     ],
+     "subgenres": [
+      "contemporary-folk",
+      "indie-folk"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "modern"
+     ],
+     "default": false,
+     "params": {
+      "model": "Upright",
+      "growl": 50,
+      "decay": 50,
+      "body": 45,
+      "attack": 50,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 50,
+      "slap": 0,
+      "low_cut": 45,
+      "comp": 30,
+      "width": 40,
+      "level": 3.0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "rockabilly-slap",
+     "type": "bass-sim",
+     "name": "Rockabilly slap",
+     "desc": "Gut-string upright with a fingerboard snap on every pluck, very short notes, big thump",
+     "inst": "bass",
+     "genres": [
+      "rock",
+      "punk"
+     ],
+     "subgenres": [
+      "rockabilly",
+      "psychobilly"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [
+      {
+       "artist": "Stray Cats",
+       "song": "Rock This Town",
+       "why": "slapped upright driving a rockabilly trio",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "vintage",
+      "tight"
+     ],
+     "default": false,
+     "params": {
+      "model": "Gut Upright",
+      "growl": 40,
+      "decay": 55,
+      "body": 50,
+      "attack": 65,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 70,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 2.5,
+      "bypass": false
+     }
+    },
+    {
+     "id": "bluegrass-thump",
+     "type": "bass-sim",
+     "name": "Bluegrass thump",
+     "desc": "Gut-string upright, round thump on the beat, short notes, a little snap",
+     "inst": "bass",
+     "genres": [
+      "folk"
+     ],
+     "subgenres": [
+      "bluegrass",
+      "americana"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "warm",
+      "vintage"
+     ],
+     "default": false,
+     "params": {
+      "model": "Gut Upright",
+      "growl": 30,
+      "decay": 50,
+      "body": 60,
+      "attack": 55,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 15,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "fretless-mwah",
+     "type": "bass-sim",
+     "name": "Fretless mwah",
+     "desc": "Fretless roundwound: no fret clank, soft attack then a down-sweeping mwah, singing upper mids",
+     "inst": "bass",
+     "genres": [
+      "jazz"
+     ],
+     "subgenres": [
+      "jazz-fusion",
+      "jazz-funk"
+     ],
+     "gain": "clean",
+     "use": "lead",
+     "refs": [
+      {
+       "artist": "Jaco Pastorius",
+       "song": "Continuum",
+       "why": "fretless roundwound mwah on held melodic notes",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "bright"
+     ],
+     "default": false,
+     "params": {
+      "model": "Fretless",
+      "growl": 55,
+      "decay": 50,
+      "body": 50,
+      "attack": 50,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     },
+     "notes": "Bridge pickup works best; the mwah shows on held notes"
+    },
+    {
+     "id": "fretless-singing-lead",
+     "type": "bass-sim",
+     "name": "Singing fretless lead",
+     "desc": "Fretless with strong mwah and longer upper-mid sustain, compressed for melodies",
+     "inst": "bass",
+     "genres": [
+      "pop",
+      "rnb"
+     ],
+     "subgenres": [
+      "sophisti-pop",
+      "blue-eyed-soul"
+     ],
+     "gain": "clean",
+     "use": "lead",
+     "refs": [
+      {
+       "artist": "Paul Young",
+       "song": "Wherever I Lay My Hat (That's My Home)",
+       "why": "Pino Palladino's melodic fretless line singing over a pop ballad",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "modern"
+     ],
+     "default": false,
+     "params": {
+      "model": "Fretless",
+      "growl": 75,
+      "decay": 75,
+      "body": 50,
+      "attack": 50,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 40,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 35,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "fretless-flat-dark",
+     "type": "bass-sim",
+     "name": "Dark fretless flats",
+     "desc": "Fretless flatwound: dark, round, a soft cello-like swell instead of a bright mwah",
+     "inst": "bass",
+     "genres": [
+      "rock",
+      "pop"
+     ],
+     "subgenres": [
+      "roots-rock",
+      "art-pop"
+     ],
+     "gain": "clean",
+     "use": "lead",
+     "refs": [
+      {
+       "artist": "The Band",
+       "why": "Rick Danko's round, dark fretless tone of the early 70s",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "dark",
+      "warm"
+     ],
+     "default": false,
+     "params": {
+      "model": "Fretless Flat",
+      "growl": 50,
+      "decay": 55,
+      "body": 50,
+      "attack": 50,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "fretless-touch",
+     "type": "bass-sim",
+     "name": "Fretless touch",
+     "desc": "A light fretless colour blended with the bass: clank gone, a hint of mwah",
+     "inst": "bass",
+     "genres": [
+      "pop",
+      "rnb"
+     ],
+     "subgenres": [
+      "adult-contemporary",
+      "neo-soul"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "subtle"
+     ],
+     "default": false,
+     "params": {
+      "model": "Fretless",
+      "growl": 25,
+      "decay": 30,
+      "body": 50,
+      "attack": 50,
+      "mix": 70,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "acoustic-bass-unplugged",
+     "type": "bass-sim",
+     "name": "Unplugged acoustic bass",
+     "desc": "Acoustic bass guitar: jumbo flat-top body, medium-short notes, woody mids",
+     "inst": "bass",
+     "genres": [
+      "rock",
+      "folk"
+     ],
+     "subgenres": [
+      "alternative-rock",
+      "contemporary-folk"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [
+      {
+       "artist": "Nirvana",
+       "why": "Krist Novoselic's acoustic bass guitar on the MTV Unplugged set",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "warm"
+     ],
+     "default": false,
+     "params": {
+      "model": "Acoustic Bass",
+      "growl": 50,
+      "decay": 50,
+      "body": 55,
+      "attack": 50,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "muted-motown-thud",
+     "type": "bass-sim",
+     "name": "Foam-mute thud",
+     "desc": "Foam-muted bass: very short round notes, thump kept, top end gone",
+     "inst": "bass",
+     "genres": [
+      "rnb"
+     ],
+     "subgenres": [
+      "motown",
+      "classic-soul"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [
+      {
+       "artist": "James Jamerson",
+       "why": "muted flatwound thud under 60s soul",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "vintage",
+      "dark"
+     ],
+     "default": false,
+     "params": {
+      "model": "Muted",
+      "growl": 50,
+      "decay": 50,
+      "body": 50,
+      "attack": 55,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 2.0,
+      "bypass": false
+     }
+    },
+    {
+     "id": "muted-pick-session",
+     "type": "bass-sim",
+     "name": "Picked and muted",
+     "desc": "Muted bass played with a pick: short notes, a clear click on the attack",
+     "inst": "bass",
+     "genres": [
+      "rock",
+      "pop"
+     ],
+     "subgenres": [
+      "sunshine-pop",
+      "pop-rock"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [
+      {
+       "artist": "Carol Kaye",
+       "why": "pick and felt mute on 60s session bass",
+       "verified": false
+      }
+     ],
+     "level_db": 0,
+     "tags": [
+      "vintage",
+      "tight"
+     ],
+     "default": false,
+     "params": {
+      "model": "Muted",
+      "growl": 50,
+      "decay": 45,
+      "body": 50,
+      "attack": 25,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 0,
+      "width": 40,
+      "level": 2.5,
+      "bypass": false
+     }
+    },
+    {
+     "id": "dub-round-thud",
+     "type": "bass-sim",
+     "name": "Dub round thud",
+     "desc": "Muted model with the attack softened: deep, round, short notes for reggae and dub",
+     "inst": "bass",
+     "genres": [
+      "caribbean"
+     ],
+     "subgenres": [
+      "roots-reggae",
+      "dub"
+     ],
+     "gain": "clean",
+     "use": "rhythm",
+     "refs": [],
+     "level_db": 0,
+     "tags": [
+      "dark",
+      "warm"
+     ],
+     "default": false,
+     "params": {
+      "model": "Muted",
+      "growl": 50,
+      "decay": 35,
+      "body": 50,
+      "attack": 20,
+      "mix": 100,
+      "pickup": "Single Coil",
+      "pickup_pos": "Neck",
+      "low_note": 41.2,
+      "sens": 50,
+      "legato": 50,
+      "floor": -70,
+      "growl_pitch": 50,
+      "growl_speed": 50,
+      "top": 50,
+      "size": 100,
+      "piezo": 0,
+      "slap": 0,
+      "low_cut": 20,
+      "comp": 25,
+      "width": 40,
+      "level": 2.0,
+      "bypass": false
+     }
+    }
+   ]
   }
  }
 }

@@ -500,6 +500,11 @@
    "label": "Leveler (gfx)",
    "uni": "≑",
    "svg": "<path d='M12 3v18' opacity='.45'/><path d='M9.5 10h5v4h-5z'/><path d='M2 8.5C4 8.5 4 16 6 16S8 12 9.5 12'/><path d='M14.5 12H22'/>"
+  },
+  "bass-sim": {
+   "label": "Upright / fretless bass (gfx)",
+   "uni": "𝄢",
+   "svg": "<circle cx='9.5' cy='4.6' r='1.5'/><circle cx='6.5' cy='19.2' r='1.9'/><path d='M9.5 6.1C11.5 9.5 4.5 13.5 6.5 17.3'/><path d='M6.4 11.8h3'/><path d='M16 2V22'/><path d='M19.5 6c-1.4 2 1.4 4 0 6s1.4 4 0 6' opacity='.45'/>"
   }
  }
 }

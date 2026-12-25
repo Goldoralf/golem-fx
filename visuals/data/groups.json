@@ -2902,6 +2902,60 @@
           "bypass"
         ]
       }
+    ],
+    "gfx-upright": [
+      {
+        "id": "bass",
+        "name": "Bass",
+        "custom": null,
+        "params": [
+          "pickup",
+          "pickup_pos",
+          "low_note"
+        ]
+      },
+      {
+        "id": "notes",
+        "name": "Notes",
+        "custom": null,
+        "params": [
+          "sens",
+          "legato",
+          "floor",
+          "slap"
+        ]
+      },
+      {
+        "id": "growl",
+        "name": "Growl",
+        "custom": null,
+        "params": [
+          "growl_pitch",
+          "growl_speed",
+          "top"
+        ]
+      },
+      {
+        "id": "body",
+        "name": "Body",
+        "custom": null,
+        "params": [
+          "size",
+          "piezo"
+        ]
+      },
+      {
+        "id": "output",
+        "name": "Output",
+        "custom": null,
+        "params": [
+          "low_cut",
+          "comp",
+          "width",
+          "level",
+          "bypass"
+        ]
+      }
     ]
   },
   "help": {
