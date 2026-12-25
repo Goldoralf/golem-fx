@@ -22,7 +22,8 @@ The component state is nih-plug's own (src/wrapper/state.rs, no zstd): the JSON 
 {"version", "params": {id: {"f32"|"i32"|"bool": value}}, "fields": {}}, plain (unnormalised) values; an
 EnumParam is stored as its variant index ({"i32": rank}, which nih-plug's deserializer accepts as well as
 the variant's string id). nih-plug leaves a parameter missing from the map untouched, so every parameter is
-written: the preset's value, the plugin's default otherwise. Loading a preset therefore resets the whole
+written: the preset's value, the plugin's default otherwise; except a parameter flagged `never_in_preset` in
+descriptors.json, left out on purpose so that loading keeps it (a learned bank, an absolute level). Loading a preset therefore resets the whole
 pedal, as golem does. No 'Cont' chunk: nih-plug's controller state is empty (IEditController::setState
 ignores it) and the SDK's loader skips a missing one.
 
@@ -97,6 +98,11 @@ def resolve(crate: str, preset: dict, desc: dict, kinds: dict, errors: list) -> 
             errors.append(f"{where}: unknown parameter {pid!r}")
     out = {}
     for pid, q in desc["params"].items():
+        if q.get("never_in_preset"):
+            # left out of the state: nih-plug keeps the plugin's current value (a learned bank, an absolute level)
+            if pid in given:
+                errors.append(f"{where}: sets {pid}, which no preset may carry (never_in_preset)")
+            continue
         kind = kinds.get(pid, q["kind"])
         lo, hi = q["min"], q["max"]
         has = pid in given

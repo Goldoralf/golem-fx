@@ -71,7 +71,9 @@ from the tag; a preset fixed afterwards needs a point release, as 0.8.1 did for 
 ## How golem loads them
 
 A preset sets **every** parameter of the block (the export is complete): on load golem resets every setting
-to its default, then applies the preset. It **wins over any value golem pins at insert** for that block
+to its default, then applies the preset. The exception is a parameter flagged `never_in_preset` in
+descriptors.json (gfx-leveler's `target` / `output`, gfx-suppressor's Fixed bank, `learn` and `clear`): the
+export leaves it out and golem keeps its value (docs/golem-contract.md). It **wins over any value golem pins at insert** for that block
 type (e.g. the generic `reverb`: a Spring preset plays Spring). The user then changes whatever they like
 from there (the maintainer, 2026-11-13).
 

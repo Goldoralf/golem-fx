@@ -74,6 +74,11 @@ Decided at the design review of 2026-11-12, to keep 22 effects coherent.
   | `env_sens`, `env_att`, `env_rel` | Envelope follower: 0 – 100 % sensitivity (level-independent, dB window), 1 – 100 ms, 20 – 2,000 ms |
   | `gr`, `state` | Read-only meters |
   | `model` / `mode` / `character` | `model` = a reference unit's voicing; `mode` = a behaviour or topology; `character` = gfx-comp's dynamics families |
+- **Never in a preset** (golem-fx 0.8.6, asked by golem-rack): a parameter that holds what the player set or
+  learned on the night carries `never_in_preset: true` in descriptors.json. No factory preset sets it, the
+  complete export and the .vstpreset leave it out, and golem keeps its current value when it loads a preset.
+  Today: gfx-leveler's `target` and `output` (an absolute level), gfx-suppressor's learned Fixed bank
+  (`fix1_hz` … `fix6_w`) and the two gestures that write it (`learn`, `clear`).
 - **Enums only grow at the end.** Integers (patterns, step counts) are nih-plug `IntParam`s.
 - **Every document ends with an Applications section**: what each feature is for, with starting settings.
   The coding agent implements features for those uses, and the bench listens to them.

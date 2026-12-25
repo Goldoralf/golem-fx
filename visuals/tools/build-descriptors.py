@@ -219,6 +219,13 @@ PRESETS = ROOT / "presets"
 # Pedals whose output level is absolute (gfx-leveler: its target): their presets never set these
 # parameters, so switching presets never moves the lane's level (presets/README.md)
 ABSOLUTE_LEVEL = {"gfx-leveler": ("target", "output")}
+# Parameters no preset may carry, not even at their default: the complete export leaves them out, so loading a
+# preset keeps what the player set or learned (descriptor flag `never_in_preset`; golem-contract.md). The
+# leveler's absolute level, and gfx-suppressor's learned Fixed bank with the two gestures that write it.
+NEVER_IN_PRESET = {
+    "gfx-leveler": ABSOLUTE_LEVEL["gfx-leveler"],
+    "gfx-suppressor": ("learn", "clear") + tuple(f"fix{n}_{k}" for n in range(1, 7) for k in ("hz", "cut", "w")),
+}
 INSTS = {"guitar", "bass", "voice", "keys", "drums", "any"}
 GAINS = {"clean", "crunch", "high", "any"}
 USES = {"rhythm", "lead", "solo", "ambient", "texture", "utility"}
@@ -298,13 +305,18 @@ def validate_presets(crate, presets, params, labels, blocks, errors):
         for k2 in ABSOLUTE_LEVEL.get(crate, ()):
             if k2 in p.get("params", {}):
                 errors.append(f"{where}: sets {k2}; {crate}'s output level is absolute, its presets leave {k2} at its default")
+        for k2 in NEVER_IN_PRESET.get(crate, ()):
+            if k2 in p.get("params", {}) and k2 not in ABSOLUTE_LEVEL.get(crate, ()):
+                errors.append(f"{where}: sets {k2}, which no preset may carry (NEVER_IN_PRESET)")
 
 
-def complete(params, manifest_params, labels):
-    """Every parameter of the pedal: the preset's own values, the plugin's defaults for the rest. An
-    exported preset is the whole sound, whatever was loaded before it."""
+def complete(params, manifest_params, labels, skip=()):
+    """Every parameter of the pedal but those in `skip` (NEVER_IN_PRESET): the preset's own values, the
+    plugin's defaults for the rest. An exported preset is the whole sound, whatever was loaded before it."""
     out = {}
     for pid, q in manifest_params.items():
+        if pid in skip:
+            continue
         if pid in params:
             out[pid] = params[pid]
         elif q["kind"] == "enum":
@@ -323,7 +335,7 @@ def file_presets(crate, kinds, labels, blocks, errors, manifest_params):
         return None
     presets = json.loads(f.read_text()).get("presets", [])
     validate_presets(crate, presets, manifest_params, labels, blocks, errors)
-    return [dict(p, params=complete(p.get("params", {}), manifest_params, labels)) for p in presets]
+    return [dict(p, params=complete(p.get("params", {}), manifest_params, labels, NEVER_IN_PRESET.get(crate, ()))) for p in presets]
 
 
 def hand_presets(crate, kinds, labels, errors):
@@ -414,6 +426,7 @@ def build(manifest: dict) -> tuple:
                 "exp": bool(p.get("exp")),
                 "structural": kind == "enum",
                 "gesture": i in gestures,
+                "never_in_preset": i in NEVER_IN_PRESET.get(crate, ()),
                 "depends": None,
                 "help": help_extra.get(i) or useful(first_sentence(d["role"]) if d.get("role") else None),
             }
