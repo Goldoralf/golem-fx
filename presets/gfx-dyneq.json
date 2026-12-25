@@ -433,7 +433,7 @@
    "id": "guitar-chug-boom",
    "type": "dyn-eq",
    "name": "Tight chug",
-   "desc": "After the cab: 110 Hz cut up to 6 dB on palm-mute boom only; open chords keep their low end",
+   "desc": "After the cab: 110 Hz cut up to 3.5 dB on palm-mute boom only; open chords keep their low end",
    "inst": "guitar",
    "genres": [
     "metal"
