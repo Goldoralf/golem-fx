@@ -77,6 +77,7 @@ pub mod transport;
 pub mod util;
 pub mod vcf;
 pub mod vibe;
+pub mod vowel;
 pub mod wah;
 pub mod zoom;
 

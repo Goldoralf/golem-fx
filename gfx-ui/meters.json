@@ -87,5 +87,7 @@
                                 { "id": "ride", "kind": "bar", "label": "Ride", "min": -24, "max": 24, "center": true },
                                 { "id": "loud", "kind": "value", "label": "Voice loudness" }] },
   "gfx-upright":     { "rows": [{ "id": "state", "kind": "state", "label": "Note", "states": ["Silent", "Attack", "Decay", "Lengthened"] },
-                                { "id": "gr", "kind": "gr", "label": "Comp", "max": 30 }] }
+                                { "id": "gr", "kind": "gr", "label": "Comp", "max": 30 }] },
+  "gfx-talkbox":     { "rows": [{ "id": "talk_pos", "kind": "bar", "label": "Mouth", "min": 0, "max": 100 },
+                                { "id": "state", "kind": "state", "label": "Talk box", "states": ["Off", "Talking"] }] }
 }

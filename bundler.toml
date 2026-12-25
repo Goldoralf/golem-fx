@@ -176,3 +176,6 @@ name = "GoleM FX Upright"
 
 [gfx-seqfilter]
 name = "GoleM FX Seq Filter"
+
+[gfx-talkbox]
+name = "GoleM FX Talkbox"

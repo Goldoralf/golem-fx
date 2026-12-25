@@ -172,6 +172,35 @@ impl Antiderivative for TanhResidual {
     }
 }
 
+/// A soft ceiling's residual (gfx-talkbox §2.6): y = x for |x| ≤ T, sgn x · (T + (1 − T) tanh((|x| − T) /
+/// (1 − T))) above; the residual y − x is zero below the knee, so x + ADAA(residual) is bit-exact there and
+/// C¹ at T. Never above 1 in the limit.
+#[derive(Clone, Copy, Debug)]
+pub struct KneeResidual {
+    pub t: f64,
+}
+
+impl Antiderivative for KneeResidual {
+    #[inline]
+    fn f(&self, x: f64) -> f64 {
+        let a = x.abs();
+        if a <= self.t {
+            return 0.0;
+        }
+        let w = 1.0 - self.t;
+        x.signum() * (self.t + w * ((a - self.t) / w).tanh() - a)
+    }
+    #[inline]
+    fn antiderivative(&self, x: f64) -> f64 {
+        let a = x.abs();
+        if a <= self.t {
+            return 0.0;
+        }
+        let (t, w) = (self.t, 1.0 - self.t);
+        t * (a - t) + w * w * ln_cosh((a - t) / w) - 0.5 * (a * a - t * t)
+    }
+}
+
 /// Parker's diode law (*A simple digital model of the diode-based ring-modulator*, DAFx 2011): 0 below
 /// `vb`, a quadratic knee h (v − vb)² / (2 vl − 2 vb) up to `vl`, slope h above. C¹.
 #[derive(Clone, Copy, Debug)]
@@ -338,6 +367,29 @@ mod tests {
             let m = pair.f(0.5 * (x + prev));
             assert!((y - m).abs() < 1e-4, "{i}: {y} vs {m}");
             prev = x;
+        }
+    }
+
+    #[test]
+    fn knee_residual_antiderivative() {
+        let g = KneeResidual { t: 0.5 };
+        // F' = f by central differences, and the knee's values
+        for &x in &[-3.0, -1.2, -0.6, -0.5, 0.0, 0.3, 0.51, 0.8, 1.0, 2.5] {
+            let h = 1e-6;
+            let d = (g.antiderivative(x + h) - g.antiderivative(x - h)) / (2.0 * h);
+            assert!((d - g.f(x)).abs() < 1e-6, "x {x}: F' {d} f {}", g.f(x));
+        }
+        assert_eq!(g.f(0.5), 0.0);
+        assert!((0.5 + g.f(0.5 + 1e-9) - 0.5).abs() < 1e-8);
+        // −0.13 dB at −3 dBFS, −1.1 dB at 0 dBFS (README §2.6); bounded under 1
+        let lvl = |x: f64| 20.0 * ((x + g.f(x)) / x).log10();
+        assert!((lvl(10f64.powf(-3.0 / 20.0)) + 0.13).abs() < 0.03, "{}", lvl(0.708));
+        assert!((lvl(1.0) + 1.1).abs() < 0.05, "{}", lvl(1.0));
+        assert!(100.0 + g.f(100.0) <= 1.0 && 1.5 + g.f(1.5) < 1.0);
+        // bit-exact below the knee through Adaa1Fn
+        let mut a = Adaa1Fn::default();
+        for &x in &[0.1, -0.49, 0.3, 0.5] {
+            assert_eq!(a.process(&g, x), 0.0);
         }
     }
 }

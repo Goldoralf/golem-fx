@@ -1087,6 +1087,23 @@
     "type"
    ],
    "category": "filter"
+  },
+  "gfx-talkbox": {
+   "name": "Talkbox",
+   "blocks": [
+    "talkbox"
+   ],
+   "knobs": [
+    "talk",
+    "q",
+    "tube",
+    "drive"
+   ],
+   "selectors": [
+    "path",
+    "source"
+   ],
+   "category": "filter"
   }
  }
 }
