@@ -74,3 +74,5 @@ gfx-arp = { path = "../gfx-arp", default-features = false }
 gfx-upright = { path = "../gfx-upright", default-features = false }
 gfx-seqfilter = { path = "../gfx-seqfilter", default-features = false }
 gfx-talkbox = { path = "../gfx-talkbox", default-features = false }
+gfx-suppressor = { path = "../gfx-suppressor", default-features = false }
+realfft = "3.5"

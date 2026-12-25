@@ -2903,7 +2903,7 @@
         ]
       }
     ],
-        "gfx-arp": [
+    "gfx-arp": [
       {
         "id": "steps",
         "name": "Steps",
@@ -2973,7 +2973,7 @@
         ]
       }
     ],
-        "gfx-upright": [
+    "gfx-upright": [
       {
         "id": "bass",
         "name": "Bass",
@@ -3027,7 +3027,7 @@
         ]
       }
     ],
-        "gfx-seqfilter": [
+    "gfx-seqfilter": [
       {
         "id": "filter",
         "name": "Filter",
@@ -3118,7 +3118,7 @@
         ]
       }
     ],
-        "gfx-talkbox": [
+    "gfx-talkbox": [
       {
         "id": "vowels",
         "name": "Vowels",
@@ -3177,6 +3177,62 @@
           "mix",
           "bass_keep",
           "level",
+          "bypass"
+        ]
+      }
+    ],
+    "gfx-suppressor": [
+      {
+        "id": "detection",
+        "name": "Detection",
+        "custom": null,
+        "params": [
+          "live_count",
+          "lowest",
+          "highest",
+          "floor"
+        ]
+      },
+      {
+        "id": "fixed",
+        "name": "Fixed Notches",
+        "custom": null,
+        "params": [
+          "fix1_hz",
+          "fix1_cut",
+          "fix1_w",
+          "fix2_hz",
+          "fix2_cut",
+          "fix2_w",
+          "fix3_hz",
+          "fix3_cut",
+          "fix3_w",
+          "fix4_hz",
+          "fix4_cut",
+          "fix4_w",
+          "fix5_hz",
+          "fix5_cut",
+          "fix5_w",
+          "fix6_hz",
+          "fix6_cut",
+          "fix6_w"
+        ]
+      },
+      {
+        "id": "extras",
+        "name": "Shift & Polarity",
+        "custom": null,
+        "params": [
+          "shift",
+          "polarity"
+        ]
+      },
+      {
+        "id": "output",
+        "name": "Output",
+        "custom": null,
+        "params": [
+          "clear",
           "bypass"
         ]
       }
@@ -3690,7 +3746,7 @@
       "delta": "Hear only what the pedal changes: output minus input (setting up only)",
       "bypass": "Bypass to the input, 10 ms crossfade"
     },
-        "gfx-arp": {
+    "gfx-arp": {
       "figure": "The step sequence: a named arpeggio, or Custom (the sixteen step settings)",
       "sync": "Step length at the song tempo; Off = the Rate control",
       "mix": "Dry note against the arpeggio; unison steps keep the same loudness",
@@ -3738,7 +3794,7 @@
       "level": "Output level of the arpeggio",
       "pan": "Stereo: alternates the steps left and right by this much"
     },
-        "gfx-seqfilter": {
+    "gfx-seqfilter": {
       "cutoff": "Base cutoff: the sequence, LFO and envelope move around it. On the expression pedal it transposes the whole pattern",
       "reso": "Resonance. Ladder and SVF self-oscillate from 90 % (see Self-Osc); Clean stops at Q 20",
       "depth": "Sequence: 100 % = the steps as written. LFO and Random: 4 octaves peak to peak at 100 %",
@@ -3793,7 +3849,7 @@
       "s15": "Cutoff offset of step 15 in semitones, scaled by Depth",
       "s16": "Cutoff offset of step 16 in semitones, scaled by Depth"
     },
-        "gfx-talkbox": {
+    "gfx-talkbox": {
       "talk": "Mouth position along the path: heel = first vowel, toe = last. Put golem's EXP pedal here. In auto sources, the centre of the sweep",
       "q": "Formant sharpness relative to the vowel's own bandwidths: 200 % = narrow, chewy; 50 % = soft, open",
       "tube": "The talk box's driver and hose: 100 % = a real talk box's band (about 320 Hz - 5 kHz) and hose ripple; 0 % = a plain vowel filter, full range",
@@ -3826,6 +3882,28 @@
       "level": "Output level (presets are levelled here)",
       "bypass": "Bypass switch, 20 ms crossfade",
       "hold": "Footswitch: freezes the mouth where it is"
+    },
+    "gfx-suppressor": {
+      "learn": "Ring-out, latched by golem's Ring out button: raise the PA with nobody playing, each ring becomes a notch that stays. Never stored on",
+      "clear": "Momentary: clears every Live, provisional and sticky notch (the Fixed bank stays)",
+      "fix1_hz": "Fixed notch 1's frequency; 0 = empty. Written by golem after a ring-out, or by hand (a manual notch)",
+      "fix1_cut": "Fixed notch 1's depth; 0 = off. Written by golem after a ring-out (last, after width and frequency), or by hand",
+      "fix1_w": "Fixed notch 1's width at −6 dB (60 ¢ = 1/20 octave)",
+      "fix2_hz": "Fixed notch 2's frequency; 0 = empty. Written by golem after a ring-out, or by hand (a manual notch)",
+      "fix2_cut": "Fixed notch 2's depth; 0 = off. Written by golem after a ring-out (last, after width and frequency), or by hand",
+      "fix2_w": "Fixed notch 2's width at −6 dB (60 ¢ = 1/20 octave)",
+      "fix3_hz": "Fixed notch 3's frequency; 0 = empty. Written by golem after a ring-out, or by hand (a manual notch)",
+      "fix3_cut": "Fixed notch 3's depth; 0 = off. Written by golem after a ring-out (last, after width and frequency), or by hand",
+      "fix3_w": "Fixed notch 3's width at −6 dB (60 ¢ = 1/20 octave)",
+      "fix4_hz": "Fixed notch 4's frequency; 0 = empty. Written by golem after a ring-out, or by hand (a manual notch)",
+      "fix4_cut": "Fixed notch 4's depth; 0 = off. Written by golem after a ring-out (last, after width and frequency), or by hand",
+      "fix4_w": "Fixed notch 4's width at −6 dB (60 ¢ = 1/20 octave)",
+      "fix5_hz": "Fixed notch 5's frequency; 0 = empty. Written by golem after a ring-out, or by hand (a manual notch)",
+      "fix5_cut": "Fixed notch 5's depth; 0 = off. Written by golem after a ring-out (last, after width and frequency), or by hand",
+      "fix5_w": "Fixed notch 5's width at −6 dB (60 ¢ = 1/20 octave)",
+      "fix6_hz": "Fixed notch 6's frequency; 0 = empty. Written by golem after a ring-out, or by hand (a manual notch)",
+      "fix6_cut": "Fixed notch 6's depth; 0 = off. Written by golem after a ring-out (last, after width and frequency), or by hand",
+      "fix6_w": "Fixed notch 6's width at −6 dB (60 ¢ = 1/20 octave)"
     }
   },
   "depends": {
@@ -4331,7 +4409,7 @@
         "equals": "Custom"
       }
     },
-        "gfx-arp": {
+    "gfx-arp": {
       "s1": {
         "param": "figure",
         "equals": "Custom"
@@ -4433,7 +4511,7 @@
         "equals": "Scale"
       }
     },
-        "gfx-seqfilter": {
+    "gfx-seqfilter": {
       "rate": {
         "param": "sync",
         "equals": "Off"
@@ -4511,7 +4589,7 @@
         "equals": "Sequence"
       }
     },
-        "gfx-talkbox": {
+    "gfx-talkbox": {
       "points": {
         "param": "path",
         "equals": "Custom"
@@ -4577,8 +4655,9 @@
     "gfx-grains": ["freeze"],
     "gfx-sustainer": ["feed"],
     "gfx-leveler": ["freeze"],
-        "gfx-arp": ["hold"],
-        "gfx-seqfilter": ["hold"],
-        "gfx-talkbox": ["hold"]
+    "gfx-arp": ["hold"],
+    "gfx-seqfilter": ["hold"],
+    "gfx-talkbox": ["hold"],
+    "gfx-suppressor": ["learn", "clear"]
   }
 }

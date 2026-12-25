@@ -1,0 +1,289 @@
+{
+ "crate": "gfx-suppressor",
+ "presets": [
+  {
+   "id": "vocal-rehearsal",
+   "type": "feedback-suppressor",
+   "name": "Vocal mic, rehearsal room",
+   "desc": "Ring-out notches for a sung vocal, up to 18 dB, 60 ¢ wide; nothing notched during the song",
+   "inst": "voice",
+   "genres": [
+    "rock",
+    "pop",
+    "punk"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": true,
+   "params": {
+    "content": "Music",
+    "sens": 50,
+    "depth": 18,
+    "width": 60,
+    "lift": 60,
+    "live_count": 0,
+    "lowest": 100
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  },
+  {
+   "id": "vocal-wedges-loud",
+   "type": "feedback-suppressor",
+   "name": "Vocal into loud wedges",
+   "desc": "Ring-out notches up to 24 dB from a more sensitive ring-out, for a singer close to the wedges",
+   "inst": "voice",
+   "genres": [
+    "rock",
+    "metal",
+    "punk"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "aggressive"
+   ],
+   "default": false,
+   "params": {
+    "content": "Music",
+    "sens": 65,
+    "depth": 24,
+    "width": 60,
+    "lift": 120,
+    "live_count": 0,
+    "lowest": 120
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  },
+  {
+   "id": "vocal-ballad-gentle",
+   "type": "feedback-suppressor",
+   "name": "Gentle on a ballad vocal",
+   "desc": "Shallow, narrow ring-out notches (12 dB, 40 ¢): the least colour on a soft vocal",
+   "inst": "voice",
+   "genres": [
+    "pop",
+    "folk",
+    "jazz"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "content": "Music",
+    "sens": 35,
+    "depth": 12,
+    "width": 40,
+    "lift": 30,
+    "live_count": 0,
+    "lowest": 120
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  },
+  {
+   "id": "choir-backing-vox",
+   "type": "feedback-suppressor",
+   "name": "Backing vocals, shared mic",
+   "desc": "Ring-out notches up to 15 dB from 150 Hz for a shared backing-vocal mic",
+   "inst": "voice",
+   "genres": [
+    "pop",
+    "rock",
+    "folk"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "content": "Music",
+    "sens": 40,
+    "depth": 15,
+    "width": 60,
+    "lift": 20,
+    "live_count": 0,
+    "lowest": 150
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  },
+  {
+   "id": "speech-talkback",
+   "type": "feedback-suppressor",
+   "name": "Spoken word, fast",
+   "desc": "Speech policy: notches set at once and deepened fast, for announcements and talk between songs",
+   "inst": "voice",
+   "genres": [
+    "other"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "content": "Speech",
+    "sens": 60,
+    "depth": 24,
+    "width": 80,
+    "lift": 60,
+    "live_count": 6,
+    "lowest": 120
+   },
+   "notes": "Speech notches held tones by design: spoken word only"
+  },
+  {
+   "id": "speech-shift-5hz",
+   "type": "feedback-suppressor",
+   "name": "Speech + 5 Hz shift",
+   "desc": "Speech notches plus a 5 Hz upward shift of the whole signal (Schroeder): more gain on a lectern mic",
+   "inst": "voice",
+   "genres": [
+    "other"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "content": "Speech",
+    "sens": 60,
+    "depth": 24,
+    "width": 80,
+    "lift": 60,
+    "live_count": 6,
+    "lowest": 120,
+    "shift": 5
+   },
+   "notes": "The shift breaks harmony on held notes: spoken word only"
+  },
+  {
+   "id": "acoustic-fixed-only",
+   "type": "feedback-suppressor",
+   "name": "Ring-out only, no live",
+   "desc": "Fixed notches from the ring-out only; nothing is notched during the song",
+   "inst": "guitar",
+   "genres": [
+    "folk",
+    "jazz",
+    "classical"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": true,
+   "params": {
+    "content": "Music",
+    "live_count": 0
+   },
+   "notes": "The pros' way: ring out at soundcheck, then no live decisions at all"
+  },
+  {
+   "id": "harmonica-mic",
+   "type": "feedback-suppressor",
+   "name": "Harmonica / bullet mic",
+   "desc": "Ring-out notches from 150 Hz, 80 ¢ wide, for a cupped harp mic into an amp or PA",
+   "inst": "any",
+   "genres": [
+    "blues",
+    "folk",
+    "rock"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [],
+   "default": false,
+   "params": {
+    "content": "Music",
+    "sens": 35,
+    "depth": 18,
+    "width": 80,
+    "lift": 60,
+    "live_count": 0,
+    "lowest": 150
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  },
+  {
+   "id": "flute-sax-mic",
+   "type": "feedback-suppressor",
+   "name": "Flute or sax mic",
+   "desc": "Shallow, narrow ring-out notches from 200 Hz for near-pure wind tones",
+   "inst": "any",
+   "genres": [
+    "jazz",
+    "latin",
+    "pop"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "subtle"
+   ],
+   "default": false,
+   "params": {
+    "content": "Music",
+    "sens": 25,
+    "depth": 12,
+    "width": 40,
+    "lift": 30,
+    "live_count": 0,
+    "lowest": 200
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  },
+  {
+   "id": "rehearsal-safety-net",
+   "type": "feedback-suppressor",
+   "name": "Rehearsal safety net",
+   "desc": "Deep, wide ring-out notches (30 dB, 90 ¢) from 90 Hz for an unattended rehearsal PA",
+   "inst": "any",
+   "genres": [
+    "rock",
+    "metal",
+    "punk"
+   ],
+   "gain": "any",
+   "use": "utility",
+   "refs": [],
+   "level_db": 0,
+   "tags": [
+    "aggressive"
+   ],
+   "default": false,
+   "params": {
+    "content": "Music",
+    "sens": 70,
+    "depth": 30,
+    "width": 90,
+    "lift": 300,
+    "live_count": 0,
+    "lowest": 90
+   },
+   "notes": "Live off in v1: Music Live failed the voice gate (README As coded); ring out, then only the Fixed notches act"
+  }
+ ]
+}

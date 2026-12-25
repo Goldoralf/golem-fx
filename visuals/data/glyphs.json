@@ -520,6 +520,11 @@
    "label": "Talk box (gfx)",
    "uni": "◡",
    "svg": "<path d='M2.5 21.5C2.5 15 5 12 9.5 12'/><path d='M9.5 12C12 7.5 19 7.5 21.5 12C19 16.5 12 16.5 9.5 12Z'/><path d='M12.5 12H18.5' opacity='.5'/><path d='M13 4.5q1.5-1.6 3 0t3 0' opacity='.6'/>"
+  },
+  "feedback-suppressor": {
+   "label": "Feedback suppressor (gfx)",
+   "uni": "⩛",
+   "svg": "<path d='M2.5 6.5H10L12 19l2-12.5h7.5'/><path d='M4.5 11.5c.8-1.5 1.7-1.5 2.5 0M17 11.5c.8-1.5 1.7-1.5 2.5 0' opacity='.5'/>"
   }
  }
 }

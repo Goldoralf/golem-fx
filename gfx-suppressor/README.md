@@ -1,10 +1,19 @@
 # gfx-suppressor
 
-> **Status: DESIGN, reviewed** (2026-12-25: design by Claude Opus 5.5, review by Claude Fable 5.2 at the end
-> of this document; the body is corrected where the review found errors, and the review's decisions hold
-> where the two differ). Not coded. This directory holds this document and the prototype (`proto/`): no crate
-> yet. Working crate `gfx-suppressor`, displayed **"GoleM FX
-> Suppressor"** (other names in §11). It is a new golem block type, **`feedback-suppressor`**.
+> **Status: CODED v0.1.0, 2026-12-25** (Claude Opus 5.5), from the reviewed design below (design Claude Opus 5.5,
+> review Claude Fable 5.2, the Review at the end, whose decisions are applied). Displayed **"GoleM FX
+> Anti-Feedback"** (face "Anti-Fb", catalogue short "AntiFb"); crate `gfx-suppressor`, new golem block
+> **`feedback-suppressor`** (category `eq`), VST3 class id `GoleMFxAntiFb001`. Zero latency. Measured on the Rust
+> code with gfx-bench's closed-loop harness (details in **As coded**):
+> - **v1 ships as the ring-out** (Learn + the Fixed bank) on any lane, and **Speech** Live for spoken word.
+>   **Music Live failed the voice gate** after the stop rule's body trial and candidate A (rows 1b and 3b), so
+>   `live_count` defaults to 0 and every Music preset stores 0 (Raph's fallback). B (dither lock-in) was not built.
+> - Row 2, Learn: within 1 dB of the oracle in 6 of 7 rooms (modal room: ASG 0 against 2.8). Speech: 4 of 7.
+> - Rows 0 / 1 on synthetic voice (20 min, `sens` 50 and 70): 1.5 trials / min, 0 confirmed. Pending Raph's takes.
+> - gfx-bench `check` 32 / 32 at 44.1 – 192 kHz, latency 0 measured = 0 reported; CPU ≈ 0.8 µs / sample mono at
+>   48 kHz on a loaded machine (two STFT grids always on); presets −1.8 … 0 dB re bypass.
+>
+> The design's original status follows.
 >
 > A numpy prototype settled four design questions (§1.6, figures marked [P]). It runs a closed loop: a
 > synthetic room, a forward gain, a soft-clipping PA, and the detector with its notches in the loop at
@@ -501,7 +510,7 @@ sample-at-192.
 
 ### 3.2 Front panel
 
-| id | Name | Kind | Range | Default | Unit | Smoothing | Help |
+| id | Name | Kind | Range | Default | Unit | Smoothing | Role |
 |---|---|---|---|---|---|---|---|
 | `sens` | Sensitivity | f | 0 – 100 | 50 | % | read per frame | How readily a peak is called feedback: ±6 dB on every threshold. Lower it if a held note gets notched |
 | `depth` | Max Cut | f | 3 – 30 | 18 | dB | per notch, 20 ms ramp | The deepest a notch may go (Live and Learn). A notch goes only as deep as it must, by 3 dB steps |
@@ -512,9 +521,9 @@ sample-at-192.
 
 ### 3.3 Expert
 
-| id | Name | Kind | Range | Default | Unit | Help |
+| id | Name | Kind | Range | Default | Unit | Role |
 |---|---|---|---|---|---|---|
-| `live_count` | Live Notches | i | 0 – 6 | 6 | — | Slots for automatic Live notches; 0 = Live off (Fixed notches and Ring-Out only). Ring-Out always has the six slots |
+| `live_count` | Live Notches | i | 0 – 6 | 0 | — | Slots for automatic Live notches; 0 = Live off (Fixed notches and Ring-Out only). Ring-Out always has the six slots |
 | `lowest` | Lowest | f | 60 – 500 | 100 | Hz | No notch below this unless written by hand in the Fixed bank (AFS2's "virtual high-pass") |
 | `highest` | Highest | f | 2,000 – 16,000 | 12,000 | Hz | No notch above this |
 | `floor` | Floor | f | −90 – −30 | −70 | dBFS | Peaks below this level are never candidates |
@@ -524,7 +533,7 @@ sample-at-192.
 | `fix1_hz` … `fix6_hz` | Fixed n Freq | f | 0 – 20,000 | 0 | Hz | 0 = empty. Written by golem after a ring-out, or by hand (a manual notch) |
 | `fix1_cut` … `fix6_cut` | Fixed n Cut | f | 0 – 30 | 0 | dB | |
 | `fix1_w` … `fix6_w` | Fixed n Width | f | 10 – 240 | 60 | ¢ | |
-| `bypass` | Bypass | b | off / on | off | — | `make_bypass`; 20 ms fade |
+| `bypass` | Bypass | b | off / on | off | — | Bypass, with a 20 ms crossfade; the analysis keeps listening, the policy's clock stops |
 
 Fixed notch parameters glide over 20 ms (frequency in log). They are not limited by `lowest` or `depth`.
 
@@ -613,8 +622,8 @@ figure tests the room model; the distance to the oracle tests the pedal.
 ### 4.1 Catalogue entry (proposal)
 
 ```json
-{"type": "feedback-suppressor", "name": "Feedback Suppressor", "category": "eq", "engine": "plugin",
- "plugin": "VST3: GoleM FX Suppressor (GoleM)", "short": "AntiFb", "color": "#ffa091",
+{"type": "feedback-suppressor", "name": "Anti-Feedback", "category": "eq", "engine": "plugin",
+ "plugin": "VST3: GoleM FX Anti-Feedback (GoleM)", "short": "AntiFb", "color": "#ffa091",
  "roles": ["voice"],
  "params": [
    {"id": "sens", "name": "Sensitivity", "min": 0, "max": 100, "default": 50, "unit": "%", "fmt": 0},
@@ -818,7 +827,7 @@ Rules for the AI's prompt, in `rules`' form (`id`, `text`, `applies_to`):
 - **Face** (`visuals/data/faces.json`):
 
   ```json
-  "gfx-suppressor": {"name": "Suppressor", "blocks": ["feedback-suppressor"], "knobs": ["sens", "depth", "width", "lift"], "selectors": ["content"], "toggles": ["learn"], "category": "eq"}
+  "gfx-suppressor": {"name": "Anti-Fb", "blocks": ["feedback-suppressor"], "knobs": ["sens", "depth", "width", "lift"], "selectors": ["content"], "toggles": ["learn"], "category": "eq"}
   ```
 
   Four knobs, the content selector, the Ring-Out toggle (the footswitch). That is gfx-deesser's layout plus a
@@ -971,6 +980,130 @@ For Raph:
    an acoustic guitar DI. golem's di-refs have none of those yet.
 4. **Speech vs Music by default** on a voice lane: Music protects your held notes but reacts more slowly. For
    a rehearsal room, is a short howl now and then acceptable in exchange?
+
+## As coded (v0.1.0, 2026-12-25)
+
+Files: `src/lib.rs` (parameters, the section pool, the audio path), `src/detect.rs` (grids, candidates, tracks,
+features), `src/policy.rs` (the slots' state machines), `src/plugin.rs` (VST3), `src/tests.rs` (14 tests).
+gfx-bench: `src/suppressor.rs` (the closed-loop harness, the gate) and the `loop` / `suppressor` commands.
+Nothing added to gfx-dsp.
+
+### The gate, measured (48 kHz unless said)
+
+`gfx-bench suppressor gate --rows 0,1,1b,2,3,3b,4,5 --minutes 20` (rooms seeded, deterministic).
+
+**Rows 0 / 1 / 1b, open loop, Music, 20 min per class over a −60 dBFS floor** (row 0: ≤ 6 trials / min and
+≤ 1 % confirmed; row 1: 0 confirmed and ≤ 0.5 s / min under a trial or provisional notch):
+
+| Class | sens | trials / min | confirmed share | confirmed | s / min | Result |
+|---|---|---|---|---|---|---|
+| voice (synthetic, jitter 0.3 %, half straight notes) | 50 / 70 | 1.5 / 1.5 | 0 % | 0 | 0.28 | pass |
+| near-pure tones | 50 / 70 | 14.9 / 13.6 | 24 / 23 % | 73 / 63 | 30 / 26 | fail |
+| guitar (golem's 7 DIs) | 50 / 70 | 1.7 / 1.8 | 6 / 8 % | 2 / 3 | 0.75 / 1.0 | fail |
+| bass (3 DIs) | 50 / 70 | 7.3 / 12.1 | 4 / 5 % | 6 / 12 | 4.5 / 8.9 | fail |
+| bleed, row 1b (organ pad chords) | 50 / 70 | 2.0 / 1.6 | 25 / 34 % | 10 / 11 | 1.8 / 1.5 | fail |
+
+Voice is synthetic: **pending Raph's takes** (`--voice <wav>`, several allowed). Rates: voice passes rows 0 / 1 at
+44.1 and 96 kHz (2 min); at 192 kHz row 0 passes and row 1 fails on time (3.5 trials / min, 0.67 s / min, 0
+confirmed). The bleed's confirmed notches are a partial pair beating at 0.9 Hz (the 3rd harmonic of the root
+against the 2nd of the fifth): it regrows after a release step whatever the notch does. Candidate A cannot see
+it; B is the candidate for it.
+
+**Row 2, added stable gain** (20 s steps of 0.5 dB; ASG = the MSG on the notches at the highest step that ended
+with the mic's last 2 s under −40 dBFS; within 1 dB of the oracle for Speech and Learn, 2 dB for Music):
+
+| Room | Oracle (6 × 60 ¢, 18 dB) | Learn | Speech | Music |
+|---|---|---|---|---|
+| flat T60 0.3 s | 2.6 | 1.9 | 0.0 (fail) | 1.3 |
+| flat T60 0.6 s | 1.2 | 1.2 | 0.7 | 1.1 |
+| flat T60 1.2 s | 1.0 | 0.6 | 0.1 | 0.6 |
+| wedge T60 0.3 s | 2.9 | 3.0 | 2.7 | 2.9 |
+| wedge T60 0.6 s | 3.1 | 1.8 | 1.8 (fail) | 1.0 (fail) |
+| wedge T60 1.2 s | 2.3 | 2.1 | 1.3 | 2.3 |
+| modal T60 0.6 s | 3.0 | 0.0 (fail) | 0.0 (fail) | 0.0 (fail) |
+
+Row 4 (gfx-comp in the loop): within 1 dB of the run without it everywhere but Music in the wedge T60 1.2 s room
+(0.8 against 2.3).
+
+**Rows 3 / 3b / 4 / 5, reaction** (step at 5 s from 3 dB under the bare loop's howl point; see the bench note
+below for why the howl point and not the MSG proxy):
+- Music, noise: first notch 0.06 – 0.13 s after the howl's birth (≤ 0.3 s) in every room, low grid 0.13 – 0.16 s
+  (≤ 0.6 s); controlled under the oracle in every room (line −6.5 … +5.1 dB re the noise-driven level, ≤ 20);
+  overrun warning (`state` 5) 0.0 – 0.31 s after the line passes −12 dBFS, except the wedge room (0.91 s).
+- Speech, noise: the same timing and control; overrun 0.0 s everywhere (out of notches is an overrun).
+- **3b, Music under a voice: fails** (the line ends +1.4 … +7.1 dB over the voice's RMS in the flat and wedge
+  rooms, first notch 0.74 – 1.33 s). Speech under a voice passes control (−2.6 … −0.4 dB, first notch 24 – 104 ms).
+- Row 4 (comp in the loop) passes timing and control for both policies.
+
+### What the Music fallback means
+
+The review's stop rule: the body's trial, then A (co-partial control), then B (dither lock-in); if Music still
+fails rows 0 – 1 on voice, it ships off. The body and A are built; Music passes rows 0 / 1 on the synthetic voice
+but fails 1b (bleed) and 3b (control under a voice), the rows that a vocal mic in a rehearsal room lives in.
+Raph's decision applies: **ring-out only by default** (`live_count` 0), not Speech. Music stays selectable
+(`live_count` > 0 with `content` Music) for whoever tests it; B, and the rows on Raph's takes, decide v2.
+
+### Deviations from the design
+
+| What | Design | Coded | Why |
+|---|---|---|---|
+| Trial length | 6 frames, reading from 1.5 | **12 frames, reading from 5.5** | The 64 ms window and the loop delay: the first frames still read the level before the notch (row 0 on voice failed with 30 % confirmed) |
+| Release test | slope from 1.5 frames after the step | from **8.5 frames** (the whole window) | A steady source came back by the 3 dB step inside the window and read as a regrowth |
+| Candidate A | the review's option | **built**: the co-partial level (power over the floor span, k ± excl + 1 left out) must not fall with the trial's fall by more than half, nor rise with a regrowth | Stop rule |
+| Comb test | over the candidates | over **every local peak** above the floor (≤ 256, 60 Hz – 8 kHz) | A voice's harmonics fail PNPR, so the comb never saw them |
+| Harmonic veto expiry | on loud-and-steady | only while the track grows (0.4 s of growth) | A sung note is loud and steady |
+| `live_count` default | 6 | **0** | The Music fallback |
+| Speech, round robin | evicts the oldest | evicts **and enters `state` 5** | Out of notches is an overrun (§3.4) |
+| `polarity` | instant | 20 ms ramp through 0 | gfx-bench's step check (−25 dB burst) |
+| FFT | gfx-dsp `stft` scheduling | `realfft` directly, two grids (N 3,072 / hop 384; low: ÷ 4, N 1,536 / hop 192) | The detector needs the raw spectrum per frame, not overlap-add |
+| Notch sections | gfx-dsp `svf` Bell | own TPT SVF Bell in f64 (the same arithmetic), a pool of 16 sections bound to slots by a `uid` | 20 ms linear coefficient ramps per section, idle sections skipped so the path stays bit-transparent |
+| Trial slot | inside `live_count` | a hidden 7th slot for trials | A trial must not take a confirmed slot |
+| Overrun read | `state` 5 | also an event `State5` in the log (at most every 0.25 s) | The bench reads it |
+
+### gfx-bench: the closed-loop harness
+
+`gfx-bench loop gfx-suppressor|none --room flat|wedge|modal|body110|body220[:t60] --source noise|voice|tones|organ|<wav>
+--gain dB|a:b|a@t:b --secs --sr --set id=value --comp`: a seeded room IR (direct + early reflections + a diffuse
+tail, one high-pass at 100 Hz, one low-pass at 8 kHz, colourings), normalised to max |H| = 1, convolved by
+uniformly partitioned overlap-save (B 128), a soft-clipping PA (2 tanh(g y / 2)), the pedal (or gfx-comp after
+it) in the loop. `gfx-bench suppressor gate|open` runs the rows above.
+
+**Finding: the MSG proxy max |H| is not the howl point.** The loop howls where the phase turns to 0 at a peak of
+|H|, and the bare loops here howl 0.5 – 2.75 dB over the proxy (bisection, 0.25 dB, 8 s runs). Read against the
+proxy, every step read as stable and the first ASG measure gave 0 everywhere. The reaction rows now step from
+the bare loop's own howl point, and the ASG is read on the controlled steps. The oracle (greedy ideal notches on
+|H|) is still a proxy figure: the howl-point oracle would sit higher.
+
+### What golem-rack must do
+
+1. **Catalogue**: block `feedback-suppressor`, category `eq`, name "Anti-Feedback", short "AntiFb", plugin
+   "VST3: GoleM FX Anti-Feedback (GoleM)", colour `#ffa091`, roles `["voice"]` (§4.1, names updated).
+2. **Presets must not wipe the Fixed bank**: a preset load leaves `fix1_hz` … `fix6_w` alone (the export completes
+   every parameter with its default, so as things stand any preset wipes the room). Never put `fixN_*` in a scene.
+3. **Pulse `clear` at insert and at patch load**, so sticky slots persisted in a REAPER chunk (`ringout`) from
+   another room cannot come back unseen.
+4. **The Ring out button**: it latches `learn` (no footswitch by default). golem shows `liveN_hz` / `liveN_cut` /
+   `liveN_kind` = 4 as they appear; the user raises the PA until it rings, then stops; golem un-latches `learn`.
+5. **Copy the Fixed bank from the meters**: for each slot with `liveN_kind` = 4 (sticky), write the next free Fixed
+   notch in the order `fixN_w` ← `liveN_w`, `fixN_hz` ← `liveN_hz`, then `fixN_cut` ← `liveN_cut` last (the cut is
+   the commit). The plugin adopts the sticky slot's section when the Fixed notch matches it (±2 % hz, ±1 dB), so
+   the hand-over is seamless; the sticky slot then frees itself. No free Fixed notch: the slot stays sticky and
+   golem says so. Save the bank with the lane, optionally as a room profile ("ring out again" writes `fixN_cut` = 0
+   first).
+6. Show `state`, `count`, `gr`; blink on `state` 3; on `state` 5 show **"lower the PA"**.
+7. `clear` may be mapped to a footswitch (momentary).
+8. Defaults: `vocal-rehearsal` for (feedback-suppressor, voice), `acoustic-fixed-only` for (…, guitar), both
+   ring-out only.
+
+### Not done
+
+- Candidate B (dither lock-in); Music Live on voice therefore off by default.
+- Rows on real takes (Raph's sung phrases, straight notes, a whistle, acoustic guitar mic and pickup, the mic open
+  while the band plays); guitar Live (out of v1).
+- The auto gain-trim guard (after v1); a key input (not v1).
+- Row 2 in the modal room (ASG 0 for all three policies: the step search ends at the first uncontrolled step,
+  to investigate); listening renders (§8.3); CPU above the design's 0.15 – 0.25 µs estimate (≈ 0.8 µs measured on
+  a loaded machine, the analysis runs in bypass too).
 
 ## Sources
 

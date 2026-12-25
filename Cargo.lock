@@ -946,6 +946,7 @@ dependencies = [
  "gfx-shimmer",
  "gfx-spectralcomp",
  "gfx-stretch",
+ "gfx-suppressor",
  "gfx-sustainer",
  "gfx-swell",
  "gfx-talkbox",
@@ -958,6 +959,7 @@ dependencies = [
  "gfx-vocoder",
  "gfx-wah",
  "gfx-widener",
+ "realfft",
 ]
 
 [[package]]
@@ -1430,6 +1432,16 @@ dependencies = [
  "gfx-dsp",
  "gfx-ui",
  "half",
+ "nih_plug",
+ "realfft",
+]
+
+[[package]]
+name = "gfx-suppressor"
+version = "0.1.0"
+dependencies = [
+ "gfx-dsp",
+ "gfx-ui",
  "nih_plug",
  "realfft",
 ]
