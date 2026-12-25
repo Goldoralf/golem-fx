@@ -20,7 +20,7 @@
 //   held out (session 2, 1/3 oct 80 Hz – 8 kHz): bridge worst 8.2 dB, 1 – 3 kHz 6.2 dB; neck worst 8.3 dB, 1 – 3 kHz 2.9 dB
 // Classical: Mores g34, poles from the bridge accelerometers, near-field tilt +0.64 dB / octave
 
-use crate::body::{BodyData, Mode};
+use gfx_dsp::body::{BodyData, Mode};
 
 pub static BODIES: [BodyData; 6] = [
     BodyData {
