@@ -1016,6 +1016,25 @@
    ],
    "selectors": [],
    "category": "eq"
+  },
+  "gfx-leveler": {
+   "name": "Leveler",
+   "blocks": [
+    "leveler"
+   ],
+   "knobs": [
+    "target",
+    "time",
+    "boost",
+    "cut"
+   ],
+   "selectors": [
+    "detect"
+   ],
+   "toggles": [
+    "freeze"
+   ],
+   "category": "dynamics"
   }
  }
 }

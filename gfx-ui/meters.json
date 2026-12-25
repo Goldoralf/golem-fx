@@ -78,5 +78,8 @@
   "gfx-formant":     { "rows": [{ "id": "state", "kind": "state", "label": "Voice", "states": ["Held", "Untracked", "Voiced"] }] },
   "gfx-dyneq":       { "rows": [{ "id": "gr", "kind": "gr", "label": "Largest cut", "max": 30 },
                                 { "kind": "bands", "label": "Bands", "ids": ["b1_dyn", "b2_dyn", "b3_dyn", "b4_dyn"],
-                                  "labels": ["1", "2", "3", "4"], "max": 12 }] }
+                                  "labels": ["1", "2", "3", "4"], "max": 12 }] },
+  "gfx-leveler":     { "rows": [{ "id": "state", "kind": "state", "label": "Voice", "states": ["Idle", "Ride"] },
+                                { "id": "ride", "kind": "bar", "label": "Ride", "min": -24, "max": 24, "center": true },
+                                { "id": "loud", "kind": "value", "label": "Voice loudness" }] }
 }

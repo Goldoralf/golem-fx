@@ -495,6 +495,11 @@
    "label": "Dynamic EQ (gfx)",
    "uni": "≋",
    "svg": "<path d='M2.5 8.5H7c2 0 2.5 7 5 7s3-7 5-7h4.5'/><path d='M7 8.5c2 0 2.5 3 5 3s3-3 5-3' opacity='.45'/><path d='M12 2.5v3.6M10.4 4.5 12 6.1l1.6-1.6'/><path d='M3 20.5h4l1.5-3.5 1.5 3.5h11' opacity='.7'/>"
+  },
+  "leveler": {
+   "label": "Leveler (gfx)",
+   "uni": "≑",
+   "svg": "<path d='M12 3v18' opacity='.45'/><path d='M9.5 10h5v4h-5z'/><path d='M2 8.5C4 8.5 4 16 6 16S8 12 9.5 12'/><path d='M14.5 12H22'/>"
   }
  }
 }

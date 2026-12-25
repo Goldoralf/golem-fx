@@ -64,6 +64,9 @@ from the tag; a preset fixed afterwards needs a point release, as 0.8.1 did for 
   is within about ±2 dB (move `dry` with it where the preset mixes the dry); then `level_db` 0 is true.
 - **No gesture stored on**: the same script flags a preset that stores a footswitch gesture
   (`gesture: true` in descriptors.json, `gestures` in visuals/data/groups.json) on.
+- A pedal whose output level is absolute (gfx-leveler): presets leave its level parameters at their
+  defaults, and `level_db` is measured on an input at the target (the script's absolute mode;
+  build-descriptors.py refuses a gfx-leveler preset that sets `target` or `output`).
 
 ## How golem loads them
 

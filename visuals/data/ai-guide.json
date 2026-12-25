@@ -2011,6 +2011,49 @@
     "delta"
    ],
    "presets": 16
+  },
+  "gfx-leveler": {
+   "crate": "gfx-leveler",
+   "name": "GoleM FX Leveler",
+   "blocks": [
+    "leveler"
+   ],
+   "purpose": "Zero-latency gain rider: holds a voice (or instrument) at a target loudness as the singer moves on the mic, measuring only while they sing; not a compressor.",
+   "roles": [
+    "voice",
+    "guitar",
+    "bass",
+    "keys"
+   ],
+   "position": "input",
+   "position_note": "voice: gate, suppressor, leveler, de-esser, pitch correction, comp; never after a comp, never two in series",
+   "pairs_well_with": [
+    {
+     "id": "gfx-gate",
+     "why": "before it, as a gentle expander: keeps bleed out of the leveler's pauses"
+    },
+    {
+     "id": "gfx-comp",
+     "why": "after it: the comp's threshold holds all night and only catches peaks"
+    },
+    {
+     "id": "gfx-deesser",
+     "why": "after it; relative detection works either way, after keeps the chain level"
+    },
+    {
+     "id": "gfx-limiter",
+     "why": "at the end of the voice chain for the peaks a slow rider lets through"
+    }
+   ],
+   "avoid": [
+    {
+     "id": "gfx-swell",
+     "why": "after a swell it boosts the fade-ins and undoes them"
+    }
+   ],
+   "cpu": "light",
+   "cpu_note": "gfx-bench 48 kHz mono: 0.06 µs/sample in Voice (YIN; a block with an analysis 0.7), 0.03 in Level",
+   "presets": 11
   }
  },
  "rules": [
@@ -2076,7 +2119,8 @@
     "gfx-spectralcomp",
     "gfx-morph",
     "gfx-formant",
-    "gfx-dyneq"
+    "gfx-dyneq",
+    "gfx-leveler"
    ]
   },
   {
@@ -2141,7 +2185,8 @@
     "gfx-spectralcomp",
     "gfx-morph",
     "gfx-formant",
-    "gfx-dyneq"
+    "gfx-dyneq",
+    "gfx-leveler"
    ]
   },
   {
@@ -2237,7 +2282,7 @@
   },
   {
    "id": "voice-lane-order",
-   "text": "Voice lane, golem's order: gate, gfx-deesser, gfx-correct, compression, EQ. gfx-morph comes after the pitch and formant blocks, before delay and reverb.",
+   "text": "Voice lane, golem's order: gate, gfx-leveler, gfx-deesser, gfx-correct, compression, EQ. gfx-morph comes after the pitch and formant blocks, before delay and reverb.",
    "applies_to": [
     "gate",
     "gfx-gate",
@@ -2246,7 +2291,8 @@
     "gfx-formant",
     "gfx-golem",
     "gfx-morph",
-    "gfx-comp"
+    "gfx-comp",
+    "gfx-leveler"
    ]
   },
   {
@@ -2450,6 +2496,22 @@
    "applies_to": [
     "gfx-tape",
     "gfx-radio"
+   ]
+  },
+  {
+   "id": "leveler-before-comp",
+   "text": "On a voice lane with both, place gfx-leveler before gfx-comp; never place a leveler after a compressor, and never two levelers on a lane.",
+   "applies_to": [
+    "gfx-leveler",
+    "gfx-comp"
+   ]
+  },
+  {
+   "id": "leveler-not-a-comp",
+   "text": "gfx-leveler evens a voice over seconds and adds no sustain, punch or colour; for those use gfx-comp. Use both on a live vocal: leveler first.",
+   "applies_to": [
+    "gfx-leveler",
+    "gfx-comp"
    ]
   }
  ]

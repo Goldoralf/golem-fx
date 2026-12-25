@@ -450,14 +450,15 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
     'gfx-morph': 'canned',
     'gfx-formant': 'formants',
     'gfx-organ': 'drawbars',
-    'gfx-dyneq': 'flex' };
+    'gfx-dyneq': 'flex',
+    'gfx-leveler': 'rider' };
   const METAL_STYLES = ['anodized', 'thrash'];
   // style 'auto' (the default): the finish follows the family. Aggressive families (drive, dynamics,
   // utility) are thrash, the rest anodized; the killswitch's lightning is thrash, the gap meter anodized.
   const FAMILY_FINISH = { drive: 'thrash', dynamics: 'thrash', utility: 'thrash', lofi: 'thrash' };
   // the high-gain companions (Fortin's role) and the vocal doubler have their own black finish
   // the swell removes attacks (violins, pads): anodized, against the dynamics family's thrash
-  const CRATE_FINISH = { 'gfx-killswitch': 'thrash', 'gfx-gapmeter': 'anodized', 'gfx-swell': 'anodized', 'gfx-tape': 'anodized', 'gfx-widener': 'anodized', 'gfx-fuzz': 'anodized', 'gfx-octafuzz': 'anodized', 'gfx-tuner': 'anodized', 'gfx-correct': 'anodized', 'gfx-met': 'blackwork', 'gfx-emet': 'blackwork', 'gfx-shem': 'blackwork', 'gfx-golem': 'blackwork', 'gfx-acoustic': 'anodized', 'gfx-radio': 'thrash', 'gfx-polysynth': 'anodized', 'gfx-organ': 'anodized' };
+  const CRATE_FINISH = { 'gfx-killswitch': 'thrash', 'gfx-gapmeter': 'anodized', 'gfx-swell': 'anodized', 'gfx-tape': 'anodized', 'gfx-widener': 'anodized', 'gfx-fuzz': 'anodized', 'gfx-octafuzz': 'anodized', 'gfx-tuner': 'anodized', 'gfx-correct': 'anodized', 'gfx-met': 'blackwork', 'gfx-emet': 'blackwork', 'gfx-shem': 'blackwork', 'gfx-golem': 'blackwork', 'gfx-acoustic': 'anodized', 'gfx-radio': 'thrash', 'gfx-polysynth': 'anodized', 'gfx-organ': 'anodized', 'gfx-leveler': 'anodized' };
   const finishFor = spec => CRATE_FINISH[spec.crate] || FAMILY_FINISH[spec.category] || 'anodized';
   let metalCount = 0;
   const f1 = v => (+v).toFixed(1);
@@ -915,6 +916,25 @@ ${stompSwitch(W / 2, H - 21, 8.5)}
           line(`M${f1(x0)} ${f1(yTop)}H${f1(xd)}L${f1(xd + 1.5)} ${f1(yb)}Q${f1(x0 + .45 * w)} ${f1(yb)} ${f1(x0 + .9 * w)} ${f1(yTop)}H${f1(x0 + w)}`);
           line(`M${f1(xd - 1)} ${f1(y0)}v-3M${f1(xd + .75)} ${f1(y0)}v-6M${f1(xd + 2.5)} ${f1(y0)}v-4`, .35);
         }
+        break;
+      }
+      case 'rider': {
+        // uneven phrases in, even phrases out (gfx-leveler): the swells' band and slots; in each of
+        // four slots the input phrase is a faint hump (6, 18, 11, 3 px over the baseline: a singer
+        // leaning in and out), the output phrase the same hump at one height (11 px) in bold, and at
+        // mid-slot a short arrow from the input's top toward the output (none where they meet)
+        const y0 = H - 40, sw = W / 4, w = sw - 4, yOut = y0 - 11;
+        const hump = (x0, y) => `M${f1(x0)} ${f1(y0)}Q${f1(x0 + .15 * w)} ${f1(y)} ${f1(x0 + .3 * w)} ${f1(y)}H${f1(x0 + .7 * w)}Q${f1(x0 + .85 * w)} ${f1(y)} ${f1(x0 + w)} ${f1(y0)}`;
+        line(`M0 ${f1(y0)}H${W}`, .4);
+        [6, 18, 11, 3].forEach((h, k) => {
+          const x0 = k * sw + 2, yIn = y0 - h, xm = x0 + .5 * w;
+          line(hump(x0, yIn), .35);
+          line(hump(x0, yOut));
+          if (h !== 11) {
+            const dir = yOut > yIn ? 1 : -1, tip = yOut - dir * 1.5;
+            line(`M${f1(xm)} ${f1(yIn)}V${f1(tip)}M${f1(xm - 2)} ${f1(tip - 2 * dir)}L${f1(xm)} ${f1(tip)}L${f1(xm + 2)} ${f1(tip - 2 * dir)}`, .6);
+          }
+        });
         break;
       }
       case 'swells': {

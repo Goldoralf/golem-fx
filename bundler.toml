@@ -164,3 +164,6 @@ name = "GoleM FX Formant"
 
 [gfx-dyneq]
 name = "GoleM FX Dynamic EQ"
+
+[gfx-leveler]
+name = "GoleM FX Leveler"

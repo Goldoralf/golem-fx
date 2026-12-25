@@ -69,3 +69,4 @@ gfx-spectralcomp = { path = "../gfx-spectralcomp", default-features = false }
 gfx-morph = { path = "../gfx-morph", default-features = false }
 gfx-formant = { path = "../gfx-formant", default-features = false }
 gfx-dyneq = { path = "../gfx-dyneq", default-features = false }
+gfx-leveler = { path = "../gfx-leveler", default-features = false }
