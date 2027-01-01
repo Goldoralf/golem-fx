@@ -545,3 +545,122 @@ fn bypass_and_trails() {
     }
     assert!(peak(&z[(0.1 * sr) as usize..(0.2 * sr) as usize]) > 0.01, "no trail");
 }
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Spiral flanger down (factory): the loop at 3 ms, −0.4 Hz, 75 % feedback, a high cut; trails off
+/// (the check's case) unless asked. Loop 0 Delay.
+const SPIRAL: [(&str, f32); 7] = [("loop", 0.0), ("time", 3.0), ("shift", -0.4), ("fbk", 75.0), ("high_cut", 8000.0), ("mix", 50.0), ("trails", 0.0)];
+/// Metal detune wide: the right at −100 % (unlinked stereo), the dry matched.
+const WIDE: [(&str, f32); 6] = [("shift", 1.5), ("shift_r", -100.0), ("time", 12.0), ("mix", 40.0), ("dry_match", 1.0), ("trails", 0.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> FreqShift {
+    let mut e = FreqShift::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let ev = [(4800, "shift", 3.0), (9600, "loop", 1.0), (12000, "time", 200.0)];
+    dk::bit_for_bit(make, &SPIRAL, &ev, 960, 0);
+    dk::bit_for_bit(make, &WIDE, &ev, 960, 0);
+    // trails on: dormant once the loop rang out (75 %, 3 ms: ≈ 1 s to −120 dBFS)
+    let mut t = SPIRAL.to_vec();
+    t[6].1 = 1.0;
+    dk::bit_for_bit(make, &t, &ev, 60000, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    dk::cost(make, &SPIRAL);
+    dk::cost(make, &WIDE);
+}
+
+#[test]
+fn trails_then_dormant() {
+    // trails on: the loop rings after the bypass, then goes dormant; woken, nothing of before
+    for (time, fbk) in [(3.0, 75.0), (250.0, 30.0), (0.0, 110.0)] {
+        let x = dk::pink(24000, 0.2, 3);
+        let mut e = make(&[("time", time), ("fbk", fbk), ("mix", 100.0), ("shift", 2.0)], 128);
+        dk::render2(&mut e, &x, &x, 128, &[]);
+        e.set_param("bypass", 1.0);
+        let z = vec![0.0f32; 48000 * 6];
+        let mut at = None;
+        let mut pk = 0.0f32;
+        for (k, c) in z.chunks(128).enumerate() {
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            e.process(&mut [&mut a, &mut b]);
+            if k * 128 < 9600 {
+                pk = pk.max(a.iter().fold(0.0f32, |m, v| m.max(v.abs())));
+            }
+            if e.is_dormant() && at.is_none() {
+                at = Some(k * 128);
+            }
+        }
+        let ms = at.map(|k| k as f64 / 48.0);
+        eprintln!("time {time} ms, fbk {fbk} %: trail peak {pk:.3} over its first 200 ms, dormant {ms:?} ms after the bypass");
+        assert!(pk > 0.01, "no trail");
+        if fbk > 100.0 {
+            // a runaway loop is the trail itself (README §5): it never goes dormant
+            assert!(ms.is_none());
+            continue;
+        }
+        assert!(ms.is_some_and(|ms| ms < 4000.0), "{ms:?}");
+        e.set_param("bypass", 0.0);
+        let (a, _, _) = dk::render2(&mut e, &z[..24000], &z[..24000], 128, &[]);
+        assert!(a.iter().all(|v| *v == 0.0), "an old loop came back");
+    }
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let x = dk::held_note(96000);
+    for set in [&SPIRAL[..], &WIDE[..], &[("shift", 4.0), ("dry_match", 1.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            // the shifter's oscillator restarts at phase 0 (a slow beat against the dry): against a
+            // fresh start there, within 3 dB (the loop filled under the crossfade keeps a slightly
+            // different phase for a while)
+            assert!(w.heard_fresh3_ms.is_some_and(|ms| ms <= 40.0), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let r = dk::arrival_check(make, &SPIRAL, 20.0, 3.0, FreqShift::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the loop's time set after prepare, before the guitar: no glide of the read head
+    let mut e = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = SPIRAL.iter().map(|&(k, v)| (1440, k, v)).chain([(1440, "time", 300.0)]).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(e.ch[0].d == e.target_samples() && e.fbk.is_settled(), "the knobs glided on arrival");
+}
+
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass thump"]
+fn wake_hold_survey() {
+    let x = dk::held_note(96000);
+    for set in [&SPIRAL[..], &WIDE[..], &[("shift", 4.0), ("dry_match", 1.0), ("trails", 0.0)][..]] {
+        for ms in [0.0, 5.0, 10.0, 20.0, 30.0] {
+            let mut s = set.to_vec();
+            s.push(("bypass", 1.0));
+            let mut e = make(&s, 64);
+            e.wake_ms = ms;
+            let (yu, _, _) = dk::render2(&mut e, &x, &x, 64, &[(48000, "bypass", 0.0)]);
+            let (ju, dcu) = dk::transition(&yu, 48000);
+            eprintln!("{set:?} hold {ms} ms: step {ju:.4}, thump {dcu:.5}");
+        }
+    }
+}

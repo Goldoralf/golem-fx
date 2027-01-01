@@ -88,8 +88,9 @@ fn bits_eq(y: &[f32], x: &[f32]) -> bool {
 /// L ≠ R) with `while_bypassed` events, and switched to bypass while playing (from `settle` samples
 /// after the switch on); blocks 32, 64, 96, 128.
 pub fn bit_for_bit<T: Effect>(make: Make<T>, set: &[(&str, f32)], while_bypassed: &[(usize, &str, f32)], settle: usize, lat: usize) {
-    let x = pink(24000, 0.1, 21);
-    let d = pink(24000, 0.02, 22);
+    let n = 24000.max(4800 + settle + 9600);
+    let x = pink(n, 0.1, 21);
+    let d = pink(n, 0.02, 22);
     let r: Vec<f32> = x.iter().zip(&d).map(|(a, b)| a + b).collect();
     let delayed = |v: &[f32]| -> Vec<f32> { (0..v.len()).map(|k| if k >= lat { v[k - lat] } else { 0.0 }).collect() };
     let (xd, rd) = (delayed(&x), delayed(&r));
@@ -175,6 +176,8 @@ pub struct Wake {
     pub heard_ms: Option<f64>,
     /// the same against the effect started from rest at the switch
     pub heard_fresh_ms: Option<f64>,
+    /// … within 3 dB (a feedback loop restarted under the crossfade keeps a slightly different phase)
+    pub heard_fresh3_ms: Option<f64>,
     /// the switch to bypass: largest step, thump
     pub bypass_step: f64,
     pub bypass_thump: f64,
@@ -202,16 +205,16 @@ pub fn wake<T: Effect>(make: Make<T>, set: &[(&str, f32)], x: &[f32]) -> Vec<Wak
             ((k..k + 240).map(|j| ((y[j] - x[j]) as f64).powi(2) + ((yr[j] - x[j]) as f64).powi(2)).sum::<f64>() / 480.0).sqrt().max(1e-12)
         };
         // from when on (5 ms windows, 1 ms apart, over 200 ms) the contribution stays within 1 dB
-        let stays = |rl: &[f32], rr: &[f32]| {
+        let stays = |rl: &[f32], rr: &[f32], tol: f64| {
             let ks: Vec<usize> = (0..(x.len() - t0 - 240).min(9600)).step_by(48).collect();
-            let off = |&k: &usize| (20.0 * (rms(&yu, yur, t0 + k) / rms(rl, rr, t0 + k)).log10()).abs() >= 1.0;
+            let off = |&k: &usize| (20.0 * (rms(&yu, yur, t0 + k) / rms(rl, rr, t0 + k)).log10()).abs() >= tol;
             match ks.iter().rposition(off) {
                 None => Some(0.0),
                 Some(j) if j + 1 < ks.len() => Some(ks[j + 1] as f64 / 48.0),
                 _ => None,
             }
         };
-        let heard_ms = stays(&yo, yor);
+        let heard_ms = stays(&yo, yor, 1.0);
         // against the effect started from rest at the switch (an effect whose sound has a slow phase,
         // beating voices, a delay's repeats: the restart's phase, not a late wake)
         let mut fr = make(set, block);
@@ -219,13 +222,14 @@ pub fn wake<T: Effect>(make: Make<T>, set: &[(&str, f32)], x: &[f32]) -> Vec<Wak
         let (a, b, _) = render2(&mut fr, &x[t0..], &x[t0..], block, &[]);
         fl[t0..].copy_from_slice(&a);
         frr[t0..].copy_from_slice(&b);
-        let heard_fresh_ms = stays(&fl, &frr);
+        let heard_fresh_ms = stays(&fl, &frr, 1.0);
+        let heard_fresh3_ms = stays(&fl, &frr, 3.0);
         let mut on2 = make(set, block);
         let (yb, _, _) = render2(&mut on2, x, x, block, &[(t0, "bypass", 1.0)]);
         let (jb, dcb) = transition(&yb, t0);
-        let w = Wake { block, step: ju, step_steady: jo.max(jd), thump: dcu, thump_steady: dco.max(dcd), heard_ms, heard_fresh_ms, bypass_step: jb, bypass_thump: dcb };
+        let w = Wake { block, step: ju, step_steady: jo.max(jd), thump: dcu, thump_steady: dco.max(dcd), heard_ms, heard_fresh_ms, heard_fresh3_ms, bypass_step: jb, bypass_thump: dcb };
         eprintln!(
-            "block {block}: un-bypass step {ju:.4} (steady {:.4}), thump < 20 Hz {dcu:.5} (steady {:.5}), within 1 dB of on after {heard_ms:?} ms (of a fresh start {heard_fresh_ms:?}); bypass step {jb:.4}, thump {dcb:.5}",
+            "block {block}: un-bypass step {ju:.4} (steady {:.4}), thump < 20 Hz {dcu:.5} (steady {:.5}), within 1 dB of on after {heard_ms:?} ms (of a fresh start {heard_fresh_ms:?}, 3 dB {heard_fresh3_ms:?}); bypass step {jb:.4}, thump {dcb:.5}",
             w.step_steady, w.thump_steady
         );
         out.push(w);

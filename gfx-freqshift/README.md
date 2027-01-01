@@ -594,6 +594,24 @@ All rates are 44.1, 48, 96 and 192 kHz unless stated.
    section, with one multiply-add on the critical path instead of three operations (true stereo
    default: 300 → 230 ns).
 
+10. **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). The 20 ms linear
+    bypass ramp is unchanged; once at 1 (trails off) the pedal is dormant: nothing runs, 0.1 – 0.4 ns
+    per frame instead of 160 – 230 (the engine ran on, as did the channels' clearing of 0.8.3), the
+    buffers untouched, the output the input bit for bit. Trails on: the loop rings with its input
+    closed, and once its output has stayed under −120 dBFS (`TAIL_GONE`, under any converter's floor)
+    for the loop's length + 10 ms (all it holds has passed the read head), dormant: 75 % at 3 ms after
+    0.94 s, 30 % at 250 ms after 3.2 s. A runaway loop (`fbk` over 100 %) is the trail itself and never
+    goes dormant. On the way to bypass the knobs freeze (the trail rings on the settings of the switch).
+    Switched on: from rest on the current settings (lines, pair, oscillators at phase 0, filters), then
+    the 20 ms ramp; with `dry_match` the engine first runs 20 ms unheard (`WAKE_MS`: the matched dry's
+    high-pass and all-passes charge, thump below 20 Hz −54 dBFS instead of −50, the switch to bypass
+    −53). Held note: no step over the steady one; against a fresh start the wet is within 3 dB 33 – 40
+    ms after the switch (the oscillator restarts its phase, so a slow shift beats from a new phase). While
+    only silence (peak < −50 dBFS) has come in since reset, the knobs and the bypass land at once (the
+    read head does not glide to a preset's `time`), and a trail of silence is no trail. `tests`:
+    `bypassed_*`, `trails_then_dormant`, `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain`
+    (`dormant_kit.rs`).
+
 `pitch.rs` was not touched: its delay is already on the right path. Moving gfx-delay, gfx-octaver and
 gfx-glitch to `ssb` is a separate change (§7.1).
 
