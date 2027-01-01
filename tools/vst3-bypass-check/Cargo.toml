@@ -1,0 +1,16 @@
+# Loads built VST3 bundles as a host does and proves their dormant bypass (the input bit for bit, at no
+# cost). Not a workspace member (it links nih-plug's VST3 wrapper and dlopens the built plugins); see
+# src/main.rs.
+[package]
+name = "vst3-bypass-check"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+nih_plug = { git = "https://github.com/Goldoralf/nih-plug.git", rev = "572f787d9ce7d5daf39642fea2f12f1aedffbcf8" }
+libloading = "0.8"
+sha2 = "0.10"

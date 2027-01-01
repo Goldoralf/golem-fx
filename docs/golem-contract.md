@@ -164,4 +164,10 @@ Run on golem's side by the rack session:
 - `tools/check-engine-parity.py`: the same DI through REAPER and through the Golem Engine; with the same
   binary, null ≤ −50 dB.
 
+Run on our side before each delivery, on the very bundles sent:
+
+- `tools/vst3-bypass-check`: loads each built `.vst3` as a host does, switches its bypass parameter and
+  checks the dormant bypass (the input bit for bit, a bypassed block ≤ 2 % of a playing one, a clean
+  un-bypass); prints the sha256 of each `.so`. Unit tests and gfx-bench test the crate, not the binary.
+
 When an effect is ready, its **VST3 class id** is sent to the rack session.
