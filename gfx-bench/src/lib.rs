@@ -396,6 +396,11 @@ pub fn options(name: &str) -> checks::Options {
         // −36 dB (−141 dB at `reso` 0, −90 dB at 44.1 kHz, ≤ −54 dB at 96 – 192 kHz). Every other step
         // ≤ −50 dB
         o.step_exempt = vec![("drive", 0.0), ("drive", 100.0), ("cutoff", 12000.0), ("cutoff", 40.0)];
+        // the dormant bypass: woken, the synth restarts from rest and its first note is a new note,
+        // the filter envelope's attack (24 semitones at the defaults) above 10 kHz as on any note after
+        // a silence: −43 / −43 / −40 / −40 dB re peak at 44.1 – 192 kHz, the onset's own (the crate's
+        // `unbypass_hf_is_the_onsets`)
+        o.step_exempt.push(("bypass", 0.0));
     }
     if matches!(name, "gfx-organ" | "guitar-organ") {
         // README §5: gfx-polysynth's reasons. The wet is the organ's own registration (the dry is off at

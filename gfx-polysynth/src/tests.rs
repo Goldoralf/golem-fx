@@ -176,6 +176,7 @@ fn sine(f: f64, amp: f64, n: usize, sr: f64) -> Vec<f32> {
 
 #[test]
 fn band_design_lags_and_rates() {
+    let _g = shared();
     let (c, f) = (spectral::clean_grid(), spectral::fast_grid());
     // 2 kHz down to 24 Hz: the clean bank holds 59 bands from 40 Hz, the fast bank 40
     let from40 = |g: &[gfx_dsp::filterbank::BandSpec]| g.iter().filter(|b| b.centre >= 39.0).count();
@@ -223,6 +224,7 @@ fn harmonics(set: &[(&'static str, f32)], f: f64, n: usize) -> Vec<f64> {
 
 #[test]
 fn timbre_against_pitch() {
+    let _g = shared();
     // a sine stepped over an octave (1/24 octave apart) from 82, 220 and 660 Hz, each bank, Saw: every
     // harmonic under fcap within ±1 dB of c_n (README §5; the drafted shaper swung 5 – 26 dB). The
     // filter's response is taken out: every harmonic within ±1 dB of c_n, and its swing over the octave
@@ -286,6 +288,7 @@ const CHORDS: [(&str, &[f64], f64); 6] = [
 
 #[test]
 fn chord_cleanliness() {
+    let _g = shared();
     // Pulse 50 %, the §1.3 metric on the body; Clean and Dual under the bounds and ≥ 8 dB under a
     // full-band fuzz on every resolved chord; Fast reported (not worse than the fuzz)
     let sr = SR as f64;
@@ -312,6 +315,7 @@ fn chord_cleanliness() {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = shared();
     // README §2.6: ≤ 8 % of a core per mono instance, worst case (Dual, a strum, unison, Mono's voice)
     let sr = SR as f64;
     let x = chord(&[40.0, 47.0, 52.0, 56.0, 59.0, 64.0], 10.0, 3, 3.0, sr);
@@ -422,6 +426,7 @@ fn render_watch(e: &mut Polysynth, x: &[f32]) -> (Vec<f32>, VoiceLog) {
 
 #[test]
 fn mono_reads_the_note_and_never_its_octave() {
+    let _g = shared();
     // lone E2, A2, D3 (and E4), picked: the voice starts on YIN's first readings, never at the
     // octave or the 12th
     let sr = SR as f64;
@@ -444,6 +449,7 @@ fn mono_reads_the_note_and_never_its_octave() {
 
 #[test]
 fn mono_bridge() {
+    let _g = shared();
     // E4 then A2: the voice takes over without a gap or a step; the owned core bands go silent;
     // `residue` 0 is silent until the reading
     let sr = SR as f64;
@@ -478,6 +484,7 @@ fn mono_bridge() {
 
 #[test]
 fn mono_bends_and_vibrato() {
+    let _g = shared();
     // a 200 ¢ bend in 150 ms and a ±30 ¢ 6 Hz vibrato on E4 and G3: the voice within 10 ¢ RMS of the
     // string, within 3 ¢ 50 ms after the bend stops
     let sr = SR as f64;
@@ -517,6 +524,7 @@ fn mono_bends_and_vibrato() {
 
 #[test]
 fn mono_note_end() {
+    let _g = shared();
     // a palm mute (−40 dB in 20 ms): the voice is in release within 60 ms, its frequency held
     let sr = SR as f64;
     let f0 = midi_hz(52.0);
@@ -539,6 +547,7 @@ fn mono_note_end() {
 
 #[test]
 fn latency_dry_at_sample_zero() {
+    let _g = shared();
     // 0 reported; the dry's impulse at sample 0 at every `dry`, whatever the synth does
     for dry in [0.0f32, -12.0, -40.0] {
         for engine in [0.0f32, 1.0] {
@@ -555,6 +564,7 @@ fn latency_dry_at_sample_zero() {
 
 #[test]
 fn ceiling_and_level_bound() {
+    let _g = shared();
     // the ceiling: bit-transparent under −6 dBFS, never past 0 dBFS
     let mut c = Ceiling::default();
     for i in 0..1000 {
@@ -585,6 +595,7 @@ fn ceiling_and_level_bound() {
 
 #[test]
 fn deterministic_and_stereo() {
+    let _g = shared();
     let sr = SR as f64;
     let x = chord(&[45.0, 52.0, 57.0], 1.0, 11, 3.0, sr);
     for engine in [0.0f32, 1.0] {
@@ -623,6 +634,7 @@ fn env20(y: &[f32], sr: f64) -> Vec<f64> {
 
 #[test]
 fn attack_and_handover() {
+    let _g = shared();
     // single notes E2 … E5 on a held string (T60 30 s): within 3 dB of the body 20 ms after the pick,
     // no swell over +3 dB in the first 150 ms (Dual and Fast); Dual: no dip deeper than 1.5 dB in the
     // first 200 ms. The 20 ms RMS window reads 10 ms late: "20 ms after the pick" is the window
@@ -685,6 +697,7 @@ fn freq_track(y: &[f32], f: f64, bw: f64, sr: f64) -> Vec<f64> {
 
 #[test]
 fn vibrato_and_legato_dual() {
+    let _g = shared();
     let sr = SR as f64;
     // ±30 ¢, 6 Hz on E4 and A2: the synth's fundamental follows with ≤ 20 ms of lag and ≥ 85 % of the
     // depth (the clean bank alone: 64 ms late at half the depth)
@@ -802,6 +815,7 @@ fn off_partials_db(y: &[f32], fs: &[f64], sr: f64) -> f64 {
 
 #[test]
 fn purity_gate() {
+    let _g = shared();
     // two partials 60 Hz apart in one fast band (the band at 1.88 kHz, 105 Hz wide): the shaped
     // output's non-harmonic energy ≤ that of the band unshaped (Sine) + 3 dB. Reported: the same pair at
     // 1 kHz, where two fast bands 66 Hz wide each hold one partial and the other 13 dB down
@@ -823,6 +837,7 @@ fn purity_gate() {
 
 #[test]
 fn aliasing() {
+    let _g = shared();
     // Saw, `octave` 0 and +2: a note at 1 – 1.9 kHz, and two partials ~40 Hz apart at 1.9 kHz: nothing
     // above −70 dBc folds below 8 kHz
     let sr = SR as f64;
@@ -864,6 +879,7 @@ fn aliasing() {
 
 #[test]
 fn hold_and_floor() {
+    let _g = shared();
     // `compress` 100 %: a decaying E2 (T60 3 s) holds each of its first partials within 1.5 dB while it
     // is 10 dB over the floor; silence and touch noise under `thresh` stay under −90 dBFS
     let sr = SR as f64;
@@ -902,6 +918,7 @@ fn hold_and_floor() {
 
 #[test]
 fn switches_do_not_click() {
+    let _g = shared();
     // `engine` both ways, and the structural changes, on a held note (gfx-bench's step measure)
     let sr = 48000.0f32;
     let mut worst = (f64::MIN, String::new());
@@ -917,6 +934,7 @@ fn switches_do_not_click() {
 
 #[test]
 fn mono_chord_takes_the_lowest_note() {
+    let _g = shared();
     // a strummed E5 power chord: Mono's voice plays E2 (multipitch's lowest confirmed note), never
     // later than 0.4 s
     let sr = SR as f64;
@@ -998,6 +1016,7 @@ fn spectral_null_hash() -> u64 {
 
 #[test]
 fn spectral_null_against_the_build_before_the_move() {
+    let _g = shared();
     let h = spectral_null_hash();
     println!("spectral null hash {h:#018x}");
     assert_eq!(h, SPECTRAL_NULL);
@@ -1045,6 +1064,7 @@ fn fnv_into(h: &mut u64, y: &[f32]) {
 /// gfx-polysynth renders bit for bit as before (the constant was taken on the build before it).
 #[test]
 fn renders_are_bit_identical_to_before_pitchjump_set_times() {
+    let _g = shared();
     let mut h = 0xcbf29ce484222325u64;
     for sr in [48000.0f32, 96000.0] {
         let x = legato_line_for_null(sr as f64, 5.0);
@@ -1058,3 +1078,111 @@ fn renders_are_bit_identical_to_before_pitchjump_set_times() {
 }
 
 const SET_TIMES_HASH: u64 = 0x65f3bda0729091f4;
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// "Synth brass": Spectral, the saw, a filter envelope (trails on, `release` 200 ms).
+    const BRASS: [(&str, f32); 7] = [("engine", 0.0), ("wave", 0.0), ("attack", 30.0), ("filt_env", 36.0), ("fenv_att", 40.0), ("fenv_dec", 350.0), ("cutoff", 1200.0)];
+    /// "Synth brass" without its attacks (30 ms, the filter's 40 ms: woken from rest it plays them,
+    /// as on any new note).
+    const SAW: [(&str, f32); 5] = [("engine", 0.0), ("wave", 0.0), ("filt_env", 36.0), ("fenv_dec", 350.0), ("cutoff", 1200.0)];
+    /// "Synth bass from guitar": Mono, an octave down, glide.
+    const BASS: [(&str, f32); 7] = [("engine", 1.0), ("wave", 0.0), ("octave", -1.0), ("cutoff", 400.0), ("filt_env", 24.0), ("fenv_dec", 250.0), ("glide", 30.0)];
+
+    fn maker(scene: &'static [(&'static str, f32)], trails: bool) -> impl Fn(usize, &[(&str, f32)]) -> Polysynth {
+        move |block, extra| {
+            let mut e = Polysynth::new();
+            for &(k, v) in scene.iter().chain(&[("trails", if trails { 1.0 } else { 0.0 }), ("reso", 30.0)]).chain(extra) {
+                e.set_param(k, v);
+            }
+            e.prepare(kit::SR, block, 2);
+            e
+        }
+    }
+
+    fn mk_default(block: usize) -> Polysynth {
+        let mut e = Polysynth::new();
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        // trails off: the 10 ms crossfade; on: the synth's release (200 ms) first
+        let ms = kit::assert_bit_for_bit(&maker(&BRASS, false), &[("wave", 1.0), ("engine", 1.0), ("cutoff", 300.0)], 10.5);
+        eprintln!("polysynth, trails off: the input bit for bit {ms} ms after the switch");
+        let ms = kit::assert_bit_for_bit(&maker(&BRASS, true), &[("octave", 1.0), ("amp_mode", 1.0)], 201.0);
+        eprintln!("polysynth, trails on: the input bit for bit {ms} ms after the switch");
+        let ms = kit::assert_bit_for_bit(&maker(&BASS, true), &[("engine", 0.0)], 201.0);
+        eprintln!("polysynth mono, trails on: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("polysynth", &maker(&BRASS, true));
+        kit::assert_cheap("polysynth mono", &maker(&BASS, true));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        let x = kit::held_note(96000, 110.0);
+        for (name, scene) in [("saw", &SAW[..]), ("bass", &BASS[..])] {
+            let mk = maker(scene, false);
+            let (step, thump) = kit::onset(&mk, &x);
+            let own = kit::switches(&mk, &x, 64).thump_steady;
+            eprintln!("polysynth {name}: a note from silence: step {step:.4}, thump {thump:.5}");
+            let s = kit::assert_switches(name, &mk, &x, step.max(0.02), 1.25 * own.max(thump));
+            eprintln!("polysynth {name} worst: {s}");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 110.0);
+        for scene in [&BRASS, &BASS] {
+            // the defaults' trails: a −40 dBFS floor is heard, the synth releases over `release`
+            // (200 ms) when bypassed
+            let r = kit::assert_arrival_best("polysynth", &mk_default, scene, &x, &|e: &Polysynth| e.is_dormant(), 200.0, 200.0);
+            eprintln!("polysynth arrival: {r:?}");
+        }
+    }
+
+    /// gfx-bench's un-bypass step (HF above 10 kHz in the 100 ms after the switch, 1 kHz sine): woken
+    /// from rest, the synth's first note is a new note, its HF that of a note after a silence (the
+    /// filter envelope's attack); exempt in gfx-bench, held here to the onset's figure.
+    #[test]
+    fn unbypass_hf_is_the_onsets() {
+        let _g = shared();
+        for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
+            let mk = |sr| {
+                let mut e = Polysynth::new();
+                e.prepare(sr, 512, 1);
+                e
+            };
+            let on = kit::unbypass_hf(&mk, sr, true);
+            let d = kit::unbypass_hf(&mk, sr, false);
+            eprintln!("polysynth {sr}: un-bypass {d:.1} dB, onset {on:.1} dB re peak");
+            assert!(d <= on.max(-50.0) + 1.0, "{sr}: un-bypass {d:.1} dB vs onset {on:.1}");
+        }
+    }
+}

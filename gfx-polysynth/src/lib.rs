@@ -148,6 +148,9 @@ const XFADE_MS: f64 = 20.0;
 const ENGINE_MS: f64 = 30.0;
 /// Bypass without trails, and the dry's return to unity (ms).
 const BYPASS_MS: f64 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 /// The voice's fade-in at the handover (ms).
 const VOICE_FADE_MS: f64 = 10.0;
 /// The voice's frequency is smoothed by two one-poles of this (ms): the tracker's loop jitters by
@@ -690,6 +693,17 @@ pub struct Polysynth {
     m_state: f32,
     m_note: f32,
     out_env: f64,
+    /// Bypassed and settled (the dry at unity, the synth's release over): nothing runs, the buffers
+    /// are left as they are. Left when the bypass is switched off: the synth restarts from rest on the
+    /// current settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no structural crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter was set since the last rest.
+    dirty: bool,
 }
 
 impl Default for Polysynth {
@@ -785,6 +799,10 @@ impl Polysynth {
             m_state: 0.0,
             m_note: 0.0,
             out_env: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
         }
     }
 
@@ -1036,17 +1054,8 @@ impl Polysynth {
         let mono = self.mono_engine();
         let since_pick = self.onset_at.map_or(f64::INFINITY, |t| (now - t) as f64 / sr);
 
-        // ---- bypass
-        let bypass = self.b(p::BYPASS);
-        if bypass != self.byp {
-            self.byp = bypass;
-            let len = if bypass && self.b(p::TRAILS) { v[p::RELEASE] as f64 * 1e-3 } else { BYPASS_MS * 1e-3 };
-            self.byp_step = 1.0 / (len * sr).max(1.0);
-            if bypass {
-                self.release_voices();
-                self.adsr.gate_off();
-            }
-        }
+        // ---- bypass (switched per sample: `switch_bypass`)
+        let bypass = self.byp;
 
         // ---- a pick: envelopes restart, the voice releases, the core goes to the fast bank
         if std::mem::take(&mut self.pick_flag) && !bypass {
@@ -1135,8 +1144,11 @@ impl Polysynth {
             }
         }
 
-        // ---- the core's settings for its coming ticks
-        self.structural();
+        // ---- the core's settings for its coming ticks (no structural crossfade starts on the way to
+        // bypass: it lands on wake)
+        if !bypass {
+            self.structural();
+        }
         let pw = (self.pw.value() as f64 * 0.01).clamp(0.05, 0.95);
         let ca = coefs(self.wave_a, pw);
         let cb = coefs(self.wave_b, pw);
@@ -1181,37 +1193,42 @@ impl Polysynth {
     #[inline]
     fn tick(&mut self, x: f32) -> [f32; 2] {
         let sr = self.sr as f64;
-        // ---- smoothed parameters
-        let cutoff = self.cutoff.next() as f64;
-        let reso = self.reso.next() * 0.01;
-        let filt_env = self.filt_env.next() as f64;
-        let synth_db = self.synth.next() as f64;
-        self.dry.next();
-        let pw = (self.pw.next() as f64 * 0.01).clamp(0.05, 0.95);
-        let sub = self.sub.next() as f64 * 0.01;
-        let detune = self.detune.next() as f64;
-        let att_s = self.attack.next() as f64 * 1e-3;
-        let comp = (self.compress.next() as f64 * 0.01).clamp(0.0, 1.0);
+        // ---- smoothed parameters (they hold on the way to bypass: what moves lands on wake)
+        let hold = self.byp;
+        let ne = |e: &mut ExpSmoother| if hold { e.value() } else { e.next() };
+        let no = |o: &mut OnePole| if hold { o.value() } else { o.next() };
+        let cutoff = ne(&mut self.cutoff) as f64;
+        let reso = ne(&mut self.reso) * 0.01;
+        let filt_env = ne(&mut self.filt_env) as f64;
+        let synth_db = ne(&mut self.synth) as f64;
+        ne(&mut self.dry);
+        let pw = (ne(&mut self.pw) as f64 * 0.01).clamp(0.05, 0.95);
+        let sub = ne(&mut self.sub) as f64 * 0.01;
+        let detune = ne(&mut self.detune) as f64;
+        let att_s = ne(&mut self.attack) as f64 * 1e-3;
+        let comp = (ne(&mut self.compress) as f64 * 0.01).clamp(0.0, 1.0);
         // the drive's dB through a further 30 ms: a 24 dB move of the tanh in the EXP ramp's 5 ms swept
         // the saturated harmonics (−33 dB of HF at the bench's step)
-        let d_target = (self.drive.next() * 0.24).max(0.0) as f64;
+        let d_target = (ne(&mut self.drive) * 0.24).max(0.0) as f64;
         self.drive_lp += (d_target - self.drive_lp) * self.drive_a;
         if (self.drive_lp - d_target).abs() < 1e-4 {
             self.drive_lp = d_target;
         }
         let drive_db = self.drive_lp as f32;
-        let fdec_s = self.fenv_dec.next() as f64 * 1e-3;
-        let glide_s = self.glide.next() as f64 * 1e-3;
-        let noise = self.noise.next() as f64 * 0.01;
-        let key = self.key_track.next() as f64 * 0.01;
-        let _residue = self.residue.next();
-        let spread = (self.spread.next() as f64 * 0.01).clamp(0.0, 1.0);
-        let sus = (self.sustain.next() as f64 * 0.01).clamp(0.0, 1.0);
+        let fdec_s = ne(&mut self.fenv_dec) as f64 * 1e-3;
+        let glide_s = ne(&mut self.glide) as f64 * 1e-3;
+        let noise = no(&mut self.noise) as f64 * 0.01;
+        let key = no(&mut self.key_track) as f64 * 0.01;
+        let _residue = no(&mut self.residue);
+        let spread = (no(&mut self.spread) as f64 * 0.01).clamp(0.0, 1.0);
+        let sus = (no(&mut self.sustain) as f64 * 0.01).clamp(0.0, 1.0);
         let mono = self.mono_engine();
-        // ---- structural fades
-        self.eng_x = if mono { (self.eng_x + self.estep).min(1.0) } else { (self.eng_x - self.estep).max(0.0) };
-        let gate_mode = idx(self.v[p::AMP_MODE], 2) == 1;
-        self.amp_x = if gate_mode { (self.amp_x + self.xstep).min(1.0) } else { (self.amp_x - self.xstep).max(0.0) };
+        // ---- structural fades (held on the way to bypass)
+        if !hold {
+            self.eng_x = if mono { (self.eng_x + self.estep).min(1.0) } else { (self.eng_x - self.estep).max(0.0) };
+            let gate_mode = idx(self.v[p::AMP_MODE], 2) == 1;
+            self.amp_x = if gate_mode { (self.amp_x + self.xstep).min(1.0) } else { (self.amp_x - self.xstep).max(0.0) };
+        }
         if self.wave_x > 0.0 {
             self.wave_x += self.xstep;
             if self.wave_x >= 1.0 {
@@ -1465,6 +1482,113 @@ impl Effect for Polysynth {
     }
 
     fn reset(&mut self) {
+        self.restart();
+        self.virgin = true;
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        self.dirty = true;
+        self.set_value(id, value);
+    }
+
+    fn meter(&self, id: &str) -> Option<f32> {
+        match id {
+            "state" => Some(self.m_state),
+            "note" => Some(self.m_note),
+            _ => None,
+        }
+    }
+
+    fn latency(&self) -> usize {
+        0
+    }
+
+    fn process(&mut self, buffers: &mut [&mut [f32]]) {
+        let nch = buffers.len().min(self.nch.max(1));
+        if nch == 0 {
+            return;
+        }
+        let n = buffers[0].len();
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.b(p::BYPASS) {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                return;
+            }
+            // switched on: from rest on the current settings; the dry glides to `dry` and the synth in
+            // (10 ms)
+            self.restart();
+            self.byp_x = 1.0;
+            self.byp_synth = 0.0;
+        }
+        for i in 0..n {
+            let pk = buffers[..nch].iter().map(|b| b[i].abs()).fold(0.0f32, f32::max);
+            if self.b(p::BYPASS) != self.byp {
+                self.switch_bypass();
+                if self.virgin {
+                    // only silence so far: the bypass switches at once
+                    self.byp_x = if self.byp { 1.0 } else { 0.0 };
+                    self.byp_synth = 1.0 - self.byp_x;
+                }
+            }
+            // ---- the bypass settled (the dry at unity, the synth's release over): dormant from this
+            // sample on (block-size independent)
+            if self.byp && self.b(p::BYPASS) && self.byp_x >= 1.0 && self.byp_synth <= 0.0 {
+                self.dormant = true;
+                self.m_state = 0.0;
+                self.m_note = 0.0;
+                self.virgin = self.virgin && quiet(buffers, i);
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: what a patch sets lands at once
+                if self.dirty {
+                    self.restart();
+                }
+                self.heard = pk >= QUIET;
+            }
+            let x = if nch == 2 { 0.5 * (buffers[0][i] + buffers[1][i]) } else { buffers[0][i] };
+            let dry = self.dry_gain();
+            let y = self.tick(x);
+            if nch == 2 {
+                buffers[0][i] = buffers[0][i] * dry + y[0];
+                buffers[1][i] = buffers[1][i] * dry + y[1];
+            } else {
+                buffers[0][i] = buffers[0][i] * dry + y[0];
+            }
+        }
+    }
+}
+
+impl Polysynth {
+    /// The bypass switched: the dry's and the synth's ramps (the synth releases over `release` with
+    /// `trails`), the voices and the envelope released. Per sample (until 0.1.0 on the 1 ms tick).
+    fn switch_bypass(&mut self) {
+        let bypass = self.b(p::BYPASS);
+        if bypass != self.byp {
+            self.byp = bypass;
+            let len = if bypass && self.b(p::TRAILS) { self.v[p::RELEASE] as f64 * 1e-3 } else { BYPASS_MS * 1e-3 };
+            self.byp_step = 1.0 / (len * self.sr as f64).max(1.0);
+            if bypass {
+                self.release_voices();
+                self.adsr.gate_off();
+            }
+        }
+    }
+
+    /// Bypassed and settled: nothing runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Everything from rest on the current settings (reset, leaving the dormant bypass, a patch landing
+    /// before any signal): the knobs and the structure at once.
+    fn restart(&mut self) {
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
         let v = self.v;
         for (i, e) in [
             (p::CUTOFF, &mut self.cutoff),
@@ -1552,7 +1676,7 @@ impl Effect for Polysynth {
         self.core.reset();
     }
 
-    fn set_param(&mut self, id: &str, value: f32) {
+    fn set_value(&mut self, id: &str, value: f32) {
         let Some(i) = PARAMS.iter().position(|p| p.id == id) else {
             return;
         };
@@ -1584,39 +1708,6 @@ impl Effect for Polysynth {
         }
     }
 
-    fn meter(&self, id: &str) -> Option<f32> {
-        match id {
-            "state" => Some(self.m_state),
-            "note" => Some(self.m_note),
-            _ => None,
-        }
-    }
-
-    fn latency(&self) -> usize {
-        0
-    }
-
-    fn process(&mut self, buffers: &mut [&mut [f32]]) {
-        let nch = buffers.len().min(self.nch.max(1));
-        if nch == 0 {
-            return;
-        }
-        let n = buffers[0].len();
-        for i in 0..n {
-            let x = if nch == 2 { 0.5 * (buffers[0][i] + buffers[1][i]) } else { buffers[0][i] };
-            let dry = self.dry_gain();
-            let y = self.tick(x);
-            if nch == 2 {
-                buffers[0][i] = buffers[0][i] * dry + y[0];
-                buffers[1][i] = buffers[1][i] * dry + y[1];
-            } else {
-                buffers[0][i] = buffers[0][i] * dry + y[0];
-            }
-        }
-    }
-}
-
-impl Polysynth {
     /// The dry's gain for the coming sample (`dry`, −60 = off; unity when bypassed).
     #[inline]
     fn dry_gain(&self) -> f32 {
