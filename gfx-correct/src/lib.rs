@@ -21,7 +21,8 @@
 //!   unvoiced sound, formants kept (α = 1) unless `formant_keep` is off (α = r).
 //!
 //! Setup changes (`fastmode`, `register`): 10 ms fade-out, engines reset, new latency, fade-in.
-//! `bypass`: the input delayed by the reported latency, 10 ms crossfade. Real-time safe, deterministic,
+//! `bypass`: the input delayed by the reported latency, 10 ms crossfade; settled, only the dry delay
+//! lines run (README "Dormant bypass"). Real-time safe, deterministic,
 //! block-size independent.
 
 #![allow(clippy::needless_range_loop)]
@@ -142,6 +143,14 @@ const MAX_CH: usize = 2;
 /// Setup and bypass fades (s).
 const SETUP_FADE_S: f32 = 0.010;
 const BYPASS_FADE_S: f32 = 0.010;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Studio's unheard warm-up past the latency after a wake (ms; Live needs none). Surveyed
+/// (`wake_survey`, held 110 Hz note transposed a quarter-tone): Studio's grains, restarted from rest,
+/// thump 2.3 × the switch to bypass below 20 Hz with none (the pedal that ran all along: ≤ 1.0 × at
+/// any instant), 2.3 × at +5 ms, 3.6 × at +10, 1.1 × at +20, 1.3 × at +30. Live: ≤ 0.26 × at 0 – 30.
+const WAKE_MS: f32 = 20.0;
 
 #[inline]
 fn idx(v: f32, n: usize) -> usize {
@@ -280,6 +289,19 @@ pub struct Correct {
     // meters
     note_m: f32,
     error_m: f32,
+    /// Bypassed and settled: only the dry delay lines run (the latency kept).
+    dormant: bool,
+    /// Something other than silence came in since reset: until then what a patch sets lands at once.
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Samples the wake holds the bypass on the delayed input while the engines, restarted from rest,
+    /// fill their history (the latency) and the tracker reads the voice.
+    wake_hold: usize,
+    /// Studio's unheard warm-up past the latency (ms). Public for the survey test.
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl Default for Correct {
@@ -339,6 +361,57 @@ impl Correct {
             a30: 1.0,
             note_m: 0.0,
             error_m: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: true,
+            dirty: false,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
+        }
+    }
+
+    /// Bypassed and settled: only the dry delay lines run (test witness).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// What a patch sets lands at once: the smoothed knobs on their targets, a `fastmode` / `register`
+    /// change without its fades (the latency moves at once).
+    fn land(&mut self) {
+        self.corr_s = self.v[p::CORR].clamp(0.0, 1.0) as f64;
+        self.vib_s = (self.v[p::VIBRATO] as f64 * 0.01).clamp(0.0, 2.0);
+        self.off_s = self.v[p::OFFSET].clamp(-2.0, 2.0) as f64;
+        if self.setup_pending || self.want_live() != self.act_live || self.want_register() != self.act_register {
+            self.apply_setup();
+        }
+        self.setup_pending = false;
+        self.setup_g = 1.0;
+        self.dirty = false;
+    }
+
+    /// The wake: what changed meanwhile lands at once, the tracker and the engines restart from rest;
+    /// the bypass stays on the delayed input until their history is whole (the latency), in Studio
+    /// [`WAKE_MS`] more, then fades (10 ms).
+    fn wake(&mut self) {
+        self.land();
+        self.apply_setup();
+        let extra = if self.act_live { 0 } else { (self.wake_ms * 0.001 * self.sr).round() as usize };
+        self.wake_hold = self.latency + extra;
+        self.dormant = false;
+    }
+
+    /// Dormant: the input delayed by the latency, through the dry delay lines; nothing else runs.
+    fn delay_only(&mut self, buffers: &mut [&mut [f32]], nch: usize, from: usize) {
+        if self.virgin {
+            self.virgin = buffers[..nch].iter().all(|b| b[from..].iter().all(|v| v.abs() < QUIET));
+        }
+        let lat = self.latency;
+        for c in 0..nch {
+            let d = &mut self.dry[c];
+            for v in buffers[c][from..].iter_mut() {
+                d.push(*v);
+                *v = d.tap(lat);
+            }
         }
     }
 
@@ -769,8 +842,42 @@ impl Correct {
         let vib_t = (self.v[p::VIBRATO] as f64 * 0.01).clamp(0.0, 2.0);
         let off_t = self.v[p::OFFSET].clamp(-2.0, 2.0) as f64;
         let keep = self.v[p::FORMANT_KEEP] >= 0.5;
+        if self.dormant {
+            if byp_target == 1.0 {
+                // a `fastmode` / `register` change while dormant lands at once (the latency moves)
+                if self.want_live() != self.act_live || self.want_register() != self.act_register {
+                    self.apply_setup();
+                }
+                self.delay_only(buffers, nch, 0);
+                return;
+            }
+            // switched on: restart from rest; the bypass fades after the warm-up
+            self.wake();
+        }
+        if !self.heard && self.dirty {
+            // nothing heard yet: a patch lands at once
+            self.land();
+        }
         let mask = self.tr.mask();
         for i in 0..n {
+            if !self.heard || self.virgin {
+                let mut pk = 0.0f32;
+                for c in 0..nch {
+                    pk = pk.max(buffers[c][i].abs());
+                }
+                self.heard = self.heard || pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+                if self.virgin {
+                    // only silence so far: the bypass switches at once
+                    self.bypass_g = byp_target;
+                }
+            }
+            if byp_target == 1.0 && self.bypass_g == 1.0 && !self.setup_pending && self.setup_g == 1.0 && self.wake_hold == 0 {
+                // bypassed and settled: from here on only the dry delay lines
+                self.dormant = true;
+                self.delay_only(buffers, nch, i);
+                return;
+            }
             // setup changes: fade out, reconfigure, fade in
             if !self.setup_pending && (self.want_live() != self.act_live || self.want_register() != self.act_register) {
                 self.setup_pending = true;
@@ -848,7 +955,9 @@ impl Correct {
                 }
             }
             // bypass: the input delayed by the latency
-            if self.bypass_g < byp_target {
+            if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+            } else if self.bypass_g < byp_target {
                 self.bypass_g = (self.bypass_g + byp_step).min(byp_target);
             } else if self.bypass_g > byp_target {
                 self.bypass_g = (self.bypass_g - byp_step).max(byp_target);
@@ -902,10 +1011,18 @@ impl Effect for Correct {
         self.corr_s = self.v[p::CORR].clamp(0.0, 1.0) as f64;
         self.vib_s = (self.v[p::VIBRATO] as f64 * 0.01).clamp(0.0, 2.0);
         self.off_s = self.v[p::OFFSET].clamp(-2.0, 2.0) as f64;
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
+        self.wake_hold = 0;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
         let Some(i) = PARAMS.iter().position(|pi| pi.id == id) else { return };
+        if self.v[i] != value {
+            self.dirty = true;
+        }
         self.v[i] = value;
         match i {
             p::KEY | p::SCALE => self.update_allowed(),
