@@ -27,6 +27,8 @@ pub mod vnd_tables;
 pub mod plugin;
 
 #[cfg(test)]
+mod dormant_kit;
+#[cfg(test)]
 mod tests;
 
 use decorr::{Allpass, Velvet, VelvetBands};
@@ -35,7 +37,7 @@ use gfx_dsp::delay::{DelayLine, Interp};
 use gfx_dsp::exp_smooth::ExpSmoother;
 use gfx_dsp::onset::Strength;
 use gfx_dsp::pitch::CenteredShifter;
-use gfx_dsp::smooth::OnePole;
+use gfx_dsp::smooth::{LinearRamp, OnePole};
 use gfx_dsp::stereo::{self, Correlation, FoldMeter};
 use gfx_dsp::svf::{Svf, SvfMode};
 use gfx_dsp::util::one_pole_coef;
@@ -103,6 +105,13 @@ const SHIFT_CENTRE_MS: f32 = 3.0;
 /// The Allpass generator's own delay for the duck's hold (ms).
 const ALLPASS_HOLD_MS: f32 = 3.0;
 const BW_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// Leaving the dormant bypass with the Haas crossover in use: it runs unheard this long (ms).
+const WAKE_MS: f32 = 10.0;
+/// The bypass crossfade, linear (until 0.8.6 a 20 ms one-pole snapping at 1e-6: 276 ms).
+const BYPASS_MS: f32 = 20.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
 /// The Haas crossover never goes below this (Hz): `bass_keep` 0 bypasses it instead.
 const TWIN_MIN_HZ: f32 = 5.0;
 
@@ -143,7 +152,7 @@ pub struct Widener {
     level: OnePole,
     bass: OnePole,
     hcut: OnePole,
-    bypass: OnePole,
+    bypass: LinearRamp,
     listen: [OnePole; 3],
     /// the filters' frequencies as last applied
     bass_set: f32,
@@ -181,6 +190,23 @@ pub struct Widener {
     dirty: bool,
     /// what the slots in use need: (Comb, Double, Classic)
     act: (bool, bool, bool),
+    /// Bypassed and settled: only the meters run (on the input), the buffers are left as they are.
+    dormant: bool,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// structure and the knobs land at once (no crossfade, no glide).
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once too.
+    virgin: bool,
+    /// Woken from the dormant bypass: the transient detector warms up before it may duck.
+    wake_blind: bool,
+    /// … for at least this many samples (1 ms: a zero crossing is not the detector settled).
+    wake_min: u32,
+    /// Leaving the dormant bypass with the Haas crossover in use: samples it runs unheard (the bypass
+    /// held at 1) before the crossfade, its all-pass charging on the signal.
+    wake_hold: u32,
+    /// Tests: the hold in ms.
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl Default for Widener {
@@ -215,7 +241,7 @@ impl Widener {
             level: OnePole::new(20.0, 1.0, 1e-7),
             bass: OnePole::new(30.0, v[p::BASS_KEEP], 0.01),
             hcut: OnePole::new(30.0, v[p::HIGH_CUT], 0.1),
-            bypass: OnePole::new(20.0, 0.0, 1e-6),
+            bypass: LinearRamp::new(BYPASS_MS, 0.0),
             listen: [OnePole::new(10.0, 1.0, 1e-6), OnePole::new(10.0, 0.0, 1e-6), OnePole::new(10.0, 0.0, 1e-6)],
             bass_set: f32::NAN,
             hcut_set: f32::NAN,
@@ -245,6 +271,13 @@ impl Widener {
             fold: FoldMeter::new(300.0),
             dirty: true,
             act: (false, false, false),
+            dormant: false,
+            heard: false,
+            virgin: false,
+            wake_blind: false,
+            wake_min: 0,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
         }
     }
 
@@ -371,6 +404,79 @@ impl Widener {
         self.act = (self.any_mode(mode::COMB), self.any_mode(mode::DOUBLE), self.any_classic());
     }
 
+    /// Dormant: the correlation meter reads the input from sample `from` on (what it reads bypassed);
+    /// the fold meter sits at its floor (the fold is the dry's), set when going dormant.
+    fn dormant_meters(&mut self, buffers: &[&mut [f32]], from: usize) {
+        let n = buffers[0].len();
+        for i in from..n {
+            let (l, r) = if buffers.len() > 1 { (buffers[0][i], buffers[1][i]) } else { (buffers[0][i], buffers[0][i]) };
+            if self.virgin {
+                self.virgin = l.abs() < QUIET && r.abs() < QUIET;
+            }
+            self.corr.push(l, r);
+        }
+    }
+
+    /// Tests: bypassed and settled, nothing but the meters runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every smoother onto its target (the bypass too when `with_bypass`).
+    fn settle_controls(&mut self, with_bypass: bool) {
+        for e in [&mut self.amount, &mut self.width, &mut self.balance, &mut self.rotate, &mut self.cents] {
+            e.reset();
+        }
+        for o in [&mut self.transient, &mut self.level, &mut self.bass, &mut self.hcut] {
+            o.settle();
+        }
+        if with_bypass {
+            self.bypass.settle();
+        }
+        self.listen.iter_mut().for_each(|o| o.settle());
+    }
+
+    /// Everything from rest on the current settings (the meters excepted).
+    fn restart(&mut self) {
+        self.hist.reset();
+        self.bands.reset();
+        for s in [&mut self.src_hp, &mut self.gen_lp, &mut self.mid_lp] {
+            s.reset();
+        }
+        self.gen_hp.iter_mut().chain(self.mid_hp.iter_mut()).for_each(|s| s.reset());
+        self.twin.reset();
+        self.bass_set = f32::NAN;
+        self.hcut_set = f32::NAN;
+        let (bk, hc) = (self.bass.value(), self.hcut.value());
+        self.apply_bass(bk);
+        if bk > 0.0 {
+            self.twin.set_freq_now(bk.max(TWIN_MIN_HZ));
+        }
+        self.apply_hcut(hc);
+        let rot = self.rotate.value();
+        self.rot_set = rot;
+        self.rot_cs = if rot == 0.0 { (1.0, 0.0) } else { (rot.to_radians().cos(), rot.to_radians().sin()) };
+        self.slots = [Slot::default(), Slot::default()];
+        self.shifters.iter_mut().for_each(|s| s.reset());
+        self.cur = 0;
+        let key = self.target_key();
+        self.load(0, key);
+        self.fading = false;
+        self.fade = 1.0;
+        self.dirty = false;
+        self.refresh();
+        let h = self.heads_target();
+        self.heads = [h, h];
+        self.heads_xf = 1.0;
+        self.strength.reset();
+        self.duck_env = 0.0;
+        self.duck_hold = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.wake_blind = false;
+        self.wake_hold = 0;
+    }
+
     fn any_mode(&self, m: usize) -> bool {
         let c = |s: &Slot| s.key.is_some_and(|k| k.mode == m);
         c(&self.slots[self.cur]) || (self.fading && c(&self.slots[1 - self.cur]))
@@ -383,9 +489,52 @@ impl Widener {
         }
         let n = buffers[0].len();
         let ms = self.sr * 0.001;
+        // ---- dormant bypass: the meters read the input, the buffers are left as they are
+        if self.dormant {
+            if self.bypass.target() == 1.0 {
+                self.dormant_meters(buffers, 0);
+                self.clock += n as u64;
+                return;
+            }
+            // switched on: what changed while bypassed lands at once, from rest; the bypass glides
+            // from 1 to 0 as usual
+            self.settle_controls(false);
+            self.restart();
+            self.wake_blind = true;
+            self.wake_min = ms as u32;
+            if self.act.0 && self.act.2 && self.bass_set > 0.0 {
+                self.wake_hold = (self.wake_ms * ms) as u32;
+            }
+        }
         for i in 0..n {
-            // structure: a new key fades in once the current fade is over
-            if !self.fading && self.dirty {
+            let (xl, xr) = if nch > 1 { (buffers[0][i], buffers[1][i]) } else { (buffers[0][i], buffers[0][i]) };
+            if self.virgin {
+                self.bypass.settle();
+                self.virgin = xl.abs() < QUIET && xr.abs() < QUIET;
+            }
+            let to_bypass = self.bypass.target() == 1.0;
+            // ---- the bypass settled at 1: dormant from this sample on (block-size independent)
+            if to_bypass && self.bypass.is_settled() {
+                self.settle_controls(false);
+                self.fading = false;
+                self.fade = 1.0;
+                self.dormant = true;
+                self.fold.reset();
+                self.dormant_meters(buffers, i);
+                self.clock += (n - i) as u64;
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the structure and the knobs land at once (a patch loading)
+                self.settle_controls(false);
+                if !to_bypass && (self.dirty || self.slots[self.cur].key != Some(self.target_key())) {
+                    self.restart();
+                }
+                self.heard = xl.abs() >= QUIET || xr.abs() >= QUIET;
+            }
+            // structure: a new key fades in once the current fade is over (not on the way to bypass:
+            // it lands on the wake)
+            if !self.fading && self.dirty && !to_bypass {
                 let key = self.target_key();
                 if self.slots[self.cur].key != Some(key) {
                     let other = 1 - self.cur;
@@ -398,20 +547,34 @@ impl Widener {
                     self.dirty = false;
                 }
             }
-            let (xl, xr) = if nch > 1 { (buffers[0][i], buffers[1][i]) } else { (buffers[0][i], buffers[0][i]) };
             let (m, s_in) = stereo::to_ms(xl, xr);
             self.hist.push(m);
             self.bands.push(m);
 
-            // smoothers
-            let a = self.amount.next() * 0.01;
-            let w = self.width.next() * 0.01;
-            let b = self.balance.next() * 0.01;
-            let rot = self.rotate.next();
-            let tr = self.transient.next() * 0.01;
-            let lvl = self.level.next();
-            let bk = self.bass.next();
-            let hc = self.hcut.next();
+            // smoothers (frozen on the way to bypass: what moves then lands on the wake)
+            let (a, w, b, rot, tr, lvl, bk, hc) = if to_bypass {
+                (
+                    self.amount.value() * 0.01,
+                    self.width.value() * 0.01,
+                    self.balance.value() * 0.01,
+                    self.rotate.value(),
+                    self.transient.value() * 0.01,
+                    self.level.value(),
+                    self.bass.value(),
+                    self.hcut.value(),
+                )
+            } else {
+                (
+                    self.amount.next() * 0.01,
+                    self.width.next() * 0.01,
+                    self.balance.next() * 0.01,
+                    self.rotate.next(),
+                    self.transient.next() * 0.01,
+                    self.level.next(),
+                    self.bass.next(),
+                    self.hcut.next(),
+                )
+            };
             self.apply_bass(bk);
             self.apply_hcut(hc);
             if rot != self.rot_set {
@@ -425,7 +588,17 @@ impl Widener {
             // switched on mid-signal it starts from silence: the first ms read as an onset, under
             // the 20 ms ramp of `transient`
             let o = if tr > 0.0 || self.transient.target() > 0.0 {
-                self.strength.next(m)
+                let o = self.strength.next(m);
+                if self.wake_blind {
+                    // woken from the dormant bypass on a held note: the detector starts from
+                    // silence and would read the wake as an onset; it is not one (≈ 40 ms, until
+                    // the detector reads 0)
+                    self.wake_min = self.wake_min.saturating_sub(1);
+                    self.wake_blind = o > 0.0 || self.wake_min > 0;
+                    0.0
+                } else {
+                    o
+                }
             } else {
                 if self.duck_env != 0.0 || self.strength.value() != 0.0 {
                     self.strength.reset();
@@ -463,11 +636,11 @@ impl Widener {
             }
             let mut dbl = (0.0, 0.0);
             if double {
-                let c = self.cents.next() as f64 / 100.0;
+                let c = if to_bypass { self.cents.value() } else { self.cents.next() } as f64 / 100.0;
                 self.shifters[0].set_semitones(c);
                 self.shifters[1].set_semitones(-c);
                 dbl = (self.shifters[0].process(md), self.shifters[1].process(md));
-            } else {
+            } else if !to_bypass {
                 self.cents.next();
             }
             let haas_on = comb && classic && self.bass_set > 0.0;
@@ -520,8 +693,14 @@ impl Widener {
                 r *= lvl;
             }
 
-            // bypass (20 ms crossfade)
-            let k = self.bypass.next();
+            // bypass (20 ms linear crossfade); `listen` auditions the effect, so it is crossfaded too
+            let k = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                self.bypass.value()
+            } else {
+                self.bypass.next()
+            };
+            let (wl, wr) = (l, r);
             let gain_ref = if k == 0.0 {
                 lvl
             } else {
@@ -551,13 +730,24 @@ impl Widener {
                     buffers[0][i] = l;
                     buffers[1][i] = r;
                 } else {
-                    let sd = 0.5 * (l - r);
-                    buffers[0][i] = ws * l + wm * f + wd * sd;
-                    buffers[1][i] = ws * r + wm * f + wd * sd;
+                    // the audition of the effect's output, then the bypass crossfade
+                    let (fw, sd) = (0.5 * (wl + wr), 0.5 * (wl - wr));
+                    let (ol, or) = (ws * wl + wm * fw + wd * sd, ws * wr + wm * fw + wd * sd);
+                    buffers[0][i] = if k == 0.0 { ol } else { ol + k * (xl - ol) };
+                    buffers[1][i] = if k == 0.0 { or } else { or + k * (xr - or) };
                 }
             } else {
                 // one channel: the fold (Stereo and Mono), or the side
-                buffers[0][i] = if wd == 0.0 { f } else { (ws + wm) * f + wd * 0.5 * (l - r) };
+                buffers[0][i] = if wd == 0.0 {
+                    f
+                } else {
+                    let o = (ws + wm) * 0.5 * (wl + wr) + wd * 0.5 * (wl - wr);
+                    if k == 0.0 {
+                        o
+                    } else {
+                        o + k * (xl - o)
+                    }
+                };
             }
             self.clock += 1;
         }
@@ -574,9 +764,10 @@ impl Effect for Widener {
         for e in [&mut self.amount, &mut self.width, &mut self.balance, &mut self.rotate, &mut self.cents] {
             e.prepare(sample_rate);
         }
-        for o in [&mut self.transient, &mut self.level, &mut self.bass, &mut self.hcut, &mut self.bypass] {
+        for o in [&mut self.transient, &mut self.level, &mut self.bass, &mut self.hcut] {
             o.prepare(sample_rate);
         }
+        self.bypass.prepare(sample_rate);
         self.listen.iter_mut().for_each(|o| o.prepare(sample_rate));
         let max = (0.041 * sample_rate) as usize + 16;
         self.hist.prepare(max);
@@ -594,46 +785,9 @@ impl Effect for Widener {
     }
 
     fn reset(&mut self) {
-        for e in [&mut self.amount, &mut self.width, &mut self.balance, &mut self.rotate, &mut self.cents] {
-            e.reset();
-        }
-        for o in [&mut self.transient, &mut self.level, &mut self.bass, &mut self.hcut, &mut self.bypass] {
-            o.settle();
-        }
-        self.listen.iter_mut().for_each(|o| o.settle());
-        self.hist.reset();
-        self.bands.reset();
-        for s in [&mut self.src_hp, &mut self.gen_lp, &mut self.mid_lp] {
-            s.reset();
-        }
-        self.gen_hp.iter_mut().chain(self.mid_hp.iter_mut()).for_each(|s| s.reset());
-        self.twin.reset();
-        self.bass_set = f32::NAN;
-        self.hcut_set = f32::NAN;
-        let (bk, hc) = (self.bass.value(), self.hcut.value());
-        self.apply_bass(bk);
-        if bk > 0.0 {
-            self.twin.set_freq_now(bk.max(TWIN_MIN_HZ));
-        }
-        self.apply_hcut(hc);
-        let rot = self.rotate.value();
-        self.rot_set = rot;
-        self.rot_cs = if rot == 0.0 { (1.0, 0.0) } else { (rot.to_radians().cos(), rot.to_radians().sin()) };
-        self.slots = [Slot::default(), Slot::default()];
-        self.shifters.iter_mut().for_each(|s| s.reset());
-        self.cur = 0;
-        let key = self.target_key();
-        self.load(0, key);
-        self.fading = false;
-        self.fade = 1.0;
-        self.dirty = false;
-        self.refresh();
-        let h = self.heads_target();
-        self.heads = [h, h];
-        self.heads_xf = 1.0;
-        self.strength.reset();
-        self.duck_env = 0.0;
-        self.duck_hold = 0;
+        self.settle_controls(true);
+        self.restart();
+        self.virgin = true;
         self.corr.reset();
         self.fold.reset();
         self.clock = 0;

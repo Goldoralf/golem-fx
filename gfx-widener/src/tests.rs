@@ -764,3 +764,88 @@ fn cpu_per_mode() {
         eprintln!("{name}: {:.1} ns / stereo frame", t.elapsed().as_secs_f64() * 1e9 / n as f64);
     }
 }
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+use crate::BYPASS_MS;
+
+/// Double, Classic, 12 cents, the transient duck: every generator path that holds state.
+const WIDE: [(&str, f32); 6] = [("mode", 3.0), ("mono_law", 1.0), ("amount", 80.0), ("cents", 12.0), ("bass_keep", 200.0), ("transient", 40.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> Widener {
+    let mut w = Widener::new();
+    for &(k, v) in set {
+        w.set_param(k, v);
+    }
+    w.prepare(48000.0, block, 2);
+    w
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    // a structure and a knob move while bypassed; `listen` Mono too (the audition is bypassed with
+    // the rest)
+    let ev = [(4800, "mode", 0.0), (9600, "amount", 20.0), (12000, "listen", 1.0)];
+    dk::bit_for_bit(make, &WIDE, &ev, (BYPASS_MS * 48.0) as usize, 0);
+    let mut set = WIDE.to_vec();
+    set.push(("listen", 2.0));
+    dk::bit_for_bit(make, &set, &[], (BYPASS_MS * 48.0) as usize, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    dk::cost(make, &WIDE);
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let x = dk::held_note(96000);
+    let velvet: [(&str, f32); 4] = [("mode", 0.0), ("amount", 80.0), ("bass_keep", 200.0), ("transient", 40.0)];
+    let comb: [(&str, f32); 3] = [("mode", 2.0), ("mono_law", 1.0), ("amount", 80.0)];
+    let double: [(&str, f32); 4] = [("mode", 3.0), ("amount", 80.0), ("cents", 12.0), ("bass_keep", 200.0)];
+    for (set, beats) in [(&velvet[..], false), (&[("mode", 1.0)][..], false), (&comb[..], false), (&double[..], true), (&WIDE[..], true)] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            // the generators restart from empty lines under the 20 ms crossfade: no step over the
+            // steady one, no thump; the transient duck does not read the wake as an onset
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            // (the Haas crossover charges 10 ms unheard: −54 dBFS, under the switch to bypass's −53)
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady), "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            // width back within 40 ms; Double's voices beat (≈ 1 Hz at 110 Hz and 12 cents) from
+            // their restart's phase: against a fresh start there
+            let heard = if beats { w.heard_fresh_ms } else { w.heard_ms };
+            if set.len() != WIDE.len() {
+                assert!(heard.is_some_and(|ms| ms <= 40.0), "{w:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    // structure + knobs + bypass together; on: the structure lands at once (no crossfade)
+    let r = dk::arrival_check(make, &WIDE, BYPASS_MS as f64, 3.0, Widener::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    let mut w = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = WIDE.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut w, &x, &x, 64, &ev);
+    assert!(!w.fading && w.slots[w.cur].key == Some(w.target_key()), "a crossfade started on arrival");
+    assert!(w.amount.is_settled() && w.amount.value() == 80.0, "the knobs glided on arrival");
+}
+
+
+#[test]
+#[ignore = "diagnostics: the Haas wake hold's length against the un-bypass thump"]
+fn wake_hold_survey() {
+    let x = dk::held_note(96000);
+    for ms in [0.0, 5.0, 10.0, 15.0, 20.0, 30.0] {
+        let mut w = make(&[("mode", 2.0), ("mono_law", 1.0), ("amount", 80.0), ("bypass", 1.0)], 64);
+        w.wake_ms = ms;
+        let (yu, _, _) = dk::render2(&mut w, &x, &x, 64, &[(48000, "bypass", 0.0)]);
+        let (ju, dcu) = dk::transition(&yu, 48000);
+        eprintln!("hold {ms} ms: step {ju:.4}, thump {dcu:.5}");
+    }
+}
