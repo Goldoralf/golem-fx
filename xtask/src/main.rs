@@ -18,11 +18,29 @@ use std::process::Command;
 use std::{env, fs, io};
 
 fn main() -> nih_plug_xtask::Result<()> {
+    not_nested()?;
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("dist") {
         return dist(&args[1..]);
     }
     nih_plug_xtask::main()
+}
+
+/// nih-plug's bundler takes for the workspace the outermost ancestor holding a Cargo.toml: from a
+/// checkout nested in another (a git worktree under .claude/worktrees/ of the main checkout) it
+/// would build and bundle the OUTER checkout's sources, silently. Refuse instead.
+fn not_nested() -> nih_plug_xtask::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask sits in the workspace");
+    let outer = root.ancestors().filter(|d| d.join("Cargo.toml").exists()).last().unwrap_or(root);
+    if outer != root {
+        return fail(format!(
+            "this checkout ({}) is nested inside another workspace ({}): nih-plug's bundler would build that one. \
+             Use a checkout outside it (git worktree add /elsewhere ...).",
+            root.display(),
+            outer.display()
+        ));
+    }
+    Ok(())
 }
 
 fn fail<T>(message: String) -> nih_plug_xtask::Result<T> {
