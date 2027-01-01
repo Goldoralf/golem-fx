@@ -39,6 +39,13 @@ pub mod plugin;
 /// The line holds 8 s.
 const MAX_S: f64 = 8.0;
 const CTRL: u32 = 32;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with trails, the repeats are gone once the loops' output has stayed under this (−120
+/// dBFS: under any converter's floor) for the longest read (twice the head, reverse windows) + 10 ms:
+/// all the lines hold has passed a head.
+const TAIL_GONE: f32 = 1e-6;
 const TAU: f64 = std::f64::consts::TAU;
 
 /// `time` options in quarter notes, catalogue order first; the last one is Free.
@@ -224,6 +231,9 @@ struct Loop {
     swell_g: f32,
     env_fast: f32,
     env_slow: f32,
+    /// Samples written since the line last started from rest without being cleared (a wake): older
+    /// samples read as 0 (no 8 s memset on the audio thread). Infinite after a `reset`'s clear.
+    valid: f64,
 }
 
 impl Loop {
@@ -254,11 +264,19 @@ impl Loop {
             swell_g: 1.0,
             env_fast: 0.0,
             env_slow: 0.0,
+            valid: f64::INFINITY,
         }
     }
 
     fn reset(&mut self, d: f64) {
         self.line.reset();
+        self.restart(d);
+        self.valid = f64::INFINITY;
+    }
+
+    /// `reset` without clearing the line: what it holds reads as 0 until written again.
+    fn restart(&mut self, d: f64) {
+        self.valid = 0.0;
         self.head_a = d;
         self.head_b = d;
         self.xf = 1.0;
@@ -308,7 +326,9 @@ pub struct Delay {
     sweep: OnePole,
     width: OnePole,
     ratio: OnePole,
-    dry_g: OnePole,
+    /// the dry: 1, or 0 with `kill_dry` while playing; 10 ms linear (until 0.8.6 a 5 ms one-pole
+    /// snapping at 1e-6: 69 ms to the input on a bypass with `kill_dry`)
+    dry_g: LinearRamp,
     hold_g: OnePole,
     /// the shifters fade in and out on their target (off = exactly 0 st / 50 %), never on the glide
     pitch_amt: OnePole,
@@ -331,8 +351,18 @@ pub struct Delay {
     drift_t: f64,
     rng: Rng,
     was_on: bool,
-    /// Bypassed with trails off and faded; the lines are cleared each time it changes.
-    stale: bool,
+    /// Bypassed and settled (trails: the repeats rung out too): nothing runs, the buffers are left
+    /// as they are (output = input).
+    dormant: bool,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs and the structure land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once (and a trail of silence is no trail).
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
+    /// Bypassed with trails: samples the loops' output has stayed under `TAIL_GONE`.
+    quiet: u32,
     /// the loop colour's group delay at low frequencies (samples): the read heads come that much
     /// earlier, so the repeats land on the beat
     comp_d: f64,
@@ -366,7 +396,7 @@ impl Delay {
             sweep: OnePole::new(30.0, v[p::SWEEP], 1e-4),
             width: OnePole::new(30.0, v[p::WIDTH], 1e-4),
             ratio: OnePole::new(50.0, v[p::RATIO], 1e-6),
-            dry_g: OnePole::new(5.0, 1.0, 1e-6),
+            dry_g: LinearRamp::new(10.0, 1.0),
             hold_g: OnePole::new(20.0, 0.0, 1e-6),
             pitch_amt: OnePole::new(20.0, 0.0, 1e-6),
             shift_amt: OnePole::new(20.0, 0.0, 1e-6),
@@ -387,7 +417,11 @@ impl Delay {
             drift_t: 0.0,
             rng: Rng::new(0xDE1A),
             was_on: true,
-            stale: false,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            moved: false,
+            quiet: 0,
             comp_d: 0.0,
             ctrl: 0,
             clock: 0,
@@ -456,8 +490,12 @@ impl Delay {
             || (idx(v[p::DIRECTION], 2) == 1) != self.reverse;
         if structural {
             self.pending = true;
-            self.gate.set_target(0.0);
+            // bypassed, the structure lands on the wake (the trail is not dipped)
+            if v[p::BYPASS] < 0.5 {
+                self.gate.set_target(0.0);
+            }
         }
+        self.moved = true;
         self.s = s;
     }
 
@@ -511,6 +549,7 @@ impl Delay {
         let glides = self.glides();
         let l = &mut self.lp_[k];
         l.line.push(write);
+        l.valid += 1.0;
         // time: glide (the head slews) or crossfade (two heads)
         if glides {
             l.glide_d = target + (l.glide_d - target) * glide_k;
@@ -529,7 +568,15 @@ impl Delay {
             }
         }
         let comp = self.comp_d;
-        let read = |l: &Loop, d: f64| l.line.read((d - comp + mod_d).clamp(4.0, l.line.max_delay() as f64 - 4.0), Interp::Lagrange3);
+        let read = |l: &Loop, d: f64| {
+            let d = (d - comp + mod_d).clamp(4.0, l.line.max_delay() as f64 - 4.0);
+            // after a wake, what the line held before reads as silence
+            if d + 3.0 > l.valid {
+                0.0
+            } else {
+                l.line.read(d, Interp::Lagrange3)
+            }
+        };
         let mut y = 0.0f32;
         if reverse {
             // each repeat plays its window backwards; two grains half a window apart, sin² faded
@@ -614,12 +661,77 @@ impl Delay {
         out
     }
 
+    /// Tests: bypassed and settled, nothing runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// The knobs onto their targets (not the bypass's ramps).
+    fn settle_controls(&mut self) {
+        let v = self.s.v;
+        for (i, e) in [(p::FEEDBACK, &mut self.feedback), (p::MIX, &mut self.mix), (p::TIME_MS, &mut self.time_ms), (p::HIGH_CUT, &mut self.high_cut), (p::DUCK, &mut self.duck)] {
+            e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
+        }
+        for o in [&mut self.low_cut, &mut self.drive, &mut self.modu, &mut self.diffusion, &mut self.pitch, &mut self.shift, &mut self.age, &mut self.sweep, &mut self.width, &mut self.ratio, &mut self.hold_g, &mut self.pitch_amt, &mut self.shift_amt] {
+            o.settle();
+        }
+        self.moved = false;
+    }
+
+    /// From rest on the current settings, the lines not cleared (they read as silence until
+    /// written again), the structure applied.
+    fn restart(&mut self) {
+        self.settle_controls();
+        self.apply_structure();
+        self.pending = false;
+        self.gate.set_immediate(1.0);
+        let t = self.target_samples();
+        for l in self.lp_.iter_mut() {
+            l.restart(t);
+        }
+        if self.stereo == 3 {
+            let tr = (t * self.s.v[p::RATIO] as f64).min(MAX_S * self.sr as f64 - 8.0);
+            self.lp_[1].restart(tr);
+        }
+        self.duck_env.reset();
+        self.duck_gr = 1.0;
+        self.wow_ph = 0.0;
+        self.flutter_ph = 0.0;
+        self.sweep_ph = 0.0;
+        self.drift = 0.0;
+        self.rng.reset();
+        self.drift_t = 0.0;
+        self.ctrl = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.quiet = 0;
+    }
+
     pub fn process_block(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(2);
         let n = buffers.first().map_or(0, |b| b.len());
         let sr = self.sr as f64;
         let on = self.s.v[p::BYPASS] < 0.5;
         let trails = self.s.v[p::TRAILS] >= 0.5;
+        // ---- dormant bypass: nothing runs, the buffers are left as they are (output = input)
+        if self.dormant {
+            if !on {
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|v| v.abs() < QUIET));
+                self.clock += n as u64;
+                return;
+            }
+            // switched on: from rest on the current settings; the input fades in (5 ms)
+            self.restart();
+        }
+        if on && self.pending && self.gate.target() == 1.0 {
+            // a structure that changed while bypassed, the trail still ringing: now, through the gate
+            self.gate.set_target(0.0);
+        }
+        // trails: the longest read of the lines (reverse reads twice the head) + 10 ms
+        let tail_n = {
+            let d = self.lp_.iter().map(|l| l.head_a.max(l.head_b).max(l.glide_d)).fold(0.0f64, f64::max);
+            (2.0 * d + 0.01 * sr) as u32 + 16
+        };
         if on != self.was_on {
             self.in_g.set_target(if on { 1.0 } else { 0.0 });
             self.wet_g.set_target(if on || trails { 1.0 } else { 0.0 });
@@ -628,6 +740,45 @@ impl Delay {
         let swell_ms = self.s.v[p::SWELL];
         let duck_th = self.s.v[p::DUCK_THRESH];
         for i in 0..n {
+            let x0 = buffers[0][i];
+            let x1 = if nch > 1 { buffers[1][i] } else { x0 };
+            let loud = x0.abs() >= QUIET || x1.abs() >= QUIET;
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once, and there is no trail
+                self.in_g.settle();
+                self.wet_g.settle();
+                self.dry_g.settle();
+                if self.pending {
+                    self.apply_structure();
+                    self.pending = false;
+                }
+                self.gate.set_immediate(1.0);
+                self.virgin = !loud;
+                if !on {
+                    self.quiet = tail_n;
+                }
+            }
+            // ---- bypassed and settled (with trails, the repeats rung out): dormant from this sample
+            if !on
+                && self.in_g.is_settled()
+                && self.dry_g.is_settled()
+                && self.wet_g.is_settled()
+                // trails off, a structural dip in flight is moot: the structure lands on the wake
+                && (self.wet_g.value() == 0.0 || (self.gate.is_settled() && self.quiet >= tail_n))
+            {
+                self.dormant = true;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|v| v.abs() < QUIET));
+                self.clock += (n - i) as u64;
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs and the structure land at once (a patch loading), the
+                // loops restarted on them
+                if self.moved && on {
+                    self.restart();
+                }
+                self.heard = loud;
+            }
             self.clock += 1;
             let target0 = self.target_samples();
             if self.ctrl == 0 {
@@ -643,37 +794,56 @@ impl Delay {
                 self.gate.set_target(1.0);
             }
             let gs = 0.5 - 0.5 * (std::f32::consts::PI * g).cos();
-            let fb = self.feedback.next() * 0.01;
-            let mix = self.mix.next() * 0.01;
-            self.time_ms.next();
-            self.high_cut.next();
-            let duck_db = self.duck.next();
-            for o in [&mut self.low_cut, &mut self.sweep] {
-                o.next();
-            }
-            let drive = self.drive.next() * 0.01;
-            let modu = self.modu.next() as f64 * 0.01;
-            let diff = self.diffusion.next() * 0.01;
-            let pitch = self.pitch.next();
-            let shift = (self.shift.next() - 50.0) / 50.0;
-            let age = self.age.next() * 0.01;
-            let pitch_a = self.pitch_amt.next();
-            let shift_a = self.shift_amt.next();
-            let width = self.width.next() * 0.01;
-            let ratio = self.ratio.next() as f64;
+            // the knobs (frozen on the way to bypass: what moves lands on the wake)
+            let (fb, mix, duck_db, drive, modu, diff, pitch, shift, age, pitch_a, shift_a, width, ratio, hold) = if on {
+                let fb = self.feedback.next() * 0.01;
+                let mix = self.mix.next() * 0.01;
+                self.time_ms.next();
+                self.high_cut.next();
+                let duck_db = self.duck.next();
+                for o in [&mut self.low_cut, &mut self.sweep] {
+                    o.next();
+                }
+                (
+                    fb,
+                    mix,
+                    duck_db,
+                    self.drive.next() * 0.01,
+                    self.modu.next() as f64 * 0.01,
+                    self.diffusion.next() * 0.01,
+                    self.pitch.next(),
+                    (self.shift.next() - 50.0) / 50.0,
+                    self.age.next() * 0.01,
+                    self.pitch_amt.next(),
+                    self.shift_amt.next(),
+                    self.width.next() * 0.01,
+                    self.ratio.next() as f64,
+                    self.hold_g.next(),
+                )
+            } else {
+                (
+                    self.feedback.value() * 0.01,
+                    self.mix.value() * 0.01,
+                    self.duck.value(),
+                    self.drive.value() * 0.01,
+                    self.modu.value() as f64 * 0.01,
+                    self.diffusion.value() * 0.01,
+                    self.pitch.value(),
+                    (self.shift.value() - 50.0) / 50.0,
+                    self.age.value() * 0.01,
+                    self.pitch_amt.value(),
+                    self.shift_amt.value(),
+                    self.width.value() * 0.01,
+                    self.ratio.value() as f64,
+                    self.hold_g.value(),
+                )
+            };
             let dry_g = self.dry_g.next();
-            let hold = self.hold_g.next();
             let in_g = self.in_g.next() * (1.0 - hold);
             let wet_g = self.wet_g.next();
-            // trails off: the line is cleared when the fade ends and when the bypass ends (until 0.8.3 it was
-            // cleared on every sample in between: 16× real time)
-            if (wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails) != self.stale {
-                self.stale = !self.stale;
-                let t = self.target_samples();
-                for l in self.lp_.iter_mut() {
-                    l.reset(t);
-                }
-            }
+            // trails off: once the fade ends the pedal is dormant; the lines restart (read as silence)
+            // on the wake (0.8.3 cleared them when the fade ended and when the bypass ended, until
+            // then on every sample in between: 16× real time)
             // frequency shift: ±50 Hz, log law
             let shift_hz = shift.signum() as f64 * (50f64.powf(shift.abs() as f64) - 1.0) * 50.0 / 49.0;
             // modulation: the model's own at 50 %, none at 0, twice at 100 % (deterministic)
@@ -696,8 +866,6 @@ impl Delay {
             let glide_k = (-1.0 / (self.s.v[p::GLIDE_MS].max(10.0) as f64 * 0.001 * sr)).exp();
             let xf_step = 1.0 / (self.s.v[p::GLIDE_MS].max(10.0) as f64 * 0.001 * sr);
             // input: ducking detector, swell, routing
-            let x0 = buffers[0][i];
-            let x1 = if nch > 1 { buffers[1][i] } else { x0 };
             let mono = 0.5 * (x0 + x1);
             let e = self.duck_env.next(mono.abs().max(x0.abs()).max(x1.abs()));
             let edb = 20.0 * e.max(1e-6).log10();
@@ -746,6 +914,9 @@ impl Delay {
             // width (M/S, wet only), mix (wet level, dry at unity), ducking, trails
             let mid = 0.5 * (wl + wr);
             let side = 0.5 * (wl - wr) * width;
+            if !on {
+                self.quiet = if wl.abs().max(wr.abs()) < TAIL_GONE { self.quiet.saturating_add(1) } else { 0 };
+            }
             let k = mix * self.duck_gr * wet_g * gs;
             let (ol, or) = (x0 * dry_g + (mid + side) * k, x1 * dry_g + (mid - side) * k);
             buffers[0][i] = if nch > 1 { ol } else { 0.5 * (ol + or) };
@@ -774,10 +945,10 @@ impl Effect for Delay {
         for e in [&mut self.feedback, &mut self.mix, &mut self.time_ms, &mut self.high_cut, &mut self.duck] {
             e.prepare(sample_rate);
         }
-        for o in [&mut self.low_cut, &mut self.drive, &mut self.modu, &mut self.diffusion, &mut self.pitch, &mut self.shift, &mut self.age, &mut self.sweep, &mut self.width, &mut self.ratio, &mut self.dry_g, &mut self.hold_g, &mut self.pitch_amt, &mut self.shift_amt] {
+        for o in [&mut self.low_cut, &mut self.drive, &mut self.modu, &mut self.diffusion, &mut self.pitch, &mut self.shift, &mut self.age, &mut self.sweep, &mut self.width, &mut self.ratio, &mut self.hold_g, &mut self.pitch_amt, &mut self.shift_amt] {
             o.prepare(sample_rate);
         }
-        for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate] {
+        for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate, &mut self.dry_g] {
             r.prepare(sample_rate);
         }
         self.duck_env.prepare(sample_rate);
@@ -794,15 +965,20 @@ impl Effect for Delay {
         for (i, e) in [(p::FEEDBACK, &mut self.feedback), (p::MIX, &mut self.mix), (p::TIME_MS, &mut self.time_ms), (p::HIGH_CUT, &mut self.high_cut), (p::DUCK, &mut self.duck)] {
             e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
         }
-        for o in [&mut self.low_cut, &mut self.drive, &mut self.modu, &mut self.diffusion, &mut self.pitch, &mut self.shift, &mut self.age, &mut self.sweep, &mut self.width, &mut self.ratio, &mut self.dry_g, &mut self.hold_g, &mut self.pitch_amt, &mut self.shift_amt] {
+        for o in [&mut self.low_cut, &mut self.drive, &mut self.modu, &mut self.diffusion, &mut self.pitch, &mut self.shift, &mut self.age, &mut self.sweep, &mut self.width, &mut self.ratio, &mut self.hold_g, &mut self.pitch_amt, &mut self.shift_amt] {
             o.settle();
         }
+        self.dry_g.settle();
         self.apply_structure();
         self.pending = false;
         self.gate.set_immediate(1.0);
         let on = v[p::BYPASS] < 0.5;
         self.was_on = on;
-        self.stale = false;
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.moved = false;
+        self.quiet = 0;
         self.in_g.set_immediate(if on { 1.0 } else { 0.0 });
         self.wet_g.set_immediate(if on || v[p::TRAILS] >= 0.5 { 1.0 } else { 0.0 });
         let t = self.target_samples();
@@ -841,5 +1017,7 @@ impl Effect for Delay {
     }
 }
 
+#[cfg(test)]
+mod dormant_kit;
 #[cfg(test)]
 mod tests;

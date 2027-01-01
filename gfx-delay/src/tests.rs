@@ -198,3 +198,109 @@ fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
     let pk = l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(pk < 1e-4, "an old tail after the bypass: {pk}");
 }
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Dotted quarter cascade (factory): Digital, 1/4, Dotted + Quarter, Ping-Pong; trails off unless asked.
+const CASCADE: [(&str, f32); 9] = [("model", 0.0), ("time", 1.0), ("taps", 4.0), ("feedback", 35.0), ("mix", 40.0), ("stereo", 2.0), ("high_cut", 7000.0), ("low_cut", 150.0), ("trails", 0.0)];
+/// Echoplex single repeat with `kill_dry` (Tape, 330 ms, 100 %).
+const KILL: [(&str, f32); 6] = [("model", 1.0), ("time", 9.0), ("time_ms", 330.0), ("mix", 100.0), ("kill_dry", 1.0), ("trails", 0.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> Delay {
+    let mut e = Delay::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e.reset();
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let ev = [(4800, "model", 1.0), (9600, "time_ms", 900.0), (12000, "stereo", 3.0)];
+    dk::bit_for_bit(make, &CASCADE, &ev, 960, 0);
+    dk::bit_for_bit(make, &KILL, &ev, 960, 0);
+    // trails on: dormant once the repeats have rung out (35 % feedback, 1/4 at 120: ≈ 6 s)
+    let mut t = CASCADE.to_vec();
+    t[8].1 = 1.0;
+    dk::bit_for_bit(make, &t, &[], 48000 * 8, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    dk::cost(make, &CASCADE);
+    dk::cost(make, &KILL);
+}
+
+#[test]
+fn trails_then_dormant() {
+    // trails on: the repeats ring out on their own, then dormant; woken, nothing of before
+    for (fb, model) in [(35.0, 0.0), (60.0, 1.0), (10.0, 2.0)] {
+        let mut set = CASCADE.to_vec();
+        set[8].1 = 1.0;
+        set[3].1 = fb;
+        set[0].1 = model;
+        let mut e = make(&set, 128);
+        let x = dk::pink(48000, 0.2, 3);
+        dk::render2(&mut e, &x, &x, 128, &[]);
+        e.set_param("bypass", 1.0);
+        let z = vec![0.0f32; 48000 * 30];
+        let mut at = None;
+        for (k, c) in z.chunks(128).enumerate() {
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            e.process(&mut [&mut a, &mut b]);
+            if e.is_dormant() && at.is_none() {
+                at = Some(k * 128);
+                break;
+            }
+        }
+        let ms = at.map(|k| k as f64 / 48.0);
+        eprintln!("feedback {fb} %, model {model}, trails: dormant {ms:?} ms after the bypass");
+        assert!(ms.is_some(), "never dormant");
+        e.set_param("bypass", 0.0);
+        let (a, b, _) = dk::render2(&mut e, &z[..96000], &z[..96000], 128, &[]);
+        let pk = a.iter().chain(&b).fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(pk < 1e-6, "an old repeat came back: {pk}");
+    }
+    // held or self-oscillating: it never rings out, never dormant (by design)
+    let mut set = CASCADE.to_vec();
+    set[8].1 = 1.0;
+    set[3].1 = 110.0;
+    let mut e = make(&set, 128);
+    let x = dk::pink(48000, 0.2, 3);
+    dk::render2(&mut e, &x, &x, 128, &[]);
+    e.set_param("bypass", 1.0);
+    let z = vec![0.0f32; 48000 * 5];
+    dk::render2(&mut e, &z, &z, 128, &[]);
+    assert!(!e.is_dormant());
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let x = dk::held_note(96000);
+    for set in [&CASCADE[..], &KILL[..], &[("trails", 0.0)][..], &[("trails", 1.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            // from rest: the input fades in (5 ms), the first repeat a head later
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let r = dk::arrival_check(make, &CASCADE, 20.0, 3.0, Delay::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the preset set after prepare, before the guitar: at once, no structural dip, no glide of the head
+    let mut e = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = KILL.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(!e.pending && e.gate.is_settled() && e.gate.value() == 1.0, "a structural dip on arrival");
+    assert!((e.current_samples() - 0.33 * 48000.0).abs() < 1.0 && e.mix.value() == 100.0, "a glide on arrival: {}", e.current_samples());
+}
