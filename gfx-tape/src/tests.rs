@@ -651,3 +651,54 @@ fn stereo_links() {
     t.process(&mut [&mut c, &mut d]);
     assert!(c.iter().chain(d.iter()).all(|v| v.is_finite()));
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's tape: cassette, wow and flutter, wear, dropouts, hiss in Follow.
+    const SCENE: [(&str, f32); 6] = [("model", 2.0), ("wow", 0.4), ("flutter", 0.2), ("wear", 30.0), ("dropouts", 20.0), ("input", 9.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Tape {
+        let mut t = Tape::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            t.set_param(k, v);
+        }
+        t.prepare(kit::SR, block, 2);
+        t
+    }
+
+    fn mk_default(block: usize) -> Tape {
+        let mut t = Tape::new();
+        t.prepare(kit::SR, block, 2);
+        t
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        // until v0.1.0 never: the one-pole's `out + (x − out) · 1` is not x bit for bit
+        let ms = kit::assert_bit_for_bit(&mk, &[("model", 0.0), ("wow", 2.0)], 10.5);
+        eprintln!("tape: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("tape", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        // the machine restarts from rest (its 10 Hz DC block, the read head on an empty line): below
+        // 20 Hz 0.0035 against the switch to bypass's 0.0023, under gfx-fuzz's −48 dBFS
+        kit::assert_switches("tape", &mk, &x, 0.02, 0.004);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        kit::assert_arrival("tape", &mk_default, &SCENE, &x, &|t: &Tape| t.is_dormant(), 10.0, 300.0);
+    }
+}

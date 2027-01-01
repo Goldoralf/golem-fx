@@ -37,7 +37,7 @@ mod tests;
 use gfx_dsp::delay::{DelayLine, Interp};
 use gfx_dsp::exp_smooth::ExpSmoother;
 use gfx_dsp::oversample::Oversampler2x;
-use gfx_dsp::smooth::OnePole;
+use gfx_dsp::smooth::{LinearRamp, OnePole};
 use gfx_dsp::svf::{Svf, SvfMode};
 use gfx_dsp::tape::{level_loss_db, record_shelf, Shelf1, SpacingFilter, TapeSat};
 use gfx_dsp::transport::{Sync, TransportInfo};
@@ -48,6 +48,12 @@ use std::f64::consts::PI;
 use transport::{Knobs, Stage, Stop, Transport};
 
 pub const NP: usize = 32;
+
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// The bypass crossfade (ms), linear.
+const BYPASS_MS: f32 = 10.0;
 
 pub static PARAMS: [ParamInfo; NP] = [
     ParamInfo::float("input", "Record", -12.0, 24.0, 6.0).with_exp(),
@@ -335,7 +341,18 @@ pub struct Tape {
     mech: OnePole,
     spread: OnePole,
     low_cut: OnePole,
-    byp: OnePole,
+    /// A 10 ms linear crossfade, exact at both ends (until v0.1.0 a 3.3 ms one-pole snapping at 1e-5,
+    /// 38 ms, and `out + (x − out) · 1` was not the input bit for bit).
+    byp: LinearRamp,
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the machine restarts from rest on the settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no dip across a model change).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
     designed: [f32; 6],
     dry_on: bool,
     wf: f32,
@@ -343,6 +360,66 @@ pub struct Tape {
     cut_w: [f32; 2],
     /// Tests only: the modulation noise off (it is part of the medium, never switched in use).
     pub no_mod_noise: bool,
+    /// A hiss calibration in progress (a configuration applied while playing).
+    cal: Option<HissCal>,
+}
+
+/// The hiss calibration (`Tape::hiss_norm`), a number of samples at a time.
+#[derive(Clone)]
+struct HissCal {
+    sh: Shelf1,
+    f: [Svf; 6],
+    on: [bool; 3],
+    i: usize,
+    n: usize,
+    e: f64,
+}
+
+impl HissCal {
+    fn new(t: &Tape, shape: Shelf1) -> Self {
+        let mut sh = shape;
+        sh.reset();
+        let (mut f, n) = match t.ch.first() {
+            Some(c0) => ([c0.lf.clone(), c0.contour.clone(), c0.bump.clone(), c0.dip.clone(), c0.hf[0].clone(), c0.hf[1].clone()], (0.25 * t.sr) as usize),
+            None => (std::array::from_fn(|_| Svf::new()), 0),
+        };
+        for x in f.iter_mut() {
+            x.reset();
+        }
+        Self { sh, f, on: [t.der.lf_edge.is_some(), t.der.bump_hz.is_some(), t.der.hf_edge.is_some()], i: 0, n, e: 0.0 }
+    }
+
+    /// `k` more samples; true when done.
+    fn step(&mut self, k: usize) -> bool {
+        let end = self.n.min(self.i.saturating_add(k));
+        let f = &mut self.f;
+        for i in self.i..end {
+            let mut y = self.sh.process(if i == 0 { 1.0 } else { 0.0 }) as f32;
+            if self.on[0] {
+                y = f[0].process(y);
+            }
+            if self.on[1] {
+                y = f[1].process(y);
+                y = f[2].process(y);
+                y = f[3].process(y);
+            }
+            if self.on[2] {
+                y = f[4].process(y);
+                y = f[5].process(y);
+            }
+            self.e += (y as f64).powi(2);
+        }
+        self.i = end;
+        end >= self.n
+    }
+
+    fn norm(&self) -> f64 {
+        if self.n == 0 {
+            1.0
+        } else {
+            1.0 / self.e.sqrt().max(1e-9)
+        }
+    }
 }
 
 impl Default for Tape {
@@ -421,12 +498,17 @@ impl Tape {
             mech: pole(p::MECH, 50.0),
             spread: pole(p::SPREAD, 200.0),
             low_cut: OnePole::new(30.0, 20.0, 1e-2),
-            byp: OnePole::new(10.0 / 3.0, 0.0, 1e-5),
+            byp: LinearRamp::new(BYPASS_MS, 0.0),
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
             designed: [f32::NAN; 6],
             dry_on: false,
             wf: 0.0,
             cut_w: [0.0; 2],
             no_mod_noise: false,
+            cal: None,
         }
     }
 
@@ -446,7 +528,7 @@ impl Tape {
         ]
     }
 
-    fn poles(&mut self) -> [(&mut OnePole, usize); 11] {
+    fn poles(&mut self) -> [(&mut OnePole, usize); 10] {
         [
             (&mut self.head_bump, p::HEAD_BUMP),
             (&mut self.azimuth, p::AZIMUTH),
@@ -458,7 +540,6 @@ impl Tape {
             (&mut self.mech, p::MECH),
             (&mut self.spread, p::SPREAD),
             (&mut self.low_cut, p::LOW_CUT),
-            (&mut self.byp, p::BYPASS),
         ]
     }
 
@@ -504,7 +585,8 @@ impl Tape {
     }
 
     /// Everything a configuration decides (allocation-free: called at a dip's bottom).
-    fn apply_config(&mut self) {
+    fn apply_config(&mut self, now: bool) {
+        let prev_norm = self.der.hiss_norm;
         let c = self.cfg;
         let m = &MODELS[c.model];
         let tape = m.kind == Kind::Tape;
@@ -552,39 +634,26 @@ impl Tape {
         self.transport.set_model(m, rv);
         self.designed = [f32::NAN; 6];
         self.design_filters();
-        self.der.hiss_norm = self.hiss_norm(shape);
+        if now {
+            self.der.hiss_norm = self.hiss_norm(shape);
+            self.cal = None;
+        } else {
+            // 0.25 s of impulse response through the playback filters (0.3 – 1 ms of work) spread
+            // over the next 250 samples: the previous calibration plays meanwhile (5 ms of hiss a
+            // fraction of a dB off, under a dip or before the signal)
+            self.der.hiss_norm = prev_norm;
+            self.cal = Some(HissCal::new(self, shape));
+        }
         self.update_gains();
         self.update_cache();
     }
 
-    /// RMS of unit white noise through the hiss shape and the band edges: the hiss's calibration.
+    /// RMS of unit white noise through the hiss shape and the band edges: the hiss's calibration, at
+    /// once (reset).
     fn hiss_norm(&self, shape: Shelf1) -> f64 {
-        let Some(c0) = self.ch.first() else { return 1.0 };
-        let mut sh = shape;
-        sh.reset();
-        let mut f = [c0.lf.clone(), c0.contour.clone(), c0.bump.clone(), c0.dip.clone(), c0.hf[0].clone(), c0.hf[1].clone()];
-        for x in f.iter_mut() {
-            x.reset();
-        }
-        let n = (0.25 * self.sr) as usize;
-        let mut e = 0.0;
-        for i in 0..n {
-            let mut y = sh.process(if i == 0 { 1.0 } else { 0.0 }) as f32;
-            if self.der.lf_edge.is_some() {
-                y = f[0].process(y);
-            }
-            if self.der.bump_hz.is_some() {
-                y = f[1].process(y);
-                y = f[2].process(y);
-                y = f[3].process(y);
-            }
-            if self.der.hf_edge.is_some() {
-                y = f[4].process(y);
-                y = f[5].process(y);
-            }
-            e += (y as f64).powi(2);
-        }
-        1.0 / e.sqrt().max(1e-9)
+        let mut c = HissCal::new(self, shape);
+        while !c.step(usize::MAX) {}
+        c.norm()
     }
 
     /// Band edges, head bump, bias sensitivity and cuts (keeping the filters' states).
@@ -693,7 +762,41 @@ impl Tape {
         }
     }
 
-    fn reset_audio(&mut self) {
+    /// Every smoother onto its target (not the bypass).
+    fn settle_knobs(&mut self) {
+        let v = self.v;
+        for (s, _) in self.exps() {
+            let t = s.target();
+            s.settle(t);
+        }
+        for (s, i) in self.poles() {
+            s.set_target(v[i]);
+            s.settle();
+        }
+    }
+
+    /// From rest on the current settings: the machine, its transport and its noises from their seeds
+    /// (reset, leaving the dormant bypass, a patch landing before any signal).
+    fn restart(&mut self, force: bool) {
+        self.ctl = 0;
+        let b = self.v[p::BIAS] as f64;
+        for c in self.ch.iter_mut() {
+            c.sat.set_bias(b);
+        }
+        self.reset_audio(force);
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every state from rest. The configuration is applied again when it changed or when `force`d
+    /// (reset): its hiss calibration plays 0.25 s of impulse response (≈ 0.8 ms), the wake skips it.
+    fn reset_audio(&mut self, force: bool) {
         for c in self.ch.iter_mut() {
             c.reset();
         }
@@ -713,10 +816,25 @@ impl Tape {
         self.grid_phase = 0.0;
         self.free_phase = 0.0;
         self.noise_fade = if self.v[p::NOISE] > 0.5 { 1.0 } else { 0.0 };
-        self.cfg = self.target_cfg();
+        let cfg = self.target_cfg();
         self.dip_gain = 1.0;
         self.dipping = false;
-        self.apply_config();
+        if force || cfg != self.cfg {
+            self.cfg = cfg;
+            self.apply_config(force);
+        } else {
+            // what the knobs drive outside the configuration (the per-sample path's `moving`)
+            let (bias, wear) = (self.bias.value() as f64, self.wear.value() as f64 / 100.0);
+            let isr = self.sr * (1 << self.stages) as f64;
+            let shellac = self.der.kind == Kind::Shellac;
+            for c in self.ch.iter_mut() {
+                c.sat.set_bias(bias);
+                c.disc.set(shellac, isr, wear);
+            }
+            self.design_filters();
+            self.update_gains();
+            self.update_cache();
+        }
         // the transport starts settled on its knobs
         let k = self.knobs();
         let need = self.line_needed(&k);
@@ -860,6 +978,7 @@ impl Effect for Tape {
         for (s, _) in self.poles() {
             s.prepare(sample_rate);
         }
+        self.byp.prepare(sample_rate);
         self.reset();
     }
 
@@ -869,16 +988,12 @@ impl Effect for Tape {
             s.settle(v[i]);
             s.reset();
         }
-        for (s, i) in self.poles() {
-            s.set_target(v[i]);
-            s.settle();
-        }
+        self.settle_knobs();
+        self.byp.set_target(if v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 });
+        self.byp.settle();
         self.now = 0;
-        self.ctl = 0;
-        for c in self.ch.iter_mut() {
-            c.sat.set_bias(v[p::BIAS] as f64);
-        }
-        self.reset_audio();
+        self.restart(true);
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -887,6 +1002,11 @@ impl Effect for Tape {
         let v = value.clamp(q.min, q.max);
         self.v[i] = v;
         let now = self.now;
+        self.dirty = true;
+        if i == p::BYPASS {
+            self.byp.set_target(if v > 0.5 { 1.0 } else { 0.0 });
+            return;
+        }
         for (s, k) in self.exps() {
             if k == i {
                 s.set_target(v, now);
@@ -911,6 +1031,19 @@ impl Effect for Tape {
             return;
         }
         let n = buffers[0].len();
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.byp.target() == 1.0 {
+                self.now += n as u64;
+                self.virgin = self.virgin && quiet(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the machine starts from rest; the
+            // bypass glides 1 → 0 (10 ms)
+            self.settle_knobs();
+            self.restart(false);
+        }
         let sr = self.sr;
         // a mono input on 2 / 2 (spread and azimuth at 0) computes once
         let linked = nch == 2 && self.v[p::SPREAD] == 0.0 && self.spread.value() == 0.0 && self.v[p::AZIMUTH] == 0.0 && self.azimuth.value() == 0.0 && buffers[0] == buffers[1];
@@ -929,23 +1062,57 @@ impl Effect for Tape {
         let dt = 1.0 / sr;
         let leak = 1.0 - 2.0 * PI * LEAK_HZ / sr;
         for i in 0..n {
+            let pk = buffers[..nch].iter().map(|b| b[i].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                self.byp.settle();
+            }
+            // ---- the bypass settled at 1: dormant from this sample on (block-size independent)
+            if self.byp.target() == 1.0 && self.byp.is_settled() {
+                self.dormant = true;
+                self.now += (n - i) as u64;
+                self.virgin = self.virgin && quiet(buffers, i);
+                if linked {
+                    self.ch1_stale = true;
+                }
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: a patch's knobs and model land at once (no glide, no dip)
+                if self.dirty {
+                    self.settle_knobs();
+                    self.restart(false);
+                }
+                self.heard = pk >= QUIET;
+            }
+            // on the way to bypass the knobs hold and no dip starts (what moves lands on wake)
+            let hold = self.byp.target() == 1.0;
             // ---- controls
             let mut moving = false;
             for (s, _) in self.exps() {
-                if !s.is_settled() {
+                if !hold && !s.is_settled() {
                     s.next();
                     moving = true;
                 }
             }
             for (s, _) in self.poles() {
-                if !s.is_settled() {
+                if !hold && !s.is_settled() {
                     s.next();
                     moving = true;
                 }
             }
 
+            // ---- a hiss calibration in progress: 48 of its samples per host sample
+            if let Some(c) = self.cal.as_mut() {
+                if c.step(48) {
+                    self.der.hiss_norm = c.norm();
+                    self.cal = None;
+                    self.update_cache();
+                }
+            }
+
             // ---- structure: dip the wet across a change of model, speed, formula, NR or ALC
-            let tcfg = self.target_cfg();
+            let tcfg = if hold { self.cfg } else { self.target_cfg() };
             if !self.dipping && tcfg != self.cfg {
                 self.dipping = true;
             }
@@ -961,7 +1128,7 @@ impl Effect for Tape {
                             c.disc.reset();
                             c.comp.reset();
                         }
-                        self.apply_config();
+                        self.apply_config(false);
                     }
                 } else {
                     self.dip_gain += step;
@@ -1106,7 +1273,7 @@ impl Effect for Tape {
             let (in_g, out_g) = (self.in_g, self.out_g * self.level_g);
             let mix = (self.mix.value() / 100.0) as f64;
             let dip = self.dip_gain;
-            let byp = self.byp.value();
+            let byp = self.byp.next();
             let stop = self.stop;
             let (line_on, b_line, d0) = (self.line_on, self.byp_line, self.d0);
             let dry_on = self.dry_on;
@@ -1203,7 +1370,13 @@ impl Effect for Tape {
                     wet
                 };
                 let out = out as f32;
-                buffers[k][i] = if byp > 0.0 { out + (x - out) * byp } else { out };
+                buffers[k][i] = if byp == 0.0 {
+                    out
+                } else if byp == 1.0 {
+                    x
+                } else {
+                    out + (x - out) * byp
+                };
             }
             if linked {
                 buffers[1][i] = buffers[0][i];
