@@ -416,3 +416,14 @@ pub fn assert_arrival_best<E: Effect>(
     }
     out
 }
+
+/// A note starting from silence through the pedal on (block 64, stereo, `x` mono on both channels):
+/// (largest sample step over its first 20 ms, peak below 20 Hz over 200 ms), [`transition`]'s figures
+/// at the onset. What any note after a silence does: the floor an un-bypass from rest is held to.
+pub fn onset<E: Effect>(mk: &Maker<'_, E>, x: &[f32]) -> (f64, f64) {
+    let t0 = 48000 / 64 * 64;
+    let xs: Vec<f32> = (0..x.len()).map(|i| if i < t0 { 0.0 } else { x[i - t0] }).collect();
+    let mut e = mk(64, &[]);
+    let (y, _, _) = render2(&mut e, &xs, &xs, 64, &[]);
+    transition(&y, t0, SR as f64)
+}
