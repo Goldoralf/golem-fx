@@ -890,3 +890,84 @@ fn cpu_report() {
         eprintln!("CPU {name}: {ns:.0} ns / sample mono");
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's grit: soft clip low, hard clip low mid, fold high, drive, quality on.
+    const SCENE: [(&str, f32); 8] = [("lo_m1", 1.0), ("lo_v1", 40.0), ("lm_m1", 2.0), ("lm_v1", 60.0), ("hi_m1", 6.0), ("hi_v1", 30.0), ("drive", 30.0), ("quality", 1.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Grit {
+        let mut g = Grit::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            g.set_param(k, v);
+        }
+        g.prepare(kit::SR, block, 2);
+        g
+    }
+
+    fn mk_default(block: usize) -> Grit {
+        let mut g = Grit::new();
+        g.prepare(kit::SR, block, 2);
+        g
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("quality", 0.0), ("lo_v1", 90.0)], 10.5);
+        eprintln!("grit: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("grit", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        // the engine restarts from rest: its 5 Hz DC blocks and crossovers leave a sub-20 Hz residue of
+        // −42 dBFS at most under a −10 dBFS note (measured 0.0066; the switch to bypass 0.0020)
+        kit::assert_switches("grit", &mk, &x, 0.02, 0.008);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        kit::assert_arrival("grit", &mk_default, &SCENE, &x, &|g: &Grit| g.is_dormant(), 10.0, 100.0);
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
+fn wake_hold_survey() {
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 110.0);
+    let pure: Vec<f32> = (0..96000).map(|i| (0.3 * (2.0 * PI * 110.0 * i as f64 / 48000.0).sin()) as f32).collect();
+    for ms in [0.0, 10.0, 15.0, 20.0, 25.0, 30.0] {
+        let mk = |block: usize, extra: &[(&str, f32)]| {
+            let mut g = Grit::new();
+            for &(k, v) in [("lo_m1", 1.0), ("lo_v1", 40.0), ("lm_m1", 2.0), ("lm_v1", 60.0), ("hi_m1", 6.0), ("hi_v1", 30.0), ("drive", 30.0), ("quality", 1.0)].iter().chain(extra) {
+                g.set_param(k, v);
+            }
+            g.wake_ms = ms;
+            g.prepare(kit::SR, block, 2);
+            g
+        };
+        eprintln!("wake {ms} ms: {}", kit::switches(&mk, &x, 64));
+        eprintln!("wake {ms} ms, a pure sine: {}", kit::switches(&mk, &pure, 64));
+        let clean = |block: usize, extra: &[(&str, f32)]| {
+            let mut g = Grit::new();
+            for &(k, v) in extra {
+                g.set_param(k, v);
+            }
+            g.wake_ms = ms;
+            g.prepare(kit::SR, block, 2);
+            g
+        };
+        eprintln!("wake {ms} ms, modules off: {}", kit::switches(&clean, &x, 64));
+    }
+}

@@ -144,6 +144,13 @@ const FOCUS_W: [f64; BANDS] = [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0];
 /// Pre-roll and crossfade of a `quality` / `slope` switch (ms).
 const PREROLL_MS: f32 = 30.0;
 const SWITCH_FADE_MS: f32 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Leaving the dormant bypass: the engine runs unheard this long (the bypass held at 1) before the
+/// bypass glides off; the engine's input fades in over its first half (raised cosine), so the 5 Hz
+/// DC blocks starting from rest do not thump (a sine switched in at once leaves them a decaying step).
+const WAKE_MS: f32 = 20.0;
 
 /// Effective crossovers (%) from the three values: x2 ≥ x1 + 2, x3 ≥ x2 + 2 (the later one yields),
 /// each in its window (2 – 94, 4 – 96, 6 – 98 %).
@@ -244,6 +251,20 @@ pub struct Grit {
     byp: [LinearRamp; BANDS],
     fades: [[LinearRamp; 2]; BANDS],
     bypass: LinearRamp,
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the engine restarts from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the engine last started from rest: until then what
+    /// a patch sets lands at once (no glide, no module fade, no second engine).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    wake_hold: u32,
+    wake_len: u32,
+    /// Tests: the wake hold (ms).
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl Grit {
@@ -280,6 +301,13 @@ impl Grit {
             byp: core::array::from_fn(|_| LinearRamp::new(5.0, 0.0)),
             fades: core::array::from_fn(|_| core::array::from_fn(|_| LinearRamp::new(10.0, 1.0))),
             bypass: LinearRamp::new(10.0, 0.0),
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            wake_hold: 0,
+            wake_len: 0,
+            wake_ms: WAKE_MS,
         };
         g.set_targets();
         g
@@ -405,6 +433,12 @@ impl Grit {
     }
 
     fn settle(&mut self) {
+        self.settle_knobs();
+        self.bypass.settle();
+    }
+
+    /// Every smoother, ramp and module onto its target (not the bypass).
+    fn settle_knobs(&mut self) {
         self.drive.reset();
         self.focus.reset();
         self.wet.reset();
@@ -418,7 +452,6 @@ impl Grit {
         for r in self.solo.iter_mut().chain(self.byp.iter_mut()).chain(self.fades.iter_mut().flatten()) {
             r.settle();
         }
-        self.bypass.settle();
         for b in 0..BANDS {
             for s in 0..2 {
                 let f = &mut self.frame.bands[b].slots[s];
@@ -437,6 +470,25 @@ impl Grit {
                 f.old = f.cur;
             }
         }
+    }
+
+    /// From rest on the current settings: the engine on the configuration asked for, no switch
+    /// running (reset, leaving the dormant bypass, a patch landing before any signal).
+    fn restart(&mut self) {
+        self.active = 0;
+        self.sw = Switch::Idle;
+        let cfg = self.want_cfg();
+        self.eng[0].configure(cfg, self.sr, &self.frame);
+        self.eng[1].configure(cfg, self.sr, &self.frame);
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.wake_hold = 0;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
     }
 
     /// Test switches on both engines: the droop correction, the crossover tree (README §5).
@@ -485,11 +537,8 @@ impl Effect for Grit {
         self.clock = 0;
         self.set_targets();
         self.settle();
-        self.active = 0;
-        self.sw = Switch::Idle;
-        let cfg = self.want_cfg();
-        self.eng[0].configure(cfg, self.sr, &self.frame);
-        self.eng[1].configure(cfg, self.sr, &self.frame);
+        self.restart();
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -497,6 +546,7 @@ impl Effect for Grit {
             let p = &PARAMS[i];
             self.v[i] = value.clamp(p.min, p.max);
             self.set_targets();
+            self.dirty = true;
         }
     }
 
@@ -506,12 +556,52 @@ impl Effect for Grit {
             return;
         }
         let n = buffers[0].len();
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.bypass.target() == 1.0 {
+                self.clock += n as u64;
+                self.virgin = self.virgin && quiet(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the engine starts from rest; the
+            // bypass glides 1 → 0 (10 ms)
+            self.settle_knobs();
+            self.restart();
+            self.wake_hold = (self.wake_ms * 0.001 * self.sr) as u32;
+            self.wake_len = self.wake_hold;
+        }
         for i in 0..n {
-            self.clock += 1;
-            self.update_frame();
             let x = [buffers[0][i], if nch > 1 { buffers[1][i] } else { 0.0 }];
+            let pk = x[0].abs().max(x[1].abs());
+            if self.virgin {
+                self.bypass.settle();
+            }
+            // ---- the bypass settled at 1: dormant from this sample on (block-size independent)
+            if self.bypass.target() == 1.0 && self.bypass.is_settled() {
+                self.dormant = true;
+                self.clock += (n - i) as u64;
+                self.virgin = self.virgin && quiet(buffers, i);
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: a patch's knobs, modules and quality land at once
+                if self.dirty {
+                    self.settle_knobs();
+                    self.restart();
+                }
+                self.heard = pk >= QUIET;
+            }
+            self.clock += 1;
+            // on the way to bypass the knobs and modules hold, no second engine starts (what moves
+            // lands on wake)
+            let hold = self.bypass.target() == 1.0;
+            if !hold {
+                self.update_frame();
+            }
             // quality / slope: a second engine pre-rolls beside the first, then takes over
-            if self.sw == Switch::Idle {
+            if self.sw == Switch::Idle && !hold {
                 let want = self.want_cfg();
                 if want != self.eng[self.active].cfg {
                     let o = 1 - self.active;
@@ -523,6 +613,15 @@ impl Effect for Grit {
                     self.sw = Switch::Preroll(self.preroll_len);
                 }
             }
+            // leaving the dormant bypass (unheard): the engine's input fades in
+            let x_in = x;
+            let x = if self.wake_hold > 0 {
+                let r = ((self.wake_len - self.wake_hold) as f64 / (0.5 * self.wake_len as f64)).min(1.0);
+                let g = raised_cos(r) as f32;
+                [g * x[0], g * x[1]]
+            } else {
+                x
+            };
             let mut y = self.eng[self.active].process(x, nch, &self.frame);
             match self.sw {
                 Switch::Idle => {}
@@ -553,15 +652,20 @@ impl Effect for Grit {
                     }
                 }
             }
-            let ldb = self.level.next() as f64;
+            let ldb = if hold { self.level.value() } else { self.level.next() } as f64;
             if ldb != self.level_cache.0 {
                 self.level_cache = (ldb, 10f64.powf(ldb / 20.0));
             }
             let lv = self.level_cache.1 as f32;
-            let bp = self.bypass.next();
+            let bp = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                self.bypass.value()
+            } else {
+                self.bypass.next()
+            };
             for ch in 0..nch {
                 let out = y[ch] * lv;
-                buffers[ch][i] = if bp == 0.0 { out } else { bp * x[ch] + (1.0 - bp) * out };
+                buffers[ch][i] = if bp == 0.0 { out } else { bp * x_in[ch] + (1.0 - bp) * out };
             }
         }
     }
