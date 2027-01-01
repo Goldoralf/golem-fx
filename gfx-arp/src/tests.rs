@@ -125,6 +125,7 @@ fn cents(a: f64, b: f64) -> f64 {
 
 #[test]
 fn identity_when_every_step_is_unison_and_tied() {
+    let _g = shared();
     let s = custom(&[0, 0, 0, 0]).with(p::TIES, 65535.0).with(p::LENGTH, 100.0).with(p::MIX, 100.0);
     let x = sine(220.0, 48000, SR);
     let y = run(&mut arp(s), &x);
@@ -136,6 +137,7 @@ fn identity_when_every_step_is_unison_and_tied() {
 
 #[test]
 fn zero_latency_and_dry_at_mix_zero() {
+    let _g = shared();
     let a = arp(Settings::default());
     assert_eq!(a.latency(), 0);
     let x = pluck(196.0, 24000, 100, SR);
@@ -150,6 +152,7 @@ fn zero_latency_and_dry_at_mix_zero() {
 
 #[test]
 fn tied_unison_steps_null_against_the_input() {
+    let _g = shared();
     // Custom 0 +7 0 +7, all tied, mix 50 %: each unison step nulls from 5 ms after its boundary (no comb)
     let s = custom(&[0, 7, 0, 7]).with(p::TIES, 65535.0).with(p::MIX, 50.0);
     let x = pluck(220.0, 96000, 0, SR);
@@ -166,6 +169,7 @@ fn tied_unison_steps_null_against_the_input() {
 
 #[test]
 fn scale_mode_on_d_in_c_major_plays_d_f_a_d() {
+    let _g = shared();
     // Up, Harmony Scale, C major, a held D: D F A D' (pitch classes on the output, ±15 ¢)
     let s = Settings::default().with(p::HARMONY, 1.0).with(p::MIX, 100.0).with(p::TRIGGER, trig::ENGAGE as f32).with(p::SYNC, 10.0).with(p::LENGTH, 100.0);
     let d = 146.83;
@@ -183,6 +187,7 @@ fn scale_mode_on_d_in_c_major_plays_d_f_a_d() {
 
 #[test]
 fn unison_and_shifted_steps_keep_the_same_loudness() {
+    let _g = shared();
     // README §9 "Unison coherence": a unison step and a +7 step within ±0.5 dB RMS at 25 / 50 / 75 %
     for mix in [25.0, 50.0, 75.0] {
         let s = custom(&[0, 7]).with(p::MIX, mix).with(p::SYNC, 10.0).with(p::LENGTH, 100.0);
@@ -197,6 +202,7 @@ fn unison_and_shifted_steps_keep_the_same_loudness() {
 
 #[test]
 fn repeats_stop_the_wet_after_n_passes() {
+    let _g = shared();
     for reps in [1.0f32, 3.0] {
         let s = Settings::default().with(p::REPEATS, reps).with(p::MIX, 100.0).with(p::TRIGGER, trig::ENGAGE as f32);
         let mut a = arp(s);
@@ -212,6 +218,7 @@ fn repeats_stop_the_wet_after_n_passes() {
 
 #[test]
 fn pick_restarts_the_pattern_once_per_pick() {
+    let _g = shared();
     let mut x = vec![0.0f32; 48000 * 2];
     for at in [4800usize, 30000, 61000] {
         for (i, v) in pluck(110.0, 48000 * 2, at, SR).iter().enumerate() {
@@ -227,6 +234,7 @@ fn pick_restarts_the_pattern_once_per_pick() {
 
 #[test]
 fn every_rate_is_deterministic_and_finite() {
+    let _g = shared();
     for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
         for (e, artic) in [(0.0f32, 0.0f32), (0.0, 1.0), (1.0, 0.0)] {
             let s = Settings::default().with(p::ENGINE, e).with(p::ARTIC, artic).with(p::HARMONY, 1.0);
@@ -241,6 +249,7 @@ fn every_rate_is_deterministic_and_finite() {
 
 #[test]
 fn hold_freezes_the_step_and_the_clock_runs_on() {
+    let _g = shared();
     let s = custom(&[0, 12, 7, 12]).with(p::MIX, 100.0).with(p::LENGTH, 50.0);
     let x = sine(220.0, 48000 * 2, SR);
     let mut a = arp(s);
@@ -309,6 +318,7 @@ fn g1_case(f: f64, steps: &[i32], order: usize, length: f32, tied: bool) -> (f64
 #[test]
 #[ignore]
 fn gate_g1_step_changes() {
+    let _g = shared();
     let steps = [0, 12, -12, 24, -24, 7];
     println!("== G1: HF burst re the peak (untied ≤ −60 dB, ties ≤ −50 dB); pitch from 5 ms (≤ 5 ¢)");
     let mut worst = [f64::MIN; 3];
@@ -338,6 +348,7 @@ fn gate_g1_step_changes() {
 #[test]
 #[ignore]
 fn gate_g1_tie_crossfade_on_lead_clean() {
+    let _g = shared();
     let Some(x) = read_di("lead-clean.wav") else {
         println!("golem's DIs are not on this machine: skipped");
         return;
@@ -477,6 +488,7 @@ fn g5_case(f: f64, figure: usize, sync: usize, length: f32, range: usize) -> (f6
 #[test]
 #[ignore]
 fn gate_g5_repick() {
+    let _g = shared();
     println!("== G5 Re-pick: corr ≥ 0.9, rise ≤ original + 3 ms, onset ±2 ms (early tap), pitch ≤ 10 ¢ from 30 ms");
     let mut all = (1.0f64, f64::MIN, 0.0f64, 0.0f64);
     let mut all_gap = 0.0f64;
@@ -537,6 +549,7 @@ fn read_di(name: &str) -> Option<Vec<f32>> {
 #[test]
 #[ignore]
 fn bench_tuning() {
+    let _g = shared();
     for (range, freqs) in [(0usize, [82.41, 220.0, 880.0]), (1, [41.2, 110.0, 330.0])] {
         let mut worst: f64 = 0.0;
         let mut at = (0.0, 0);
@@ -580,6 +593,7 @@ fn probe_bh(y: &[f32], f: f64, sr: f32) -> f64 {
 #[test]
 #[ignore]
 fn gate_g6_poly_chords() {
+    let _g = shared();
     let midi = |m: f64| 440.0 * ((m - 69.0) / 12.0).exp2();
     let chords: [&[f64]; 10] = [
         &[40.0, 47.0, 52.0], &[45.0, 52.0, 57.0], &[50.0, 57.0, 62.0], &[43.0, 47.0, 50.0, 55.0],
@@ -648,6 +662,7 @@ fn gate_g6_poly_chords() {
 #[test]
 #[ignore]
 fn gate_g6_decay_profile() {
+    let _g = shared();
     let midi = |m: f64| 440.0 * ((m - 69.0) / 12.0).exp2();
     let chords: [&[f64]; 10] = [
         &[40.0, 47.0, 52.0], &[45.0, 52.0, 57.0], &[50.0, 57.0, 62.0], &[43.0, 47.0, 50.0, 55.0],
@@ -702,6 +717,7 @@ fn gate_g6_decay_profile() {
 #[test]
 #[ignore]
 fn gate_g6_stationary_floor() {
+    let _g = shared();
     let midi = |m: f64| 440.0 * ((m - 69.0) / 12.0).exp2();
     let chords: [&[f64]; 10] = [
         &[40.0, 47.0, 52.0], &[45.0, 52.0, 57.0], &[50.0, 57.0, 62.0], &[43.0, 47.0, 50.0, 55.0],
@@ -737,3 +753,211 @@ fn gate_g6_stationary_floor() {
         println!("{row}");
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// The defaults: `trigger` Pick, the first figure, 1/16 at 120 bpm.
+    const PICKED: [(&str, f32); 1] = [("mix", 60.0)];
+    /// `trigger` Engage, Poly engine, `harmony` on, a fifth up.
+    const ENGAGED: [(&str, f32); 4] = [("trigger", 0.0), ("engine", 1.0), ("harmony", 1.0), ("shift", 7.0)];
+    /// `align` on: the dry delayed by the engine's λ (the reported latency).
+    const ALIGNED: [(&str, f32); 2] = [("trigger", 0.0), ("align", 1.0)];
+
+    fn maker(scene: &'static [(&'static str, f32)]) -> impl Fn(usize, &[(&str, f32)]) -> Arp {
+        move |block, extra| {
+            let mut e = Arp::new();
+            for &(k, v) in scene.iter().chain(extra) {
+                e.set_param(k, v);
+            }
+            e.prepare(kit::SR, block, 2);
+            e.reset();
+            e
+        }
+    }
+
+    fn mk_default(block: usize) -> Arp {
+        let mut e = Arp::new();
+        e.prepare(kit::SR, block, 2);
+        e.reset();
+        e
+    }
+
+    /// Bypassed (loaded so, and switched while playing): the input delayed by the reported latency, bit
+    /// for bit, L = R and L ≠ R, every block of the kit.
+    fn bit_for_bit_delayed(scene: &'static [(&'static str, f32)], moves: &[(&str, f32)]) -> f64 {
+        let mk = maker(scene);
+        let n = 24000;
+        let x = kit::pink(n, 0.1, 21);
+        let d = kit::pink(n, 0.02, 22);
+        let r: Vec<f32> = x.iter().zip(&d).map(|(a, b)| a + b).collect();
+        let mut worst: f64 = 0.0;
+        for block in kit::BLOCKS {
+            for right in [&x, &r] {
+                let mut e = mk(block, &[("bypass", 1.0)]);
+                let lat = e.latency();
+                let ev: Vec<(usize, &str, f32)> = moves.iter().enumerate().map(|(k, &(id, v))| (4800 * (k + 1), id, v)).collect();
+                let (l, rr, _) = kit::render2(&mut e, &x, right, block, &ev);
+                assert_eq!(e.latency(), lat);
+                for k in lat..n {
+                    assert_eq!(l[k].to_bits(), x[k - lat].to_bits(), "block {block}: L at {k}");
+                    assert_eq!(rr[k].to_bits(), right[k - lat].to_bits(), "block {block}: R at {k}");
+                }
+                let mut e = mk(block, &[]);
+                let (l, rr, _) = kit::render2(&mut e, &x, right, block, &[(4800, "bypass", 1.0)]);
+                let sw = 4800usize.div_ceil(block) * block;
+                let bad = (sw..n).rev().find(|&k| l[k].to_bits() != x[k - lat].to_bits() || rr[k].to_bits() != right[k - lat].to_bits());
+                let ms = bad.map_or(0.0, |k| (k + 1 - sw) as f64 / 48.0);
+                assert!(ms <= 10.5, "block {block}: the delayed input bit for bit {ms} ms after the switch");
+                worst = worst.max(ms);
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        // a structural change bypassed without a latency change waits for the wake
+        let moves = [("figure", 5.0), ("engine", 1.0), ("range", 1.0), ("shift", -5.0)];
+        let ms = kit::assert_bit_for_bit(&maker(&PICKED), &moves, 10.5);
+        eprintln!("arp Pick: the input bit for bit {ms} ms after the switch");
+        let ms = kit::assert_bit_for_bit(&maker(&ENGAGED), &moves, 10.5);
+        eprintln!("arp Engage, Poly: the input bit for bit {ms} ms after the switch");
+        let ms = bit_for_bit_delayed(&ALIGNED, &[("figure", 3.0), ("mix", 100.0)]);
+        eprintln!("arp align: the input delayed by λ bit for bit {ms} ms after the switch");
+    }
+
+    /// Dormant with `align`, the dry's latency changed (the engine, or `align` itself): the dry dips as
+    /// it does on, the new latency is reported at once and the input delayed by it comes back bit for
+    /// bit, then dormant again.
+    #[test]
+    fn a_latency_change_while_dormant() {
+        let _g = shared();
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 5);
+        for (id, v) in [("engine", 1.0f32), ("align", 0.0)] {
+            for block in kit::BLOCKS {
+                let mut e = maker(&ALIGNED)(block, &[("bypass", 1.0)]);
+                let lat0 = e.latency();
+                let t = 9600usize.div_ceil(block) * block;
+                let (y, _, _) = kit::render2(&mut e, &x, &x, block, &[(t, id, v)]);
+                let lat1 = e.latency();
+                assert_ne!(lat0, lat1);
+                assert!(e.is_dormant(), "{id} block {block}: not dormant again");
+                for k in lat0..t {
+                    assert_eq!(y[k].to_bits(), x[k - lat0].to_bits());
+                }
+                let back = (t..n).rev().find(|&k| y[k].to_bits() != x[k - lat1].to_bits()).map_or(t, |k| k + 1);
+                let ms = (back - t) as f64 / 48.0;
+                assert!(ms <= 200.0, "{id} block {block}: the new latency's input after {ms} ms");
+                let pk = y[t..back].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                assert!(pk <= 1.05 * x.iter().fold(0.0f32, |m, v| m.max(v.abs())));
+                if block == 128 {
+                    eprintln!("arp dormant, {id} → {v}: latency {lat0} → {lat1}, the delayed input bit for bit {ms:.1} ms after");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("arp pick", &maker(&PICKED));
+        kit::assert_cheap("arp engage poly", &maker(&ENGAGED));
+        kit::assert_cheap("arp align", &maker(&ALIGNED));
+    }
+
+    /// Rule 7: woken while the host plays, a `trigger` Beat pattern is where the transport says, the
+    /// same step as an arp that was on all along, from the wake's first step boundary.
+    #[test]
+    fn a_synced_pattern_wakes_on_the_transport() {
+        let _g = shared();
+        let n = 4 * 48000;
+        let x = kit::held_note(n, 146.83);
+        for sync in [13.0f32, 10.0] {
+            let scene = [("trigger", 2.0), ("sync", sync)];
+            let mk = |byp: f32| {
+                let mut e = Arp::new();
+                for &(k, v) in scene.iter() {
+                    e.set_param(k, v);
+                }
+                e.set_param("bypass", byp);
+                e.prepare(kit::SR, 64, 1);
+                e.reset();
+                e
+            };
+            let (mut on, mut woken) = (mk(0.0), mk(1.0));
+            let t_w = 96000 + 1000 / 64 * 64;
+            let (mut a, mut b) = (x.clone(), x.clone());
+            let mut diverged = Vec::new();
+            let mut dormant_before = false;
+            for i in (0..n).step_by(64) {
+                let tr = TransportInfo { tempo: Some(120.0), pos_beats: Some(3.25 + i as f64 / 24000.0), playing: true };
+                on.set_transport(tr);
+                woken.set_transport(tr);
+                if i == t_w {
+                    dormant_before = woken.is_dormant();
+                    woken.set_param("bypass", 0.0);
+                }
+                on.process(&mut [&mut a[i..i + 64]]);
+                woken.process(&mut [&mut b[i..i + 64]]);
+                if i > t_w && on.meters().0 != woken.meters().0 {
+                    diverged.push(i);
+                }
+            }
+            assert!(dormant_before);
+            let last = diverged.last().map_or(0.0, |&i| (i + 64 - t_w) as f64 / 48.0);
+            eprintln!("arp Beat, sync {sync}: the woken pattern on the on-all-along's step {last:.1} ms after the wake");
+            // the first step after the wake may be the pick-less restart's, the next boundary is the grid's
+            assert!(last <= 130.0, "sync {sync}: still off the transport {last} ms after the wake");
+        }
+    }
+
+    /// Un-bypass on a held note: `trigger` Engage restarts the pattern at step 1 (as engaging always
+    /// did), so the reference is the pattern engaged at the switch: a note from silence.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        let x = kit::held_note(96000, 146.83);
+        for (name, scene) in [("engage poly", &ENGAGED[..]), ("engage mono", &[("trigger", 0.0), ("shift", 7.0)][..]), ("engage mono low", &[("trigger", 0.0), ("range", 1.0), ("shift", 7.0)][..])] {
+            let mk = move |block: usize, extra: &[(&str, f32)]| {
+                let mut e = Arp::new();
+                for &(k, v) in scene.iter().chain(extra) {
+                    e.set_param(k, v);
+                }
+                e.prepare(kit::SR, block, 2);
+                e.reset();
+                e
+            };
+            let s = kit::assert_switches_vs_onset(name, &mk, &x, 40.0);
+            eprintln!("arp {name} worst: {s}");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 146.83);
+        for scene in [&PICKED[..], &ENGAGED[..]] {
+            let r = kit::assert_arrival_best("arp", &mk_default, scene, &x, &|e: &Arp| e.is_dormant(), 10.0, 200.0);
+            eprintln!("arp arrival: {r:?}");
+        }
+    }
+}
+
