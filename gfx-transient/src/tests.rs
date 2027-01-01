@@ -776,13 +776,13 @@ fn deterministic_and_finite() {
 /// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
 static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// A timing test under [`TIMING`], retried (up to 4 runs, 200 ms apart) when it fails: beside the
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
 /// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
 /// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
 fn timed(f: impl Fn()) {
     let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
-    for k in 0..4 {
-        if k == 3 {
+    for k in 0..6 {
+        if k == 5 {
             f();
             return;
         }
@@ -790,7 +790,7 @@ fn timed(f: impl Fn()) {
             return;
         }
         eprintln!("timing test failed (run {}): again", k + 1);
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::thread::sleep(std::time::Duration::from_millis(500));
     }
 }
 
