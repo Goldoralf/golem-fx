@@ -13,7 +13,8 @@
 //!   44.1 / 48 kHz family (`oversample`'s half-bands), the main grid there, the low grid after two more
 //!   half-bands; gfx-dsp `onset::Flux` and `Level` mark broadband onsets. See [`detect`].
 //! - **Policy** (§2.4): see [`policy`]. Its clock stops while bypassed.
-//! - **Bypass**: a 20 ms crossfade to the input; at rest the output is the input, bit for bit.
+//! - **Bypass**: a 20 ms crossfade to the input; at rest the output is the input, bit for bit, and
+//!   nothing runs but the gestures (dormant; the notches and the policy are kept, README As coded).
 //!
 //! Real-time safe (allocates in `prepare` only), deterministic, block-size independent.
 
@@ -107,6 +108,9 @@ const MAX_CH: usize = 2;
 const POOL: usize = 16;
 /// Ramps and fades (s).
 const RAMP_S: f32 = 0.020;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 
 /// Width (¢ between half-depth points, at −6 dB) → Q of the RBJ / TPT bell, with the bilinear warp term
 /// (README §2.5), deeper is narrower.
@@ -200,6 +204,24 @@ impl Section {
         self.left = n.max(1);
         self.idle = false;
     }
+    /// At once on (hz, cut, w): a notch of cut 0 goes idle (and a fading section free).
+    fn retarget_now(&mut self, hz: f32, cut: f32, w: f32, sr: f32) {
+        self.hz = hz;
+        self.cut = cut;
+        self.w = w;
+        self.tgt = design(hz, cut, w, sr);
+        self.c = self.tgt;
+        self.left = 0;
+        if cut <= 0.0 {
+            self.idle = true;
+            self.s = [[0.0; 2]; MAX_CH];
+            if self.owner == Owner::Fading {
+                self.owner = Owner::Free;
+            }
+        } else {
+            self.idle = false;
+        }
+    }
     /// One sample of the coefficient ramp; true when the section has just gone idle.
     #[inline]
     fn advance(&mut self) -> bool {
@@ -273,6 +295,15 @@ pub struct Suppressor {
     learn_was: bool,
     fixed_prev: [[f32; 3]; SLOTS],
     meters: [f32; 27],
+    /// Bypassed and faded out: nothing runs but the gestures (learn, clear) and the bank's bookkeeping;
+    /// the output is the input, bit for bit. The policy's clock is stopped while bypassed anyway.
+    dormant: bool,
+    /// Something other than silence came in since reset: until then what a patch sets lands at once.
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter changed (the arrival's landing).
+    moved: bool,
 }
 
 impl Default for Suppressor {
@@ -320,6 +351,10 @@ impl Suppressor {
             learn_was: false,
             fixed_prev: [[0.0; 3]; SLOTS],
             meters: [0.0; 27],
+            dormant: false,
+            heard: false,
+            virgin: true,
+            moved: false,
         };
         s.prepare(48000.0, 512, 1);
         s
@@ -390,6 +425,50 @@ impl Suppressor {
 
     pub fn meters(&self) -> &[f32; 27] {
         &self.meters
+    }
+
+    /// Bypassed and faded out: nothing runs (test witness).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every ramp lands at once: the notches' coefficients, polarity, the shift's mix.
+    fn land(&mut self) {
+        for sec in self.sec.iter_mut() {
+            if !sec.idle {
+                let (hz, cut, w) = (sec.hz, sec.cut, sec.w);
+                sec.retarget_now(hz, cut, w, self.sr);
+            }
+        }
+        self.dirty = true;
+        self.pol_g = if self.v[p::POLARITY] >= 0.5 { -1.0 } else { 1.0 };
+        self.pol_step = 0.0;
+        self.shift_mix = if self.v[p::SHIFT] > 0.01 { 1.0 } else { 0.0 };
+        self.shift_step = 0.0;
+        self.moved = false;
+    }
+
+    /// The wake: the notches (Fixed bank, Live and sticky slots: the policy is kept, learned notches
+    /// survive) land at once on their targets from rest; the analysis restarts from rest on the stream
+    /// (decimators, grids' windows and tracks, onset readers), the policy's clock where it stopped.
+    fn wake(&mut self) {
+        self.land();
+        for sec in self.sec.iter_mut() {
+            sec.s = [[0.0; 2]; MAX_CH];
+        }
+        for s in self.ssb.iter_mut() {
+            s.reset();
+        }
+        self.decim.reset();
+        self.decim_low.reset();
+        for g in self.grids.iter_mut() {
+            let stats = g.stats;
+            g.reset();
+            g.stats = stats;
+        }
+        self.level.reset();
+        self.flux.reset();
+        self.dormant = false;
     }
 
     fn thresh(&self) -> Thresh {
@@ -604,6 +683,10 @@ impl Effect for Suppressor {
         self.osc.reset();
         self.meters = [0.0; 27];
         self.rebuild_active();
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.moved = false;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -620,7 +703,11 @@ impl Effect for Suppressor {
                 }
                 ParamKind::Float => value,
             };
-            self.v[i] = value.clamp(pi.min, pi.max);
+            let v = value.clamp(pi.min, pi.max);
+            if v != self.v[i] {
+                self.moved = true;
+            }
+            self.v[i] = v;
         }
     }
 
@@ -654,9 +741,26 @@ impl Effect for Suppressor {
         }
         self.sync_sections();
         let engaged = self.v[p::BYPASS] < 0.5;
+        if self.dormant {
+            if !engaged {
+                // bypassed and faded out: the input, untouched
+                if n > 0 {
+                    self.publish();
+                }
+                return;
+            }
+            // switched on: the notches land from rest, the analysis restarts; the bypass fades in
+            self.wake();
+        }
+        if !self.heard && self.moved {
+            // nothing heard yet: a patch lands at once
+            self.land();
+        }
         let bt = if engaged { 1.0 } else { 0.0 };
         if self.bypass_g != bt {
-            self.bypass_step = (bt - self.bypass_g) / self.ramp_n as f32;
+            // a linear ramp at one rate (20 ms from end to end) that reaches its end: recomputed from
+            // what is left at each block, it only approached it
+            self.bypass_step = (bt - self.bypass_g).signum() / self.ramp_n as f32;
         }
         let shift_hz = self.v[p::SHIFT] as f64;
         let st = if shift_hz > 0.01 { 1.0 } else { 0.0 };
@@ -670,6 +774,24 @@ impl Effect for Suppressor {
         let a_dt = 1.0 / self.fa as f64;
         let srd = self.sr as f64;
         for i in 0..n {
+            if !self.heard || self.virgin {
+                let mut pk = 0.0f32;
+                for c in 0..nch {
+                    pk = pk.max(buffers[c][i].abs());
+                }
+                self.heard = self.heard || pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+                if self.virgin && self.bypass_step != 0.0 {
+                    // only silence so far: the bypass switches at once
+                    self.bypass_g = bt;
+                    self.bypass_step = 0.0;
+                }
+            }
+            if !engaged && self.bypass_g == 0.0 && self.bypass_step == 0.0 {
+                // faded out: from here on the input, untouched, and nothing runs
+                self.dormant = true;
+                break;
+            }
             // analysis: the input before any notch
             let mono = if nch == 2 { 0.5 * (buffers[0][i] + buffers[1][i]) } else { buffers[0][i] };
             if let Some(a) = self.decim.push(mono) {
