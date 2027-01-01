@@ -841,8 +841,10 @@ Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 4
   Off); Pump's free clock counts the samples. The output is the input delayed by the reported latency
   bit for bit 10.0 ms after the switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `shape` and
   `depth` moved while bypassed; at 5 ms, also across a lookahead change made while dormant; keyed).
-  Decided per sample. Bypassed 0.3 – 1.2 ns / frame against 56 – 61 on (Off), 1.7 – 2.8 against 24 – 60
-  (5 ms: the delay line alone, 3 – 7 % of a pedal this cheap); gfx-bench 0 vs 32 ns. At Off the delay's
+  Decided per sample. Bypassed 0.3 – 1.2 ns / frame against 56 – 61 on (Off), 1.3 – 3.1 against 30 – 61
+  (5 ms: the delay alone, swapped block by block through a ring of exactly the lookahead, 4 – 5 % of a
+  pedal this cheap; per sample through the delay line it was 11 – 15 % in the test profile); gfx-bench 0
+  vs 32 – 38 ns. At Off the delay's
   history is not kept while dormant (a lookahead set while dormant starts from silence, a setup change
   the host re-aligns anyway).
 - **Changed**: the `gr` / `state` meters no longer read the duck the key would make while bypassed (the

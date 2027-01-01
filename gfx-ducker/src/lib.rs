@@ -293,6 +293,12 @@ pub struct Ducker {
     dirty: bool,
     /// Skipped the delay line while dormant at lookahead 0 (its history is stale).
     stale: bool,
+    /// Dormant with a lookahead: the delay as a ring of exactly `dlen` samples per channel, each
+    /// block swapped through it (slice copies, no per-sample ring arithmetic); `dlen` 0 when the
+    /// history lives in `delay` (handed back before anything else reads it).
+    dring: [Vec<f32>; MAX_CH],
+    dpos: usize,
+    dlen: usize,
 }
 
 /// `OnePole` advanced by a whole tick.
@@ -372,6 +378,9 @@ impl Ducker {
             virgin: true,
             dirty: false,
             stale: false,
+            dring: Default::default(),
+            dpos: 0,
+            dlen: 0,
         }
     }
 
@@ -424,6 +433,7 @@ impl Ducker {
                 f.svf.reset();
             }
         }
+        self.flush_ring();
         if self.stale {
             for d in self.delay.iter_mut() {
                 d.reset();
@@ -446,6 +456,22 @@ impl Ducker {
         self.dirty = false;
     }
 
+    /// Hands the dormant ring's history back to the delay lines (oldest first).
+    fn flush_ring(&mut self) {
+        if self.dlen == 0 {
+            return;
+        }
+        let l = self.dlen;
+        for c in 0..MAX_CH {
+            for j in 0..l {
+                let v = self.dring[c][(self.dpos + j) % l];
+                self.delay[c].push(v);
+            }
+        }
+        self.dlen = 0;
+        self.dpos = 0;
+    }
+
     /// Dormant, from sample `from`: the input through the lookahead's delay (as the bypassed main);
     /// Pump's free clock counts the samples.
     fn delay_only(&mut self, buffers: &mut [&mut [f32]], from: usize) {
@@ -460,6 +486,7 @@ impl Ducker {
         if self.la_cur == 0 && self.la_fade.is_settled() {
             // no latency: the output is the input as it is; the delay's history goes stale (cleared
             // when it is read again)
+            self.flush_ring();
             self.stale = true;
             return;
         }
@@ -471,15 +498,38 @@ impl Ducker {
         }
         if self.la_fade.is_settled() {
             let la = self.la_cur;
+            if self.dlen != la {
+                self.flush_ring();
+                // the ring takes the delay's last `la` samples, oldest first
+                for c in 0..MAX_CH {
+                    for j in 0..la {
+                        self.dring[c][j] = self.delay[c].tap(la - 1 - j);
+                    }
+                }
+                self.dpos = 0;
+                self.dlen = la;
+            }
+            let m = n - from;
             for c in 0..nch {
-                let d = &mut self.delay[c];
-                for y in buffers[c][from..n].iter_mut() {
-                    d.push(if y.is_finite() { *y } else { 0.0 });
-                    *y = d.tap(la);
+                let io = &mut buffers[c][from..n];
+                for y in io.iter_mut() {
+                    if !y.is_finite() {
+                        *y = 0.0;
+                    }
+                }
+                let ring = &mut self.dring[c][..la];
+                let (mut k, mut p) = (0, self.dpos);
+                while k < m {
+                    let seg = (la - p).min(m - k);
+                    io[k..k + seg].swap_with_slice(&mut ring[p..p + seg]);
+                    k += seg;
+                    p = if p + seg == la { 0 } else { p + seg };
                 }
             }
+            self.dpos = (self.dpos + m) % la;
             return;
         }
+        self.flush_ring();
         for i in from..n {
             let xf = self.la_fade.next();
             for c in 0..nch {
@@ -975,6 +1025,10 @@ impl Effect for Ducker {
         for d in self.delay.iter_mut() {
             d.prepare(max_la);
         }
+        for r in self.dring.iter_mut() {
+            *r = vec![0.0; max_la];
+        }
+        self.dlen = 0;
         for r in [&mut self.mode_fade, &mut self.shape_fade, &mut self.st_fade, &mut self.la_fade, &mut self.listen_g, &mut self.bypass_g] {
             r.prepare(sample_rate);
         }
@@ -1028,6 +1082,8 @@ impl Effect for Ducker {
         for d in self.delay.iter_mut() {
             d.reset();
         }
+        self.dlen = 0;
+        self.dpos = 0;
         self.mode_cur = idx(v[p::MODE], 3);
         self.mode_prev = self.mode_cur;
         self.mode_fade.set_immediate(1.0);
