@@ -207,6 +207,15 @@ pub const COMP_REF_DB: f64 = -18.0;
 const ECHO_LP_HZ: f64 = 4000.0;
 const ECHO_GLIDE_MS: f32 = 50.0;
 const ECHO_MAX_MS: f64 = 500.0;
+/// The bypass crossfade (linear).
+const BYPASS_MS: f32 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with the box or the echo heard, their tails ring on; they are gone once the chain's output
+/// has stayed under this (−120 dBFS, under any converter's floor, gfx-delay's `TAIL_GONE`) for the
+/// echo's delay + 10 ms (all its line holds has come out once).
+const TAIL_GONE: f32 = 1e-6;
 
 /// The comp's threshold (dBFS) and ratio at `comp` (0 – 100).
 #[inline]
@@ -765,6 +774,17 @@ pub struct Morph {
     order_now: usize,
     order_g: LinearRamp,
     bypass: LinearRamp,
+    /// Bypassed and settled (the tails gone): nothing runs, the buffers are left as they are.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands at
+    /// once (no glide, no type, object, order or configuration crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter was set since the last rest.
+    dirty: bool,
+    /// Bypassed with tails: samples the chain's output has stayed under `TAIL_GONE`.
+    quiet: u32,
 }
 
 /// Rate-dependent coefficients (control rate unless noted).
@@ -853,7 +873,12 @@ impl Morph {
             level: Ramp::default(),
             order_now: 0,
             order_g: LinearRamp::new(ORDER_FADE_MS, 1.0),
-            bypass: LinearRamp::new(10.0, 0.0),
+            bypass: LinearRamp::new(BYPASS_MS, 0.0),
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            quiet: 0,
         };
         m.set_targets();
         m
@@ -934,7 +959,11 @@ impl Morph {
 
     /// One control tick: smoothers, detectors' laws, the bands' laws, the guard's cap, the stages.
     fn control(&mut self) {
-        self.smooth_tick();
+        // on the way to bypass the knobs hold and no crossfade starts: what moves lands on wake
+        let hold = self.bypass.target() == 1.0;
+        if !hold {
+            self.smooth_tick();
+        }
         let sr = self.sr as f64;
         let c = self.c;
         let k = self.coefs;
@@ -980,7 +1009,7 @@ impl Morph {
             self.drive_db[b] = d;
             for s in 0..2 {
                 let mut ty = self.frame.bands[b].slots[s].cur.ty;
-                if !self.frame.bands[b].slots[s].fading && self.types[b][s] != ty {
+                if !hold && !self.frame.bands[b].slots[s].fading && self.types[b][s] != ty {
                     ty = self.types[b][s];
                     self.start_fade(b, s);
                     self.cache[b][s] = (Type::Off, f64::NAN, f64::NAN);
@@ -1012,8 +1041,10 @@ impl Morph {
         let xl = c[p::X_LOW];
         self.frame.xf = [xl, c[p::X_AIR].max(2.0 * xl)];
         // ---- pre filters and tilt
-        self.pre_hp.set(c[p::PRE_HP], self.v[p::PRE_HP] <= 20.0, self.sr);
-        self.pre_lp.set(c[p::PRE_LP].min(0.45 * sr), self.v[p::PRE_LP] >= 20000.0, self.sr);
+        if !hold {
+            self.pre_hp.set(c[p::PRE_HP], self.v[p::PRE_HP] <= 20.0, self.sr);
+            self.pre_lp.set(c[p::PRE_LP].min(0.45 * sr), self.v[p::PRE_LP] >= 20000.0, self.sr);
+        }
         let tilt = c[p::TILT];
         if tilt != 0.0 {
             // H = A (x − (1 − 1 / A²) LP(x)), LP at f0 · A: ±tilt / 2 at the extremes, 0 dB at f0
@@ -1028,7 +1059,7 @@ impl Morph {
             self.tilt_on = false;
         }
         // ---- box
-        let (oa, ob) = self.objects();
+        let (oa, ob) = if hold && self.obj_key.0 != usize::MAX { self.obj_key } else { self.objects() };
         if (oa, ob) != self.obj_key {
             if self.obj_key.0 != usize::MAX {
                 self.boxs.change_object();
@@ -1058,10 +1089,12 @@ impl Morph {
             self.gr = 0.0;
         }
         // ---- post filters: the low-pass moves with the envelope (octaves)
-        self.post_hp.set(c[p::POST_HP], self.v[p::POST_HP] <= 20.0, self.sr);
+        if !hold {
+            self.post_hp.set(c[p::POST_HP], self.v[p::POST_HP] <= 20.0, self.sr);
+        }
         let fc = (c[p::POST_LP] * (c[p::ENV_FILTER] * e).exp2()).clamp(20.0, 0.45 * sr);
         let q = reso_q(c[p::RESO]);
-        let engaged = c[p::RESO] > 0.0 || self.v[p::POST_LP] < 20000.0 || c[p::ENV_FILTER] < 0.0;
+        let engaged = if hold { self.post_on.target() == 1.0 } else { c[p::RESO] > 0.0 || self.v[p::POST_LP] < 20000.0 || c[p::ENV_FILTER] < 0.0 };
         self.post_on.set_target(if engaged { 1.0 } else { 0.0 });
         if (fc, q) != self.post_key {
             self.post_key = (fc, q);
@@ -1216,6 +1249,38 @@ impl Morph {
         self.phase = 1;
     }
 
+    /// Everything from rest on the current settings (reset, leaving the dormant bypass, a patch
+    /// landing before any signal): the knobs, types, objects, order and configuration at once.
+    fn restart(&mut self) {
+        self.set_targets();
+        self.active = 0;
+        self.sw = Switch::Idle;
+        self.settle();
+        let cfg = self.want_cfg();
+        self.eng[0].configure(cfg, self.sr, &self.frame);
+        self.eng[1].configure(cfg, self.sr, &self.frame);
+        // the line is cleared when it has run (asleep, it was cleared when it fell asleep)
+        if self.echo.awake {
+            self.echo.line.iter_mut().for_each(|l| l.reset());
+            self.echo.lp.iter_mut().for_each(|l| l.reset());
+            self.echo.awake = false;
+        }
+        self.quiet = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+    }
+
+    /// Bypassed and settled, the tails gone: nothing runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// The tails that ring on bypassed: the box or the echo running.
+    fn tails(&self) -> bool {
+        self.boxs.awake || self.echo.awake
+    }
+
     fn post_on_target(&self) -> f32 {
         if self.v[p::RESO] > 0.0 || self.v[p::POST_LP] < 20000.0 || self.v[p::ENV_FILTER] < 0.0 {
             1.0
@@ -1266,7 +1331,7 @@ impl Morph {
     /// The dirt stage of one base sample (engine, switch, de-fizz shelf).
     #[inline]
     fn dirt(&mut self, x: [f32; 2], nch: usize) -> [f32; 2] {
-        if self.sw == Switch::Idle {
+        if self.sw == Switch::Idle && self.bypass.target() != 1.0 {
             let want = self.want_cfg();
             if want != self.eng[self.active].cfg {
                 let o = 1 - self.active;
@@ -1379,16 +1444,9 @@ impl Effect for Morph {
 
     fn reset(&mut self) {
         self.clock = 0;
-        self.set_targets();
-        self.active = 0;
-        self.sw = Switch::Idle;
-        self.settle();
-        let cfg = self.want_cfg();
-        self.eng[0].configure(cfg, self.sr, &self.frame);
-        self.eng[1].configure(cfg, self.sr, &self.frame);
-        self.echo.line.iter_mut().for_each(|l| l.reset());
-        self.echo.lp.iter_mut().for_each(|l| l.reset());
-        self.echo.awake = false;
+        self.echo.awake = true;
+        self.restart();
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -1396,6 +1454,7 @@ impl Effect for Morph {
             let p = &PARAMS[i];
             self.v[i] = value.clamp(p.min, p.max);
             self.set_targets();
+            self.dirty = true;
         }
     }
 
@@ -1417,7 +1476,43 @@ impl Effect for Morph {
         let sr = self.sr as f64;
         let k = self.coefs;
         let inv = 1.0 / nch as f64;
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.bypass.target() == 1.0 {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.clock += n as u64;
+                return;
+            }
+            // switched on: from rest on the current settings, then the 10 ms crossfade 1 → 0
+            self.restart();
+            self.bypass.set_immediate(1.0);
+            self.bypass.set_target(0.0);
+        }
         for i in 0..n {
+            let pk = buffers[..nch].iter().map(|b| b[i].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                self.bypass.settle();
+            }
+            // ---- the bypass settled at 1 (and the tails gone): dormant from this sample on
+            if self.bypass.target() == 1.0 && self.bypass.is_settled() {
+                let hold = if self.echo.awake { (self.echo.time.value() as f64 * 0.001 * sr) as u32 } else { 0 } + (0.01 * sr) as u32;
+                if !self.tails() || self.quiet >= hold {
+                    self.dormant = true;
+                    self.gr = 0.0;
+                    self.virgin = self.virgin && quiet(buffers, i);
+                    self.clock += (n - i) as u64;
+                    return;
+                }
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: what a patch sets lands at once
+                if self.dirty {
+                    self.restart();
+                }
+                self.heard = pk >= QUIET;
+            }
             self.phase -= 1;
             if self.phase == 0 {
                 self.phase = CTRL;
@@ -1425,7 +1520,8 @@ impl Effect for Morph {
             }
             self.clock += 1;
             let x = [buffers[0][i], if nch > 1 { buffers[1][i] } else { 0.0 }];
-            // bypass: the input fades out of the chain, whose tails ring on
+            // bypass: the input fades out of the chain; with the box or the echo heard their tails
+            // ring on, otherwise the chain's output fades out with it
             let bp = self.bypass.next();
             let mut u = x;
             if bp > 0.0 {
@@ -1491,7 +1587,7 @@ impl Effect for Morph {
             }
             // order: Dirt → Box or Box → Dirt (a 10 ms fade out, the swap, a 10 ms fade in)
             let want = self.v[p::ORDER].round() as usize;
-            if want != self.order_now && self.order_g.is_settled() {
+            if want != self.order_now && self.order_g.is_settled() && self.bypass.target() != 1.0 {
                 if self.boxs.awake {
                     if self.order_g.value() == 1.0 {
                         self.order_g.set_target(0.0);
@@ -1531,10 +1627,20 @@ impl Effect for Morph {
             }
             self.echo.process(&mut y, nch, sr);
             let lv = self.level.next() as f32;
+            let tails = self.tails();
+            let mut pk_out = 0.0f32;
             for ch in 0..nch {
                 let out = y[ch] * lv;
-                buffers[ch][i] = if bp == 0.0 { out } else { bp * x[ch] + out };
+                pk_out = pk_out.max(out.abs());
+                buffers[ch][i] = if bp == 0.0 {
+                    out
+                } else if tails {
+                    bp * x[ch] + out
+                } else {
+                    bp * x[ch] + (1.0 - bp) * out
+                };
             }
+            self.quiet = if bp == 1.0 && pk_out < TAIL_GONE { self.quiet.saturating_add(1) } else { 0 };
         }
     }
 }

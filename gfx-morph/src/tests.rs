@@ -150,6 +150,7 @@ fn third_octaves(y: &[f32], sr: f32) -> Vec<f64> {
 
 #[test]
 fn parameters_are_the_readmes() {
+    let _g = shared();
     assert_eq!(PARAMS.len(), 45);
     let ids: Vec<&str> = PARAMS.iter().map(|p| p.id).collect();
     for (i, a) in ids.iter().enumerate() {
@@ -178,6 +179,7 @@ fn parameters_are_the_readmes() {
 
 #[test]
 fn tables_are_bounded_and_unity_types_are_unity() {
+    let _g = shared();
     for t in TYPES {
         for k in 0..TABLE_POINTS {
             let m = MAKEUP_DB[t as usize][k] as f64;
@@ -201,6 +203,7 @@ fn tables_are_bounded_and_unity_types_are_unity() {
 
 #[test]
 fn small_signal_table_matches_the_pedal() {
+    let _g = shared();
     // README §5 Guard: S(type, d) within 1 dB of the measured small-signal gain, through the whole
     // pedal (clean otherwise), pink at −90 dBFS (the table's level)
     let x = f32v(&voice::pink((1.0 * SR as f64) as usize, -90.0, 7));
@@ -251,6 +254,7 @@ fn group_delay_ms(h: &[f32], f: f64, sr: f32) -> f64 {
 
 #[test]
 fn zero_latency_first_sample_and_group_delay() {
+    let _g = shared();
     // README §5 Latency: types Off (linear), the default pre_hp 100 Hz and defizz 50 %
     let n = 8192;
     let mut imp = vec![0.0f32; n];
@@ -281,6 +285,7 @@ fn zero_latency_first_sample_and_group_delay() {
 
 #[test]
 fn defizz_shelf_at_rest_is_the_identity() {
+    let _g = shared();
     let mut s = Svf::new();
     s.set(SvfMode::HighShelf, DEFIZZ_HZ as f32, std::f32::consts::FRAC_1_SQRT_2, 0.0, SR);
     let x = f32v(&voice::pink(48000, -12.0, 3));
@@ -293,6 +298,7 @@ fn defizz_shelf_at_rest_is_the_identity() {
 
 #[test]
 fn clean_skeleton_is_flat() {
+    let _g = shared();
     // README §5: every type Off, Single / Two / Three, 2× / 4×: flat ±0.1 dB 20 Hz – 20 kHz
     let n = 16384;
     let mut imp = vec![0.0f32; n];
@@ -325,6 +331,7 @@ fn clean_skeleton_is_flat() {
 
 #[test]
 fn aliasing_on_voice() {
+    let _g = shared();
     // README §5: the reference vowel at four pitches, −18 / −6 dBFS RMS, inharmonic re harmonic
     let pitches = [187.3, 293.7, 523.9, 881.3];
     let n = 32768;
@@ -374,6 +381,7 @@ fn aliasing_on_voice() {
 
 #[test]
 fn vocal_tables_hold_the_level() {
+    let _g = shared();
     // README §5: each compensated type, drive 0 → 100 %, the reference phrase at −18 dBFS RMS within
     // ±1 dB of its input
     let (x, [ra, ro]) = phrase(-18.0);
@@ -404,6 +412,7 @@ fn vocal_tables_hold_the_level() {
 
 #[test]
 fn morph_holds_the_level() {
+    let _g = shared();
     // README §5: pairs at 25 / 50 / 75 % within ±0.5 dB of the line between the ends (memoryless), ±1.5
     // dB with a type with memory; drive 50 % (24 dB)
     let (x, [ra, ro]) = phrase(-18.0);
@@ -449,6 +458,7 @@ fn bleed_case(set: &[(&str, f32)], x: &[f32]) -> (f64, f64) {
 
 #[test]
 fn guard_caps_the_whole_pedal_under_bleed() {
+    let _g = shared();
     // README §5: pink bleed at −50 dBFS RMS, guard −40: output ≤ bypass − 2 dB at drive 0 → 100 %,
     // `mix` 35 and 100 %, every type; the same in third-octave bands with each object, `reso`, `comp`,
     // the echo and `tilt`, alone and together
@@ -489,6 +499,7 @@ fn guard_caps_the_whole_pedal_under_bleed() {
 
 #[test]
 fn guard_onset_cost_and_a_quiet_vowel() {
+    let _g = shared();
     // README §5: a vowel starting over bleed (T −45, drive 36 dB): loss ≤ 3 dB over 5 ms, ≤ 1 dB over
     // 10 ms; a −40 dBFS vowel with the guard at −55: untouched (±0.1 dB)
     let bleed = f32v(&voice::pink((1.5 * SR as f64) as usize, -50.0, 5));
@@ -526,6 +537,7 @@ fn guard_onset_cost_and_a_quiet_vowel() {
 
 #[test]
 fn guard_state_meter_and_off() {
+    let _g = shared();
     let mut m = dut(&[("guard", -40.0)], SR, 1);
     let x = f32v(&voice::pink(48000, -60.0, 9));
     run(&mut m, &x);
@@ -587,6 +599,7 @@ fn band_db(y: &[f32], regions: &[std::ops::Range<usize>], lo: f64, hi: f64) -> f
 
 #[test]
 fn defizz_lowers_the_hash_and_spares_the_vowels() {
+    let _g = shared();
     // README §5 De-fizz: Soft at 30 dB (drive 62.5 %), 's' in 1 – 4 kHz re the vowel in 1 – 4 kHz
     let (x, ss, vv) = sibilant_phrase(false);
     let mut out = Vec::new();
@@ -605,6 +618,7 @@ fn defizz_lowers_the_hash_and_spares_the_vowels() {
 
 #[test]
 fn defizz_ignores_hiss_and_tilted_breathy_vowels() {
+    let _g = shared();
     // white hiss at −70 dBFS, then a vowel: no duck at the onset (≤ 0.5 dB)
     let fs = SR as f64;
     let mut rng = voice::Xor(77);
@@ -644,6 +658,7 @@ fn defizz_ignores_hiss_and_tilted_breathy_vowels() {
 
 #[test]
 fn defizz_zero_meters_zero_on_cymbals() {
+    let _g = shared();
     // a hat-like loop (8 kHz noise bursts every 125 ms) at `defizz` 0: the meter stays 0
     let fs = SR as f64;
     let mut x = vec![0.0f32; (2.0 * fs) as usize];
@@ -677,6 +692,7 @@ fn level_table(o: usize) -> Vec<f64> {
 
 #[test]
 fn objects_keep_one_mode_set() {
+    let _g = shared();
     for o in 1..objects::OBJECTS {
         let def = Object::new(o);
         assert!(def.n > 0 && def.n <= MAX_MODES);
@@ -702,6 +718,7 @@ fn objects_keep_one_mode_set() {
 
 #[test]
 fn object_pink_level_holds_off_the_grid() {
+    let _g = shared();
     // README §5: pink power within ±1 dB of 0 dB at `box` 100 % off the table's points, every object
     let mut worst = (0.0f64, String::new());
     for o in 1..objects::OBJECTS {
@@ -726,6 +743,7 @@ fn object_pink_level_holds_off_the_grid() {
 
 #[test]
 fn object_voice_level_and_bypass() {
+    let _g = shared();
     // the voice level (power mean over 98 – 392 Hz, 'a' and 'o') within ±1 dB of bypass at the
     // defaults; single notes reported
     for o in 1..objects::OBJECTS {
@@ -762,6 +780,7 @@ fn object_voice_level_and_bypass() {
 
 #[test]
 fn box_motion_is_clean() {
+    let _g = shared();
     // README §5 Box motion: size 25 → 400 % in 0.5 s, position 0 → 100 %, morphs between pairs:
     // finite, largest sample step ≤ 1.5 × the static renders'
     let x = vowel(voice::REF_F0, 1.2, VOWEL_A, -18.0);
@@ -836,6 +855,7 @@ fn box_motion_is_clean() {
 
 #[test]
 fn bank_runs_at_every_rate() {
+    let _g = shared();
     for sr in [44100.0, 48000.0, 96000.0, 192000.0] {
         for o in 1..objects::OBJECTS {
             let mut set = CLEAN.to_vec();
@@ -853,6 +873,7 @@ fn bank_runs_at_every_rate() {
 
 #[test]
 fn comp_follows_its_law() {
+    let _g = shared();
     // 1 kHz at −6 dBFS peak, `comp` 100 %: GR within 1 dB of the law, and the meter says so
     let x = sine(1000.0, 10f64.powf(-6.0 / 20.0), 48000, SR);
     let mut set = CLEAN.to_vec();
@@ -873,6 +894,7 @@ fn comp_follows_its_law() {
 
 #[test]
 fn echo_time_feedback_and_the_guard() {
+    let _g = shared();
     let n = 48000;
     let mut x = vec![0.0f32; n];
     x[100] = 0.5;
@@ -932,6 +954,7 @@ fn step_burst(set: &[(&str, f32)], id: &str, to: f32, x: &[f32]) -> f64 {
 
 #[test]
 fn switches_under_a_held_note() {
+    let _g = shared();
     // README §5: `split`, `quality`, `order`, `object`, type changes under a held sung note: no burst
     // > −30 dB re peak
     let x = vowel(voice::REF_F0, 2.0, VOWEL_A, -18.0);
@@ -960,6 +983,7 @@ fn switches_under_a_held_note() {
 
 #[test]
 fn stereo_equal_inputs_are_identical_and_match_mono() {
+    let _g = shared();
     let x = vowel(voice::REF_F0, 0.6, VOWEL_A, -12.0);
     let set = [("split", 2.0), ("body_a", ty("Rasp")), ("low_a", ty("Ring")), ("air_a", ty("Decimate")), ("box", 70.0), ("echo_mix", 30.0), ("comp", 60.0), ("morph", 30.0), ("body_b", ty("Fuzz"))];
     let mut s = dut(&set, SR, 2);
@@ -977,6 +1001,7 @@ fn stereo_equal_inputs_are_identical_and_match_mono() {
 
 #[test]
 fn deterministic_noise_phase_and_clock() {
+    let _g = shared();
     let x = vowel(voice::REF_F0, 0.5, VOWEL_A, -18.0);
     for set in [[("body_a", ty("Rasp")), ("drive", 100.0)], [("body_a", ty("Ring")), ("drive", 80.0)], [("body_a", ty("Decimate")), ("drive", 70.0)]] {
         let mut a = dut(&set, SR, 1);
@@ -991,6 +1016,7 @@ fn deterministic_noise_phase_and_clock() {
 
 #[test]
 fn rasp_silence_stays_silent() {
+    let _g = shared();
     let mut m = dut(&[("body_a", ty("Rasp")), ("drive", 100.0), ("guard", -90.0)], SR, 1);
     let mut x = vowel(voice::REF_F0, 0.3, VOWEL_A, -18.0);
     x.extend(vec![0.0; 48000]);
@@ -1002,6 +1028,7 @@ fn rasp_silence_stays_silent() {
 
 #[test]
 fn every_parameter_is_audible_in_its_context() {
+    let _g = shared();
     // each parameter moved from its default changes the output, in the context its `depends` names
     let x = vowel(voice::REF_F0, 0.6, VOWEL_A, -18.0);
     let ctx: &[(&str, f32, &[(&str, f32)])] = &[
@@ -1077,6 +1104,7 @@ fn every_parameter_is_audible_in_its_context() {
 #[test]
 #[ignore]
 fn cpu_per_configuration() {
+    let _g = shared();
     // README §5 CPU (48 kHz, mono, blocks of 128): run with `--release --ignored --nocapture`
     // the bench's input level (pink peaking near −20 dBFS: the guard stays open); the fastest of five
     // runs of 3 s (a loaded machine)
@@ -1128,3 +1156,148 @@ fn cpu_per_configuration() {
     }
 }
 
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// "Scream edge" with a second configuration: no box, no echo (no tails), Tube → Fuzz, comp, pre cut,
+    /// two bands at 4×.
+    fn scream() -> Vec<(&'static str, f32)> {
+        vec![("drive", 45.0), ("body_a", ty("Tube")), ("body_b", ty("Fuzz")), ("morph", 30.0), ("defizz", 70.0), ("comp", 40.0), ("pre_hp", 150.0), ("split", 1.0), ("quality", 1.0), ("level", 3.0)]
+    }
+
+    /// "Acoustic megaphone": the Cone, the echo (their tails ring on bypassed), Box → Dirt.
+    fn megaphone() -> Vec<(&'static str, f32)> {
+        vec![
+            ("object", obj("Cone")),
+            ("box", 85.0),
+            ("body_a", ty("Hard")),
+            ("drive", 35.0),
+            ("pre_hp", 400.0),
+            ("post_lp", 5000.0),
+            ("echo_mix", 20.0),
+            ("echo_time", 140.0),
+            ("echo_fb", 15.0),
+            ("order", 1.0),
+            ("level", 2.5),
+        ]
+    }
+
+    fn maker(scene: fn() -> Vec<(&'static str, f32)>) -> impl Fn(usize, &[(&str, f32)]) -> Morph {
+        move |block, extra| {
+            let mut d = Morph::new();
+            for &(k, v) in scene().iter().chain(extra) {
+                d.set_param(k, v);
+            }
+            d.prepare(kit::SR, block, 2);
+            d
+        }
+    }
+
+    fn mk_default(block: usize) -> Morph {
+        let mut d = Morph::new();
+        d.prepare(kit::SR, block, 2);
+        d
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        let ms = kit::assert_bit_for_bit(&maker(scream), &[("body_a", ty("Rasp")), ("split", 2.0), ("drive", 80.0)], 10.5);
+        eprintln!("morph, no tails: the input bit for bit {ms} ms after the switch");
+        // the box and the echo ring on, then nothing
+        let ms = kit::assert_bit_for_bit(&maker(megaphone), &[("object", obj("Bottle")), ("echo_time", 400.0)], 1500.0);
+        eprintln!("morph, box and echo: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("morph", &maker(scream));
+        kit::assert_cheap("morph megaphone", &maker(megaphone));
+    }
+
+    /// The tails: the box and the echo ring on after the switch, the pedal goes dormant once they are
+    /// gone; a trail-less patch is dormant at the crossfade's end.
+    #[test]
+    fn tails_then_dormant() {
+        let _g = shared();
+        let x = kit::held_note(3 * 48000, 220.0);
+        for (name, scene, lo, hi) in [("scream", scream as fn() -> Vec<(&'static str, f32)>, 10.0, 10.7), ("megaphone", megaphone, 150.0, 1500.0)] {
+            let mk = maker(scene);
+            let mut e = mk(64, &[]);
+            let t0 = 24000;
+            let mut at = None;
+            let (mut a, mut b) = (x.clone(), x.clone());
+            let mut i = 0;
+            let mut tail_pk = 0.0f32;
+            while i < x.len() {
+                if i == t0 {
+                    e.set_param("bypass", 1.0);
+                }
+                let m = 64.min(x.len() - i);
+                e.process(&mut [&mut a[i..i + m], &mut b[i..i + m]]);
+                if i >= t0 + 960 {
+                    // 20 ms after the switch the dry is all of it: the rest is the tails
+                    tail_pk = tail_pk.max((i..i + m).map(|k| (a[k] - x[k]).abs()).fold(0.0, f32::max));
+                }
+                i += m;
+                if i > t0 && at.is_none() && e.is_dormant() {
+                    at = Some((i - t0) as f64 / 48.0);
+                }
+            }
+            eprintln!("morph {name}: dormant {at:?} ms after the switch, the tails' peak from 20 ms on {:.1} dBFS", 20.0 * tail_pk.max(1e-12).log10());
+            assert!(at.is_some_and(|ms| ms >= lo && ms <= hi), "{name}: dormant after {at:?} ms");
+        }
+    }
+
+    /// A note starting from silence through the pedal on (its own onset): (largest step, peak below
+    /// 20 Hz). The dirt's 5 Hz DC blockers start from rest on any note after a silence.
+    fn onset(mk: &kit::Maker<'_, Morph>, x: &[f32]) -> (f64, f64) {
+        let t0 = 48000 / 64 * 64;
+        let xs: Vec<f32> = (0..x.len()).map(|i| if i < t0 { 0.0 } else { x[i - t0] }).collect();
+        let mut e = mk(64, &[]);
+        let (y, _, _) = kit::render2(&mut e, &xs, &xs, 64, &[]);
+        kit::transition(&y, t0, 48000.0)
+    }
+
+    /// Woken, the chain restarts from rest: its sub-20 Hz transient is the one of any note after a
+    /// silence (the asymmetric types' DC into the dirt's 5 Hz blockers), which bounds it.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        let x = kit::held_note(96000, 220.0);
+        for (name, scene) in [("scream", scream as fn() -> Vec<(&'static str, f32)>), ("megaphone", megaphone)] {
+            let mk = maker(scene);
+            let (step, thump) = onset(&mk, &x);
+            eprintln!("morph {name}: a note from silence: step {step:.4}, thump < 20 Hz {thump:.5}");
+            let s = kit::assert_switches(name, &mk, &x, step, 1.25 * thump);
+            eprintln!("morph {name} worst: {s}");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 220.0);
+        let r = kit::assert_arrival("morph", &mk_default, &megaphone(), &x, &|d: &Morph| d.is_dormant(), 10.0, 200.0);
+        eprintln!("morph megaphone arrival: {r:?}");
+        let r = kit::assert_arrival("morph", &mk_default, &scream(), &x, &|d: &Morph| d.is_dormant(), 10.0, 200.0);
+        eprintln!("morph scream arrival: {r:?}");
+    }
+}
