@@ -1234,6 +1234,32 @@ re-arm), notes shortened as designed on `sustain`.
    190, the LR8 tree 118, then YIN, the transient detector and six sliding maxima); the design's 90 – 140
    ns for it was an estimate. Still about 5 – 7 % of a core at 48 kHz; `ai.json` says so.
 
+### Dormant bypass
+
+After v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench measured 538 ns
+per frame bypassed against 469 playing).
+- Once the 10 ms linear crossfade reaches the dry, nothing runs (side chain, voices, bodies, compressor):
+  the buffers are left as they are, the output is the input bit for bit 10.0 ms after the switch
+  (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, model and body moved while bypassed). Decided per
+  sample. Bypassed 0.8 – 0.9 ns / frame against 550 – 590 on (gfx-bench: 0 vs 494 ns).
+- On the way to bypass the knobs hold and no voice crossfade starts; what moves lands on wake.
+- Switched on: the knobs land at once, the side chain and the voices restart from rest and run 10 ms
+  unheard (`WAKE_MS`, the input faded in over its first half), then the 10 ms crossfade. The restarted
+  detectors would take a note already sounding for a pick: their events are swallowed for 60 ms
+  (`Control::mute`: no pick, slap, attack shelves or growl sweep). The held note is then played as a
+  new one at the pedal's unshaped level, K · DI, and the decay law starts again from there: the
+  always-on pedal had lowered a 2 s held sine to the law's depth (−5 dB), and a pedal restarted from
+  rest cannot know a note's age. Keeping the side chain running while bypassed would, but it is most of
+  the pedal's cost.
+- Held note (55 + 110 Hz, −11 dBFS; the gut model, slap 40, piezo 30, comp 30, growl 70): step 0.0030
+  (steady 0.0030); below 20 Hz 0.016 against 0.011 for the switch to bypass, and 0.025 for the pedal's own
+  switch at that level (decay 0: within 1 dB after 35 ms; thump 0.017). Without the mute and the hold:
+  0.056.
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and what
+  a patch sets lands at once. Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed,
+  dormant within the first block; on, worst block ≤ 157 µs at 128 (steady 138 µs); a −40 dBFS floor is
+  heard: dormant after the crossfade (10.7 – 12 ms).
+
 ### Open
 
 - Gate 1 on Raph's annotated takes (walking line, repeated eighths and sixteenths, legato line, double

@@ -15,6 +15,10 @@ pub const SR: f32 = 48000.0;
 /// The blocks every measurement runs at.
 pub const BLOCKS: [usize; 4] = [32, 64, 96, 128];
 
+/// A pedal's maker: `mk(block, extra)` is a new effect with its scene, then `extra`, prepared at
+/// [`SR`] for `block` samples, stereo.
+pub type Maker<'a, E> = dyn Fn(usize, &[(&str, f32)]) -> E + 'a;
+
 /// Pink noise (Paul Kellet's filter) at an RMS, deterministic.
 pub fn pink(n: usize, rms: f32, seed: u64) -> Vec<f32> {
     let mut r = Rng::new(seed);
@@ -90,7 +94,7 @@ pub fn settled_at(y: &[f32], x: &[f32]) -> usize {
 /// Bypassed, the output is the input bit for bit: loaded bypassed (L == R and L ≠ R, `moves` set while
 /// bypassed at 100 and 200 ms), and switched to bypass while playing (from `max_ms` after the switch).
 /// Every block of [`BLOCKS`]. Returns the worst ms from the switch to the input bit for bit.
-pub fn assert_bit_for_bit<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, moves: &[(&str, f32)], max_ms: f64) -> f64 {
+pub fn assert_bit_for_bit<E: Effect>(mk: &Maker<'_, E>, moves: &[(&str, f32)], max_ms: f64) -> f64 {
     // long enough for a tail of `max_ms` (trails) and 200 ms after it
     let n = (4800 + (max_ms * 48.0) as usize + 9600).max(24000);
     let x = pink(n, 0.1, 21);
@@ -117,7 +121,7 @@ pub fn assert_bit_for_bit<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, mo
 }
 
 /// ns per sample-frame (stereo, L ≠ R), on and bypassed from the start, 1 s of pink, per block.
-pub fn cost<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, block: usize) -> (f64, f64) {
+pub fn cost<E: Effect>(mk: &Maker<'_, E>, block: usize) -> (f64, f64) {
     let x = pink(48000, 0.1, 23);
     let r = pink(48000, 0.1, 24);
     let run = |byp: f32| {
@@ -135,7 +139,7 @@ pub fn cost<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, block: usize) ->
 
 /// Asserts the bypassed cost under 2 % of on (plus 2 ns per frame of slack for the clock), blocks 32,
 /// 96, 128; prints the figures.
-pub fn assert_cheap<E: Effect>(name: &str, mk: &dyn Fn(usize, &[(&str, f32)]) -> E) {
+pub fn assert_cheap<E: Effect>(name: &str, mk: &Maker<'_, E>) {
     for block in [32, 96, 128] {
         let (on, off) = cost(mk, block);
         eprintln!("{name} block {block}: on {on:.0} ns / frame, bypassed {off:.1} ns / frame ({:.2} % of on)", 100.0 * off / on);
@@ -194,7 +198,7 @@ impl std::fmt::Display for Switches {
 
 /// Bypassed 1 s (dormant) then switched on, against the effect on all along, and the effect on then
 /// switched to bypass; `x` mono on both channels (≥ 2 s).
-pub fn switches<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, x: &[f32], block: usize) -> Switches {
+pub fn switches<E: Effect>(mk: &Maker<'_, E>, x: &[f32], block: usize) -> Switches {
     let sr = SR as f64;
     let t0 = 48000 / block * block;
     let mut on = mk(block, &[]);
@@ -228,7 +232,7 @@ pub fn switches<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, x: &[f32], b
 /// `floor` of slack), thumps no more than the pedal's own switch to bypass (25 % of margin, or
 /// `thump_max`), does not
 /// overshoot the steady peak by 20 %, and is heard within golem's 40 ms scene budget.
-pub fn assert_switches<E: Effect>(name: &str, mk: &dyn Fn(usize, &[(&str, f32)]) -> E, x: &[f32], floor: f64, thump_max: f64) -> Switches {
+pub fn assert_switches<E: Effect>(name: &str, mk: &Maker<'_, E>, x: &[f32], floor: f64, thump_max: f64) -> Switches {
     let mut worst: Option<Switches> = None;
     for block in BLOCKS {
         let s = switches(mk, x, block);

@@ -876,3 +876,94 @@ fn profile_parts() {
     }
     eprintln!("control {t_ctl:.0} ns, without flux {t_noflux:.0} ns");
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's upright: the gut model, some slap, piezo and comp.
+    const SCENE: [(&str, f32); 5] = [("model", 1.0), ("slap", 40.0), ("piezo", 30.0), ("comp", 30.0), ("growl", 70.0)];
+
+    pub(super) fn mk_with(block: usize, extra: &[(&str, f32)], wake_ms: Option<f32>) -> Upright {
+        let mut a = Upright::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            a.set_param(k, v);
+        }
+        if let Some(ms) = wake_ms {
+            a.wake_ms = ms;
+        }
+        a.prepare(kit::SR, block, 2);
+        a
+    }
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Upright {
+        mk_with(block, extra, None)
+    }
+
+    fn mk_default(block: usize) -> Upright {
+        let mut a = Upright::new();
+        a.prepare(kit::SR, block, 2);
+        a
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("model", 4.0), ("body", 80.0)], 10.5);
+        eprintln!("upright: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("upright", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        // unshaped (decay 0): the kit's bounds as they are
+        let x = kit::held_note(96000, 55.0);
+        let flat = |block: usize, extra: &[(&str, f32)]| {
+            let e: Vec<(&str, f32)> = [("decay", 0.0)].iter().chain(extra).copied().collect();
+            mk(block, &e)
+        };
+        kit::assert_switches("upright, decay 0", &flat, &x, 0.02, 0.0);
+        // shaped: woken, the pedal takes the held note as a new one (no pick, slap or attack: the
+        // detectors' events are swallowed for 60 ms) and plays it at its unshaped level, K · DI, from
+        // where the decay law starts again; the always-on pedal had lowered a 2 s held sine to the law's
+        // depth, which a pedal restarted from rest cannot know. So "heard within 1 dB" is not asked
+        // here, and the switch is bounded by the pedal's own switch at that level (the decay 0 one)
+        for block in kit::BLOCKS {
+            let s = kit::switches(&mk, &x, block);
+            let f = kit::switches(&flat, &x, block);
+            eprintln!("upright block {block}: {s}");
+            assert!(s.step_on <= 1.2 * s.step_steady.max(0.02), "block {block}: step {}", s.step_on);
+            assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "block {block}: bypass step {}", s.step_off);
+            assert!(s.thump_on <= 1.25 * f.thump_off, "block {block}: thump {} vs {}", s.thump_on, f.thump_off);
+            assert!(s.peak_on <= 1.2 * f.peak_steady, "block {block}: peak {} vs {}", s.peak_on, f.peak_steady);
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 55.0);
+        kit::assert_arrival("upright", &mk_default, &SCENE, &x, &|a: &Upright| a.is_dormant(), 10.0, 200.0);
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
+fn wake_hold_survey() {
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 55.0);
+    let offs: [&[(&str, f32)]; 3] = [&[], &[("decay", 0.0)], &[("slap", 0.0), ("growl", 0.0), ("attack", 0.0), ("decay", 0.0)]];
+    for off in offs {
+        for ms in [0.0, 10.0, 15.0, 20.0] {
+            let mk = |block: usize, extra: &[(&str, f32)]| {
+                let e: Vec<(&str, f32)> = off.iter().chain(extra).copied().collect();
+                dormant::mk_with(block, &e, Some(ms))
+            };
+            eprintln!("{off:?}, wake {ms} ms: {}", kit::switches(&mk, &x, 64));
+        }
+    }
+}
