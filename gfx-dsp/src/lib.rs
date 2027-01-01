@@ -14,6 +14,7 @@ pub mod adaa;
 pub mod baseband;
 pub mod bbd;
 pub mod blep;
+pub mod bypass_kit;
 pub mod body;
 pub mod circuit;
 pub mod circuit_nl;

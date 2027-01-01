@@ -890,3 +890,70 @@ fn cpu_and_spikes() {
         eprintln!("cab: CPU {secs} s IR{} {}ch {sr} Hz: {cpu:.2} % of a core (budget {budget} %); worst block (99.9 %) {spike:.1}× the mean, {spike_pct:.1} % of the period", if two { "s A+B" } else { "" }, ch);
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's cab: the built-in voicing, a low cut, bass_keep and some dry.
+    const SCENE: [(&str, f32); 4] = [("lowcut", 80.0), ("highcut", 8000.0), ("bass_keep", 60.0), ("level", -3.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Cab {
+        let mut c = Cab::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            c.set_param(k, v);
+        }
+        c.prepare(kit::SR, block, 2);
+        c
+    }
+
+    fn mk_default(block: usize) -> Cab {
+        let mut c = Cab::new();
+        c.prepare(kit::SR, block, 2);
+        c
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("level", 6.0), ("lowcut", 200.0)], 10.5);
+        eprintln!("cab: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("cab", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        kit::assert_switches("cab", &mk, &x, 0.02, 0.0);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        kit::assert_arrival("cab", &mk_default, &SCENE, &x, &|c: &Cab| c.is_dormant(), 10.0, 100.0);
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
+fn wake_hold_survey() {
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 110.0);
+    for ms in [0.0, 5.0, 10.0, 20.0] {
+        let mk = |block: usize, extra: &[(&str, f32)]| {
+            let mut c = Cab::new();
+            for &(k, v) in [("lowcut", 80.0), ("highcut", 8000.0), ("bass_keep", 60.0), ("level", -3.0)].iter().chain(extra) {
+                c.set_param(k, v);
+            }
+            c.wake_ms = ms;
+            c.prepare(kit::SR, block, 2);
+            c
+        };
+        eprintln!("wake {ms} ms: {}", kit::switches(&mk, &x, 64));
+    }
+}
