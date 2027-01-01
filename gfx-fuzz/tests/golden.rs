@@ -154,6 +154,9 @@ const PRESET_HASHES: [u64; 90] = [
     0xe8456a53d400f2fc, 0x8bb3311219c9d19f, 0xa8c4de7379238fae, 0x8c4678539d7684cf, 0xa461a2ccea8a922b, 0x88cfc68c175b8db7,
     0x8afb384955ac0a58, 0x0818195af1158057, 0x94e1146d2007dcb5, 0xe05a884f8f8732ba, 0xa9a67cb198b8b3a0, 0x29949e212a99b6ff,
 ];
+/// Recorded again for 0.8.7: these renders set the knobs after prepare and their signal's first
+/// sample is exactly 0, so the knobs now land at once (nothing heard yet) instead of gliding from the
+/// defaults. The preset and stereo renders above did not move.
 const MOVE_HASHES: [u64; 4] = [
-    0x83170a083c2b879f, 0x07969716feacfd41, 0x20cd0fd3ef80936f, 0xdcb2814c0b8c4eb0,
+    0x10c95f14e49ce721, 0x5c2b3242f4f92a81, 0x8063fd5e0951c046, 0x23987272cc02a999,
 ];

@@ -134,6 +134,11 @@ impl LinearRamp {
     }
 
     #[inline]
+    pub fn target(&self) -> f32 {
+        self.target as f32
+    }
+
+    #[inline]
     pub fn value(&self) -> f32 {
         self.value as f32
     }
