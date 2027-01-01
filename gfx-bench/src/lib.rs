@@ -350,6 +350,9 @@ pub fn options(name: &str) -> checks::Options {
         // key-up clicks, squelch tails, PLC repeats and crackles are content (README §5, gfx-crusher's
         // precedent); the behaviour tests check the transitions themselves
         o.click_bound_db = -30.0;
+        // its bypass keeps the room and squelch tails (no `trails` to turn off): Telephone's small room
+        // is gone (−100 dBFS) 0.4 s after the switch (README §2.7)
+        o.bypass_tail_s = 1.0;
         // Hall's 2.2 s tail is about −82 dB three seconds after the burst; the channel noise has
         // stopped by then (README §5)
         o.silence_floor_db = -70.0;

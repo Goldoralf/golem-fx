@@ -1023,6 +1023,29 @@ Every preset is level-matched to the bypass (±2 LU on the bench DIs) with `leve
 makeup / drive table, the rooms' energies and the squelch levels; `tests::calibrate_polarity` the notch
 table): re-run both after any voicing change and paste the tables into `voicing.rs`.
 
+**Dormant bypass** (after v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed).
+- **The bypass was never the input bit for bit** (gfx-bench `bypass dormant`: NOT; bypassed 756 ns /
+  frame, more than the 808 playing on 2 / 2 unlinked): the trails (§2.7) cut the wet's input, but the
+  keying listened to the *input*, so while the guitar played the transmitter stayed keyed and its
+  channel noise (hiss, hum, crackle, gated by the key) played under the dry for ever, the whole chain
+  and room running. Now the transmitter hears what is fed to it: bypassed, it unkeys (also with the
+  squelch off), its squelch tail and the room ring out, and once the wet stays under −100 dBFS for
+  1,024 samples (3 s at most, then a 10 ms fade) nothing runs: the buffers are left as they are, the
+  input bit for bit (`tests::dormant`, blocks 32 – 128): Pocket Radio (no room) 37 ms after the switch,
+  Telephone 405 ms, Walkie-Talkie 648 ms, PA Horn (hall) 2.7 s. Bypassed 0.1 – 0.5 ns / frame against
+  1,200 on. gfx-bench's check waits the tail (`bypass_tail_s` 1 s: 428 ms at 48 kHz).
+- Bypassed (while the tail rings) the knobs hold and no chain or room switch starts; what moves lands on
+  wake. The output while bypassed is `dry + wet · mix` with the dry exactly at unity, as before.
+- Switched on: the knobs land at once, chains, rooms, clock, losses and key restart from rest, then the
+  10 ms ramp of the input. Held note (220 + 440 Hz, −11 dBFS; Walkie-Talkie, drive 30): within 1 dB of
+  the steady radio after 4 ms; largest step 0.068 (steady 0.046; the switch to bypass 0.141: key-up and
+  AGC, content); below 20 Hz 0.00052 (the switch to bypass 0.00054).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once (no warm second chain, no room crossfade). Golem's arrival (−90 … −60
+  dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on, worst block ≤ 301
+  µs at 128 (steady 150 µs: the one restart); a −40 dBFS floor is heard: its tails ring, dormant after
+  264 ms.
+
 ## Review (Fable 5.2, 2026-11-14)
 
 **Verdict: Good.** The central idea is right and it is what no futz plugin does: the artefacts come out of a

@@ -120,6 +120,15 @@ const ROOM_OUT_S: f64 = 3.0;
 /// Keying: hysteresis (dB), hang (s at `squelch_tail` 100 %).
 const KEY_HYST: f64 = 0.630_957_344_480_193_2; // −4 dB
 const KEY_HANG_S: f64 = 0.300;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Bypassed, the tail (room, squelch tail) is gone once the wet stays under −100 dBFS for
+/// `TAIL_QUIET_N` samples (under a dry at unity).
+const TAIL_QUIET: f64 = 1e-5;
+const TAIL_QUIET_N: u32 = 1024;
+/// Bypassed, the tail rings at most this long (the old room's own cap), then fades over 10 ms.
+const TAIL_MAX_S: f64 = ROOM_OUT_S;
 
 /// The virtual 8 kHz instants of one host sample, with their frame positions and loss flags.
 #[derive(Clone, Copy, Debug, Default)]
@@ -217,6 +226,20 @@ pub struct Radio {
     whistle: OnePole,
     rattle: OnePole,
     bypass: f64,
+    /// Bypassed and the tail gone: nothing runs, the buffers are left as they are (output = input bit
+    /// for bit). Left when the bypass is switched off: the radio restarts from rest on the settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no second chain, no room crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// bypassed: samples the wet stayed under `TAIL_QUIET`, samples since the input was cut, and the
+    /// tail's forced fade (1 → 0 after `TAIL_MAX_S`)
+    quiet: u32,
+    tail_age: u64,
+    tail_gain: f64,
     // derived
     dg: f64,
     out_g: f64,
@@ -276,6 +299,13 @@ impl Radio {
             whistle: OnePole::new(30.0, -80.0, 1e-3),
             rattle: OnePole::new(50.0, 0.0, 1e-4),
             bypass: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            quiet: 0,
+            tail_age: 0,
+            tail_gain: 1.0,
             dg: 1.0,
             out_g: 1.0,
             nf: 1.0,
@@ -428,6 +458,38 @@ impl Radio {
         self.designed = (self.band.value() as f64, self.resonance.value() as f64, self.distance.value() as f64);
     }
 
+    /// Every smoother onto its target (not the bypass).
+    fn settle_knobs(&mut self) {
+        let v = self.v;
+        for (s, _) in self.exps() {
+            let t = s.target();
+            s.settle(t);
+        }
+        for (s, i) in self.poles() {
+            s.set_target(v[i]);
+            s.settle();
+        }
+        self.update_derived();
+        self.ge.set(0.003 * self.dropouts.value() as f64, 2.0);
+    }
+
+    /// From rest on the current settings (reset, leaving the dormant bypass, a patch landing before
+    /// any signal).
+    fn restart(&mut self) {
+        self.reset_audio();
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.quiet = 0;
+        self.tail_age = 0;
+        self.tail_gain = 1.0;
+    }
+
+    /// Bypassed and the tail gone (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
     /// Starts a chain switch: the other slot gets the new structure, reset, and runs unheard first.
     fn start_switch(&mut self, cfg: Cfg) {
         let o = 1 - self.cur;
@@ -522,7 +584,8 @@ impl Effect for Radio {
         self.now = 0;
         self.update_derived();
         self.ge.set(0.003 * self.dropouts.value() as f64, 2.0);
-        self.reset_audio();
+        self.restart();
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -530,6 +593,7 @@ impl Effect for Radio {
         let q = &PARAMS[i];
         let v = value.clamp(q.min, q.max);
         self.v[i] = v;
+        self.dirty = true;
         let now = self.now;
         for (s, k) in self.exps() {
             if k == i {
@@ -558,21 +622,64 @@ impl Effect for Radio {
         let sr = self.sr;
         let kernel = self.kernel;
         let byp_target = if self.v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
+        let quiet_in = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if byp_target == 1.0 {
+                self.now += n as u64;
+                self.virgin = self.virgin && quiet_in(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the radio starts from rest; the
+            // input glides back in (10 ms)
+            self.settle_knobs();
+            self.restart();
+        }
+        let tail_max = (TAIL_MAX_S * sr) as u64;
+        let tail_step = 1.0 / (0.010 * sr);
         let byp_step = 1.0 / (0.010 * sr);
         let warm_n = (WARM_S * sr) as u32;
         let fade_n = (XFADE_S * sr) as u32;
         let room_in_step = 1.0 / (XFADE_S * sr);
         for i in 0..n {
+            let mut lvl = 0.0f32;
+            for c in 0..nch {
+                lvl = lvl.max(buffers[c][i].abs());
+            }
+            if self.virgin {
+                // only silence came in: the bypass switches at once, no tail to keep
+                self.bypass = byp_target;
+                self.quiet = TAIL_QUIET_N;
+            }
+            // ---- bypassed, the input cut and the tail gone (or faded): dormant from this sample on
+            if byp_target == 1.0 && self.bypass == 1.0 && (self.quiet >= TAIL_QUIET_N || self.tail_gain == 0.0) {
+                self.dormant = true;
+                self.now += (n - i) as u64;
+                self.virgin = self.virgin && quiet_in(buffers, i);
+                return;
+            }
+            self.virgin = self.virgin && lvl < QUIET;
+            if !self.heard {
+                // nothing heard yet: a patch's knobs, model and room land at once
+                if self.dirty {
+                    self.settle_knobs();
+                    self.restart();
+                }
+                self.heard = lvl >= QUIET;
+            }
+            // bypassed (while the tail rings) the knobs hold, no chain or room switch starts: what
+            // moves lands on wake
+            let hold = byp_target == 1.0;
             // ---- controls
             let mut moving = false;
             for (s, _) in self.exps() {
-                if !s.is_settled() {
+                if !hold && !s.is_settled() {
                     s.next();
                     moving = true;
                 }
             }
             for (s, _) in self.poles() {
-                if !s.is_settled() {
+                if !hold && !s.is_settled() {
                     s.next();
                     moving = true;
                 }
@@ -583,14 +690,23 @@ impl Effect for Radio {
             if self.bypass != byp_target {
                 self.bypass = if byp_target > self.bypass { (self.bypass + byp_step).min(1.0) } else { (self.bypass - byp_step).max(0.0) };
             }
-            let mut lvl = 0.0f32;
-            for c in 0..nch {
-                lvl = lvl.max(buffers[c][i].abs());
+            // the transmitter hears what is fed to it: bypassed, its input is cut, it unkeys (the
+            // squelch tail, then silence), also with the squelch off
+            let feed = 1.0 - self.bypass;
+            self.key(lvl * feed as f32);
+            if feed == 0.0 {
+                self.keyed = false;
+                self.tail_age += 1;
+                if self.tail_age > tail_max {
+                    self.tail_gain = (self.tail_gain - tail_step).max(0.0);
+                }
+            } else {
+                self.tail_age = 0;
+                self.tail_gain = 1.0;
             }
-            self.key(lvl);
 
             // ---- control grid: structure and filter designs
-            if self.ctl == 0 {
+            if self.ctl == 0 && !hold {
                 let cfg = self.target_cfg();
                 if self.switch == Switch::None && cfg != self.chains[0][self.cur].cfg {
                     self.start_switch(cfg);
@@ -636,7 +752,7 @@ impl Effect for Radio {
 
             let mix = self.mix.value() as f64 / 100.0;
             let b = self.bypass;
-            let feed = (1.0 - b) as f32;
+            let feed = feed as f32;
             let (sw, cur) = (self.switch, self.cur);
             let a = match sw {
                 Switch::Fade(k) => (k as f32 + 0.5) / fade_n.max(1) as f32,
@@ -701,12 +817,16 @@ impl Effect for Radio {
 
             // ---- output: level, mix (a layering control, README §2.7), bypass with trails
             let og = self.out_g;
+            let tg = self.tail_gain;
+            let mut wpk: f64 = 0.0;
             for k in 0..nch {
                 let dry = buffers[k][i] as f64;
                 let room = if k == 0 { rl } else { rr_ } as f64;
-                let wet = (direct[k] as f64 + room) * og;
-                buffers[k][i] = (dry * (1.0 - mix * (1.0 - b)) + wet * mix) as f32;
+                let wet = (direct[k] as f64 + room) * og * mix * tg;
+                wpk = wpk.max(wet.abs());
+                buffers[k][i] = (dry * (1.0 - mix * (1.0 - b)) + wet) as f32;
             }
+            self.quiet = if wpk < TAIL_QUIET { self.quiet.saturating_add(1) } else { 0 };
             self.now += 1;
         }
     }

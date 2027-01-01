@@ -52,11 +52,15 @@ pub struct Options {
     /// un-bypass needs at once): the reason. The bypass-dormant check then only asks for the input
     /// bit for bit, not for the cost.
     pub bypass_runs: Option<&'static str>,
+    /// An effect whose bypass always keeps its tail (no `trails` parameter to turn it off: gfx-radio's
+    /// room and squelch tails): the bypass-dormant check waits this long (s) more before the input
+    /// must come back bit for bit.
+    pub bypass_tail_s: f32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { click_bound_db: -50.0, silence_floor_db: -140.0, silence_tail_s: 3.0, stereo_by_nature: false, sample_rates: SAMPLE_RATES.to_vec(), skip_latency: false, step_exempt: Vec::new(), skip_steps: Vec::new(), key: None, bypass_runs: None }
+        Self { click_bound_db: -50.0, silence_floor_db: -140.0, silence_tail_s: 3.0, stereo_by_nature: false, sample_rates: SAMPLE_RATES.to_vec(), skip_latency: false, step_exempt: Vec::new(), skip_steps: Vec::new(), key: None, bypass_runs: None, bypass_tail_s: 0.0 }
     }
 }
 
@@ -328,9 +332,9 @@ pub fn bypass_dormant(name: &str, sr: f32, opts: &Options) -> CheckResult {
     if !has("bypass") {
         return CheckResult::new("bypass dormant", sr, true, "no bypass parameter: skipped".into());
     }
-    let n = (1.4 * sr) as usize;
+    let n = ((1.4 + opts.bypass_tail_s) * sr) as usize;
     let sw = ((0.2 * sr) as usize / 96) * 96;
-    let from = sw + (0.03 * sr) as usize;
+    let from = sw + ((0.03 + opts.bypass_tail_s) * sr) as usize;
     let l = signals::pink(n, 0.1, 41);
     let d = signals::pink(n, 0.03, 42);
     let r: Vec<f32> = l.iter().zip(&d).map(|(a, b)| a + b).collect();

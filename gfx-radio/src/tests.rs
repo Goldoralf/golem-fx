@@ -748,3 +748,61 @@ fn cpu_parts() {
     }
     println!("pocket radio: {:.0} ns", t.elapsed().as_secs_f64() * 1e9 / n as f64);
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's radio: Walkie-Talkie (NBFM, squelch, small room), some drive.
+    const SCENE: [(&str, f32); 3] = [("model", 3.0), ("drive", 30.0), ("noise", 60.0)];
+
+    fn with(set: &'static [(&'static str, f32)]) -> impl Fn(usize, &[(&str, f32)]) -> Radio {
+        move |block, extra| {
+            let mut r = Radio::new();
+            for &(k, v) in set.iter().chain(extra) {
+                r.set_param(k, v);
+            }
+            r.prepare(kit::SR, block, 2);
+            r
+        }
+    }
+
+    fn mk_default(block: usize) -> Radio {
+        let mut r = Radio::new();
+        r.prepare(kit::SR, block, 2);
+        r
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        // until v0.1.0 never: the keying heard the input, not what was fed, so the channel's noise
+        // played on under the dry as long as the guitar did. Trails: the squelch and room tails ring,
+        // then dormant (the wet under −100 dBFS for 1,024 samples; 3 s at most, then a 10 ms fade)
+        for (name, set) in [("Walkie-Talkie", &SCENE[..]), ("Telephone", &[][..]), ("PA Horn (hall)", &[("model", 5.0)][..]), ("Pocket Radio (no room)", &[("model", 7.0)][..]), ("squelch off", &[("squelch", 0.0)][..])] {
+            let ms = kit::assert_bit_for_bit(&with(set), &[("model", 1.0), ("drive", 80.0)], 3020.0);
+            eprintln!("radio {name}: the input bit for bit {ms} ms after the switch");
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("radio", &with(&SCENE));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 220.0);
+        // the gate keys up (10 ms) and the NBFM channel's AGC starts: the un-bypass steps 0.068 where
+        // the pedal's own switch to bypass steps 0.141 (key-up clicks are content, README §5)
+        kit::assert_switches("radio", &with(&SCENE), &x, 0.15, 0.0);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 220.0);
+        // a −40 dBFS floor is heard: the squelch and room tails ring before dormant
+        kit::assert_arrival("radio", &mk_default, &SCENE, &x, &|r: &Radio| r.is_dormant(), 3010.0, 200.0);
+    }
+}
