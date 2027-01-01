@@ -970,6 +970,29 @@ because the script routes no key (its cut is ≤ 7 dB on the low band when keyed
   and checks 8 phases against the model.
 - The key is one mono aux bus; a stereo key is read channel by channel when golem routes one.
 
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent,
+201 ns / frame bypassed against 194 playing).
+- Once the 10 ms fade reaches the input, nothing runs (bands, readers, detectors, control ticks): the
+  buffers are left as they are, the output is the input bit for bit 10.0 ms after the switch
+  (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, a shape and Amount moved while bypassed). Decided
+  per sample. Bypassed 0.1 – 0.5 ns / frame against 167 – 247 on (test); gfx-bench 0 vs 197 ns.
+- Switched on: the knobs land at once, shapes and sources without their crossfades, bands, readers and
+  detectors restart from rest (the bands' plans kept where their frequency did not move: a new plan is
+  the costly part), then 15 ms unheard (the output stays the input while the readings build and the
+  cuts attack), then the 10 ms fade. Held note (110 + 220 Hz, −11 dBFS; Amount 150, +3 dB low bell, two
+  dynamic cuts at −30 dB, high shelf −2): within 1 dB of the pedal on all along after 30 ms; step 0.0059
+  (steady 0.0059); below 20 Hz 0.0014 against 0.0017 for the switch to bypass; peak 0.288 (steady
+  0.288). Without the warm-up (`wake_survey`): the same 30 ms, but 17 % over the steady peak and 1.9 ×
+  the switch's thump (the cuts attack from nothing under the fade).
+- Arrival: while only silence (peak < −50 dBFS, main and key) came in since reset, the bypass switches
+  at once and what a patch sets lands at once: the render is bit for bit the pedal's loaded with it
+  (`a_patch_before_any_signal_lands_at_once`). Golem's arrival (−90 … −60 dBFS floor or DC, the scene,
+  a note): bypassed, dormant within the first block; on, worst block ≤ 52 µs at 128 (steady 13 µs);
+  a −40 dBFS floor is heard: dormant after the fade (10.7 – 12 ms).
+- Goldens: every test of the table above unchanged.
+
 ### Open
 
 - **Voice take** (review recommendation 5): the four voice presets ship with estimated thresholds and say so in
