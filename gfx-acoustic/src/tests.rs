@@ -655,7 +655,11 @@ fn renders_are_bit_identical_to_before_the_body_move() {
     assert_eq!(h, BODY_MOVE_HASH);
 }
 
-const BODY_MOVE_HASH: u64 = 0xfea401fc10b21eb1;
+/// Recorded again with the dormant bypass (after v0.1.0): the last render sets model, mic and size
+/// after reset on a signal whose first sample is exactly 0, so they now land at once (nothing heard
+/// yet) instead of gliding from the defaults. With the landing disabled the hash is the old
+/// 0xfea401fc10b21eb1: the other renders did not move.
+const BODY_MOVE_HASH: u64 = 0xa3e6255c024b3f78;
 
 #[test]
 #[ignore = "timing: run alone, --release"]
@@ -675,4 +679,85 @@ fn cpu_defaults_mono() {
         std::hint::black_box(&y);
     }
     eprintln!("defaults mono: {best:.1} ns / sample");
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's acoustic: the third body, the 12-string, some room and comp.
+    const SCENE: [(&str, f32); 5] = [("model", 2.0), ("twelve", 1.0), ("room", 30.0), ("comp", 30.0), ("pickup", 1.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Acoustic {
+        let mut a = Acoustic::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            a.set_param(k, v);
+        }
+        a.prepare(kit::SR, block, 2);
+        a
+    }
+
+    fn mk_default(block: usize) -> Acoustic {
+        let mut a = Acoustic::new();
+        a.prepare(kit::SR, block, 2);
+        a
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("model", 4.0), ("body", 80.0)], 10.5);
+        eprintln!("acoustic: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("acoustic", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        // the body restarts from rest: a held note switched on re-excites its modes like a note's
+        // attack, peaking up to +3 dB over the steady body for ≤ 100 ms (the modes ring up, then the
+        // forced response settles); the pedal's own switch to bypass has none. Every other bound is
+        // the kit's
+        let x = kit::held_note(96000, 110.0);
+        for block in kit::BLOCKS {
+            let s = kit::switches(&mk, &x, block);
+            eprintln!("acoustic block {block}: {s}");
+            assert!(s.step_on <= 1.2 * s.step_steady.max(0.02), "block {block}: step {}", s.step_on);
+            assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "block {block}: bypass step {}", s.step_off);
+            assert!(s.thump_on <= 1.25 * s.thump_off, "block {block}: thump {} vs {}", s.thump_on, s.thump_off);
+            assert!(s.peak_on <= 1.45 * s.peak_steady, "block {block}: peak {} vs {}", s.peak_on, s.peak_steady);
+            assert!(s.heard_ms.is_some_and(|ms| ms <= 40.0), "block {block}: heard after {:?} ms", s.heard_ms);
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        kit::assert_arrival("acoustic", &mk_default, &SCENE, &x, &|a: &Acoustic| a.is_dormant(), 10.0, 200.0);
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
+fn wake_hold_survey() {
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 110.0);
+    for comp in [0.0, 30.0] {
+        for ms in [0.0, 10.0, 20.0, 30.0] {
+            let mk = |block: usize, extra: &[(&str, f32)]| {
+                let mut a = Acoustic::new();
+                for &(k, v) in [("model", 2.0), ("twelve", 1.0), ("room", 30.0), ("comp", comp), ("pickup", 1.0)].iter().chain(extra) {
+                    a.set_param(k, v);
+                }
+                a.wake_ms = ms;
+                a.prepare(kit::SR, block, 2);
+                a
+            };
+            eprintln!("comp {comp}, wake {ms} ms: {}", kit::switches(&mk, &x, 64));
+        }
+    }
 }

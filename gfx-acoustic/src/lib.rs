@@ -372,6 +372,14 @@ struct Ctl {
     t_delay: OnePole,
 }
 
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Leaving the dormant bypass: the guitar runs unheard this long (the bypass held at 1) before the
+/// bypass glides off, so the compressor's detector starts on the signal (`tests::wake_hold_survey`:
+/// with `comp` 30 the thump below 20 Hz 0.0025 → 0.0021; the body's own ring-up does not shorten).
+const WAKE_MS: f32 = 10.0;
+
 pub struct Acoustic {
     v: [f32; NP],
     fs: f32,
@@ -419,6 +427,19 @@ pub struct Acoustic {
     // per-block scratch (sized in prepare)
     dry: [Vec<f32>; MAX_CH],
     wet: [Vec<f32>; MAX_CH],
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the guitar restarts from rest on the settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no body or source crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    wake_hold: u32,
+    /// Tests: the wake hold (ms).
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl Default for Acoustic {
@@ -496,6 +517,12 @@ impl Acoustic {
             room: Room::default(),
             dry: Default::default(),
             wet: Default::default(),
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
         }
     }
 
@@ -548,6 +575,28 @@ impl Acoustic {
 
     /// Settles every smoother and structure on the current values (reset, prepare).
     fn settle_all(&mut self) {
+        self.restart();
+        self.bypass = if self.v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
+        self.clock = 0;
+        self.tick = 0;
+        self.virgin = true;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every smoother and structure from rest on the current values, the bypass and the clock kept
+    /// (`settle_all`, leaving the dormant bypass, a patch landing before any signal).
+    fn restart(&mut self) {
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.wake_hold = 0;
+        for b in self.bodies.iter_mut() {
+            b.reset();
+        }
         let v = self.v;
         let fs = self.fs as f64;
         self.ctl.body.settle(v[p::BODY]);
@@ -571,7 +620,6 @@ impl Acoustic {
         self.piezo.settle(v[p::PIEZO]);
         self.room_amt.settle(v[p::ROOM]);
         self.k_db.set_immediate(VOICINGS[idx(v[p::MODEL], 6)].k_db as f32);
-        self.bypass = if v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
         self.src[0] = Source::new(idx(v[p::PICKUP], 5), idx(v[p::PICKUP_POS], 5), fs);
         self.src_fade = 0.0;
         self.src_fading = false;
@@ -610,8 +658,6 @@ impl Acoustic {
         self.room.reset();
         self.room.on = v[p::ROOM] > 0.0;
         self.room.tail = if self.room.on { self.room.tail_n } else { 0 };
-        self.clock = 0;
-        self.tick = 0;
     }
 
     /// Every [`CTL`] samples.
@@ -710,8 +756,26 @@ impl Acoustic {
     fn render(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(MAX_CH).min(self.channels.max(1));
         let n = buffers[0].len();
+        let bypassed = self.v[p::BYPASS] > 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
         let mut i = 0;
         while i < n {
+            if self.dormant {
+                // ---- dormant bypass: nothing runs, the buffers are left as they are
+                if bypassed {
+                    self.virgin = self.virgin && quiet(buffers, i);
+                    self.clock += (n - i) as u64;
+                    return;
+                }
+                // switched on: what changed meanwhile lands at once, the guitar starts from rest;
+                // the bypass glides 1 → 0 (10 ms)
+                self.restart();
+                self.wake_hold = (self.wake_ms * 0.001 * self.fs) as u32;
+            }
+            if !self.heard && self.dirty {
+                // nothing heard yet: a patch's knobs, model and pickup land at once
+                self.restart();
+            }
             // chunks aligned on the 64-sample grid (the compressor's blocks never depend on the host's)
             let len = (64 - (self.clock % 64) as usize).min(n - i);
             self.chunk(buffers, i, len, nch);
@@ -722,8 +786,12 @@ impl Acoustic {
     fn chunk(&mut self, buffers: &mut [&mut [f32]], at: usize, len: usize, nch: usize) {
         let fs = self.fs as f64;
         let quack_on = idx(self.v[p::PICKUP], 5) == PIEZO_SOURCE || self.src[0].pickup == PIEZO_SOURCE;
+        // on the way to bypass the knobs hold and no crossfade starts (what moves lands on wake)
+        let hold = self.v[p::BYPASS] > 0.5;
         for k in 0..len {
-            if self.clock.is_multiple_of(CTL as u64) {
+            let pk = (0..nch).map(|c| buffers[c][at + k].abs()).fold(0.0f32, f32::max);
+            self.heard = self.heard || pk >= QUIET;
+            if self.clock.is_multiple_of(CTL as u64) && !hold {
                 self.control();
             }
             if self.clock.is_multiple_of(decay::TICK as u64) {
@@ -800,7 +868,7 @@ impl Acoustic {
                 y[1] = 0.0;
             }
             // the piezo voice
-            let pzv = self.piezo.next() as f64 / 100.0;
+            let pzv = if hold { self.piezo.value() } else { self.piezo.next() } as f64 / 100.0;
             if pzv > 0.0 || !self.piezo.is_settled() {
                 let sim = self.pz_bell.process(self.pz_dinv.process(f) as f32) as f64;
                 let pz = (sim + (xd - sim) * pz_share) * db(PIEZO_MATCH_DB);
@@ -829,7 +897,7 @@ impl Acoustic {
         // the room's L / R decorrelation follows `width` (full from 40 %): width 0 is the mono room
         let spread = if nch == 2 { (self.ctl.width.value() / 40.0).min(1.0) } else { 0.0 };
         for k in 0..len {
-            let room = self.room_amt.next() / 100.0;
+            let room = if hold { self.room_amt.value() } else { self.room_amt.next() } / 100.0;
             // the room's input is scaled by `room` (its own smoothing fades it in and out), and the
             // room runs on for 1 s after `room` reaches 0 (its tail)
             if room > 0.0 || !self.room_amt.is_settled() {
@@ -851,10 +919,17 @@ impl Acoustic {
                     }
                 }
             }
-            let g = db(self.k_db.next() as f64 + self.level.next() as f64) as f32;
-            let mix = self.mix.next() / 100.0;
+            let g = if hold { db(self.k_db.value() as f64 + self.level.value() as f64) } else { db(self.k_db.next() as f64 + self.level.next() as f64) } as f32;
+            let mix = if hold { self.mix.value() } else { self.mix.next() } / 100.0;
             let target = if self.v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
-            if self.bypass != target {
+            let pk = (0..nch).map(|c| self.dry[c][k].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                self.bypass = target;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+            } else if self.bypass != target {
                 self.bypass = if target > self.bypass { (self.bypass + self.bypass_step).min(1.0) } else { (self.bypass - self.bypass_step).max(0.0) };
             }
             let bp = self.bypass as f32;
@@ -871,6 +946,14 @@ impl Acoustic {
                     o = if bp >= 1.0 { d } else { o + (d - o) * bp };
                 }
                 buffers[c][at + k] = o;
+            }
+            // ---- the bypass at 1: dormant from the next sample on (block-size independent)
+            if target == 1.0 && self.bypass == 1.0 {
+                // (the chunk's first loop ran ahead on its remaining samples, unheard: the buffers from
+                // here are left as they are, the clock already counts them)
+                self.dormant = true;
+                self.virgin = self.virgin && (0..nch).all(|c| self.dry[c][k + 1..len].iter().all(|v| v.abs() < QUIET));
+                return;
             }
         }
     }
@@ -952,6 +1035,7 @@ impl Effect for Acoustic {
         let pi = &PARAMS[i];
         let v = value.clamp(pi.min, pi.max);
         self.v[i] = v;
+        self.dirty = true;
         let now = self.clock;
         let tick = self.tick;
         match i {
