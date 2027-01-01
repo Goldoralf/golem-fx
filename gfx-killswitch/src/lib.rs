@@ -135,9 +135,27 @@ pub struct Killswitch {
     /// exactly on a step boundary can still not jump (`smooth` 0 stays a hard cut)
     g_out: [f32; 2],
     clock: u64,
+    /// Bypassed and settled: nothing runs (pattern, detector, smoothers), the buffers are left as they
+    /// are (output = input bit for bit). Left when the bypass is switched off: the switch restarts from
+    /// rest on the current settings (the engage restarts the pattern as it always did).
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands at
+    /// once (no glide).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Tests only: never dormant, the switch as it was before the dormant bypass (to check the old
+    /// renders bit for bit).
+    #[doc(hidden)]
+    pub never_dormant: bool,
 }
 
 const LATCHED: [usize; 5] = [p::PATTERN, p::STEPS, p::ACCENT, p::SHAPE, p::SWING];
+
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 
 impl Killswitch {
     pub fn new() -> Self {
@@ -167,6 +185,11 @@ impl Killswitch {
             offset: OnePole::new(30.0, v[p::OFFSET], 1e-5),
             g_out: [1.0; 2],
             clock: 0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            never_dormant: false,
         }
     }
 
@@ -189,7 +212,43 @@ impl Killswitch {
         }
         self.width.set_target(v[p::WIDTH]);
         self.offset.set_target(v[p::OFFSET]);
+        if s.v != old {
+            self.dirty = true;
+        }
         self.s = s;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every knob onto its target (a patch landing before any signal, the wake).
+    fn settle_knobs(&mut self) {
+        for e in [&mut self.depth, &mut self.length, &mut self.rate] {
+            let t = e.target();
+            e.settle(t);
+        }
+        self.width.settle();
+        self.offset.settle();
+        self.kill_g.settle();
+        self.dirty = false;
+    }
+
+    /// Leaving the dormant bypass: the knobs land, the pick detector and the output slew start from rest
+    /// (the engage then restarts the pattern, as before).
+    fn wake(&mut self) {
+        self.settle_knobs();
+        for f in self.hp.iter_mut() {
+            f.reset();
+        }
+        self.fast = 0.0;
+        self.slow = 0.0;
+        self.armed = true;
+        self.refractory = 0;
+        self.g_out = [1.0; 2];
+        self.dormant = false;
+        self.heard = false;
     }
 
     /// Restarts the pattern at step 1.
@@ -279,6 +338,19 @@ impl Killswitch {
         let v = self.s.v;
         let trigger = idx(v[p::TRIGGER], 3);
         let bypassed = v[p::BYPASS] >= 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|x| x.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if bypassed {
+                self.clock += n as u64;
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.was_restart = v[p::RESTART] >= 0.5;
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the detector starts from rest; the
+            // engage below restarts the pattern and fades in (5 ms)
+            self.wake();
+        }
         if bypassed != self.was_bypassed {
             // engaging restarts the pattern (the JSFX inferred it from a gap in time)
             if !bypassed {
@@ -304,6 +376,29 @@ impl Killswitch {
         let max_step = if lim >= 1.0 { 1.0 / lim } else { 0.0 };
         let beat_sync = trigger == 2 && self.transport.playing && self.transport.pos_beats.is_some() && SYNC_BEATS[idx(v[p::SYNC], 7)] > 0.0;
         for i in 0..n {
+            let mut pk = 0.0f32;
+            for c in 0..nch {
+                pk = pk.max(buffers[c][i].abs());
+            }
+            if self.virgin {
+                self.bypass_g.settle();
+            }
+            // ---- the bypass settled: dormant from this sample on (block-size independent)
+            if bypassed && self.bypass_g.is_settled() && !self.never_dormant {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, i);
+                self.clock += (n - i) as u64;
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: a patch's knobs and step settings land at once
+                if self.dirty {
+                    self.settle_knobs();
+                    self.latch();
+                }
+                self.heard = pk >= QUIET;
+            }
             self.clock += 1;
             let depth = self.depth.next();
             let length = self.length.next();
@@ -314,11 +409,7 @@ impl Killswitch {
             let byp = self.bypass_g.next();
             let step_len = self.step_samples(rate);
             // pick detector: high-passed, fast vs slow envelope in dB, re-armed with hysteresis
-            let mut x = 0.0f32;
-            for c in 0..nch {
-                x = x.max(buffers[c][i].abs());
-            }
-            let h0 = self.hp[0].process(x);
+            let h0 = self.hp[0].process(pk);
             let hpx = self.hp[1].process(h0);
             let a = hpx.abs();
             let kf = if a > self.fast { k_fast_a } else { k_fast_r };
@@ -417,6 +508,10 @@ impl Effect for Killswitch {
         self.g_out = [1.0; 2];
         self.restart();
         self.clock = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {

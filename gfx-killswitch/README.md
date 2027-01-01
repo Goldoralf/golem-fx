@@ -120,3 +120,29 @@ as block presets.
 | Pick restart | funk.wav and crunch.wav: one restart per pick, none on low-string ripple, ≤ 2 ms after the onset |
 | Engage | bypass → on: the pattern starts at step 1 |
 | Kill | momentary mute with crossfade edges, no click |
+
+## As coded: dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before: transparent, but 73 ns
+/ frame bypassed against 75 playing).
+- Once the 5 ms linear engage fade reaches the dry, nothing runs (pattern, pick detector, smoothers):
+  the buffers are left as they are, the output is the input bit for bit 5.0 ms after the switch
+  (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, depth and sync moved while bypassed). Decided per
+  sample. Bypassed 0.3 ns / frame against 176 on (test, block 128); gfx-bench 0 vs 90 ns.
+- The 5 ms fade out keeps the pattern as it plays (no structural crossfade exists; the knobs' smoothers
+  cost nothing): the old renders stay bit for bit (`never_dormant`).
+- Engaged (bypass off): the knobs land at once, the pick detector and the output slew start from rest,
+  then the engage restarts the pattern at step 1 as it always did. Beat-synced with the transport
+  playing, the phase comes from the host: 10 ms after the engage the woken pedal renders bit for bit as
+  the pedal on all along (`woken_in_beat_sync_follows_the_transport`). Held note (110 + 220 Hz, −11 dBFS,
+  1/16 at depth 80): within 1 dB at once (step 1 is open); step 0.0059 (steady 0.0059); below 20 Hz
+  0.0101 against 0.0129 for the switch to bypass.
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once, the
+  knobs land and the step settings latch at once. Golem's arrival (−90 … −60 dBFS floor or DC, the scene,
+  a note): bypassed, dormant within the first block; on, worst block ≤ 29 µs (steady ≤ 18 µs); a
+  −40 dBFS floor is heard: dormant after the fade (5.3 – 6 ms).
+- Goldens: `renders_are_bit_identical_to_before_the_stepclock_move` holds with `never_dormant`; with the
+  dormant bypass the same renders move only after the engage that follows a settled bypass (44.1 and
+  48 kHz: the detector restarts from rest instead of where it ran bypassed; new hash in
+  `renders_with_the_dormant_bypass`, and `renders_move_only_after_a_dormant_wake` checks every sample
+  before the wake bit for bit).
