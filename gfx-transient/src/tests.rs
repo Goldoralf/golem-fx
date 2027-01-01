@@ -770,3 +770,129 @@ fn deterministic_and_finite() {
         assert!(y.iter().all(|v| v.is_finite()));
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 4 runs, 200 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..4 {
+        if k == 3 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's shaper: attack +9, sustain −6 on the highs, the ceiling on Soft.
+    const SCENE: [(&str, f32); 5] = [("attack", 9.0), ("sustain", -6.0), ("att_band", 1.0), ("ceil_mode", 1.0), ("ceiling", -3.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Transient {
+        let mut t = Transient::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            t.set_param(k, v);
+        }
+        t.prepare(kit::SR, block, 2);
+        t.reset();
+        t
+    }
+
+    fn mk_default(block: usize) -> Transient {
+        let mut t = Transient::new();
+        t.prepare(kit::SR, block, 2);
+        t.reset();
+        t
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("attack", -12.0), ("att_band", 2.0)], 5.5);
+        eprintln!("transient: the input bit for bit {ms} ms after the switch");
+    }
+
+    /// With a lookahead the bypassed output is the input delayed by the reported latency, bit for bit,
+    /// also across a lookahead change made while dormant (once its 20 ms crossfade is done).
+    #[test]
+    fn bypassed_with_lookahead_is_the_delayed_input() {
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 3);
+        let r = kit::pink(n, 0.1, 4);
+        for block in kit::BLOCKS {
+            let mut t = mk(block, &[("lookahead", 2.0)]);
+            let lat = t.latency();
+            let (l, rr, _) = kit::render2(&mut t, &x, &r, block, &[(4800, "bypass", 1.0)]);
+            let from = 4800 + 240 + 256 + block;
+            assert!((from..n).all(|k| l[k].to_bits() == x[k - lat].to_bits() && rr[k].to_bits() == r[k - lat].to_bits()), "block {block}");
+            assert!(t.is_dormant());
+            let mut t = mk(block, &[("lookahead", 2.0), ("bypass", 1.0)]);
+            let (l, _, _) = kit::render2(&mut t, &x, &r, block, &[(9600, "lookahead", 3.0)]);
+            let lat2 = t.latency();
+            assert!((lat..9600).all(|k| l[k].to_bits() == x[k - lat].to_bits()), "block {block}: before the change");
+            assert!((9600 + 960 + block..n).all(|k| l[k].to_bits() == x[k - lat2].to_bits()), "block {block}: after the change");
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("transient", &mk));
+        timed(|| kit::assert_cheap("transient, lookahead 2 ms", &|b: usize, e: &[(&str, f32)]| {
+            let x: Vec<(&str, f32)> = [("lookahead", 2.0)].iter().chain(e).copied().collect();
+            mk(b, &x)
+        }));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        let s = kit::assert_switches("transient", &mk, &x, 0.02, 0.0);
+        eprintln!("transient worst: {s}");
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("lookahead", 1.0), ("smooth", 1.0)]).collect();
+        timed(|| {
+            kit::assert_arrival("transient", &mk_default, &scene, &x, &|t: &Transient| t.is_dormant(), 5.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once: the same render as the pedal loaded with it.
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = drums(0.5);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let extra = [("lookahead", 2.0), ("att_band", 2.0)];
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(k, v) in SCENE.iter().chain(&extra) {
+            a.set_param(k, v);
+        }
+        let mut b = mk(64, &extra);
+        let mut fb = floor.clone();
+        b.process(&mut [&mut fb]);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            b.process(&mut [cb]);
+        }
+        let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        eprintln!("transient: a patch before any signal, {d:e} off the pedal loaded with it");
+        assert!(d < 1e-3, "the patch glided: {d}");
+    }
+}

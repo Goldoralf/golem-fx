@@ -510,6 +510,18 @@ impl Swell {
             }
             self.stale = false;
         }
+        if self.la_fade.is_settled() {
+            // channel by channel: the delay line alone
+            let la = self.la_cur;
+            for c in 0..nch {
+                let d = &mut self.delay[c];
+                for y in buffers[c][from..n].iter_mut() {
+                    d.push(*y);
+                    *y = d.tap(la);
+                }
+            }
+            return;
+        }
         for i in from..n {
             let xf = self.la_fade.next();
             for c in 0..nch {

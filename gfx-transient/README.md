@@ -739,6 +739,28 @@ attack, clip), Trans-X Wide (sensitivity, duration, range). Left out on purpose:
 - **The sustain floor bound acts on the share**: share ≤ height / `sustain` for a boost. So
   G_sus = min(S · share, height) and stays continuous when `sustain` crosses 0.
 
+**Dormant bypass** (2027-01-01, asked by golem-rack after gfx-fuzz ran its circuit bypassed; gfx-bench
+before, 48 kHz: 97 ns / frame bypassed against 90 playing).
+- Once the 5 ms fade reaches the delayed dry, only the lookahead's delay runs (nothing at all at
+  `lookahead` Off): the output is the input delayed by L bit for bit 5.0 ms after the switch
+  (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `attack` and `att_band` moved while bypassed; at
+  2 ms, also across a lookahead change made while dormant). Dormant from the next 256-sample chunk after
+  the fade: the output is the same whatever the block. Bypassed 0.3 – 1.2 ns / frame against 333 – 396 on
+  (Off), 1.9 – 2.8 against 232 – 247 (2 ms); gfx-bench 0 vs 79 ns. At Off the delay's history is not
+  kept while dormant (a lookahead set while dormant starts from silence, a setup change the host
+  re-aligns anyway), and a non-finite input passes as it is (the playing dry replaces it by 0).
+- Engaged: the knobs land at once, the band, lookahead and ceiling crossfades are done, detectors,
+  filters, attack stages and ceiling restart from rest, then the 5 ms fade. Held note (110 + 220 Hz,
+  −11 dBFS; attack +9, sustain −6 on the highs, Soft ceiling at −3): within 1 dB at once; step 0.0059
+  (steady 0.0059); below 20 Hz 0.0004 against 0.0007 for the switch to bypass; peak 0.289 (steady
+  0.288): a detector from rest does not read the held note as an attack.
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once (knobs, band, lookahead and ceiling without their crossfades). Golem's
+  arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on,
+  worst block ≤ 73 µs at 128 (steady 25 µs); a −40 dBFS floor is heard: dormant 5.3 – 8 ms after the
+  scene.
+- Goldens: every test of the table below unchanged.
+
 ### Measurements (`cargo test -p gfx-transient`, 48 kHz)
 
 | Check (§5) | Target | Measured |

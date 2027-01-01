@@ -99,6 +99,10 @@ const CTL: u64 = 32;
 /// Audio is processed in chunks of this many samples (the ceiling and bypass stages run per chunk).
 const CHUNK: usize = 256;
 
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+
 #[inline]
 fn idx(v: f32, n: usize) -> usize {
     (v.round().max(0.0) as usize).min(n - 1)
@@ -240,6 +244,18 @@ pub struct Transient {
     shaping: f32,
     gr: f32,
     last_g: [(f32, f32); MAX_CH],
+    /// Bypassed and settled: only the lookahead's delay runs (output = the input delayed by the
+    /// reported latency, bit for bit). Left when the bypass is switched off: detectors, filters and
+    /// ceiling restart from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands at
+    /// once (no glide, no band, lookahead or ceiling crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Skipped the delay line while dormant at lookahead 0 (its history is stale).
+    stale: bool,
 }
 
 /// `OnePole` fed from an upstream smoother each sample.
@@ -305,6 +321,11 @@ impl Transient {
             shaping: 0.0,
             gr: 0.0,
             last_g: [(0.0, 0.0); MAX_CH],
+            dormant: false,
+            heard: false,
+            virgin: true,
+            dirty: false,
+            stale: false,
         };
         t.set_limiter();
         t
@@ -323,6 +344,99 @@ impl Transient {
     /// The (attack, sustain) gains in dB applied to channel `c` at the last sample (test witness).
     pub fn gains(&self, c: usize) -> (f32, f32) {
         self.last_g[c.min(MAX_CH - 1)]
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every knob onto its target, the band, lookahead and ceiling crossfades done (a patch landing
+    /// before any signal, the wake).
+    fn settle_knobs(&mut self) {
+        for s in [&mut self.att_time, &mut self.sus_time, &mut self.sens, &mut self.smooth, &mut self.att_freq, &mut self.sc_hpf, &mut self.sc_lpf, &mut self.thresh, &mut self.link] {
+            s.settle();
+        }
+        for (e, s) in [(&mut self.attack, &mut self.attack_s), (&mut self.sustain, &mut self.sustain_s), (&mut self.mix, &mut self.mix_s), (&mut self.level, &mut self.level_s)] {
+            let t = e.target();
+            e.settle(t);
+            s.set_immediate(t);
+        }
+        self.band_prev = self.band_cur;
+        self.band_fade.settle();
+        self.la_prev = self.la_cur;
+        self.la_fade.settle();
+        self.listen_g.settle();
+        self.delta_g.settle();
+        self.ceil_fade.settle();
+        self.dirty = false;
+    }
+
+    /// From rest on the current settings, the lookahead's delay kept (the wake, a patch landing before
+    /// any signal).
+    fn restart(&mut self) {
+        self.settle_knobs();
+        for d in self.det.iter_mut() {
+            d.reset();
+        }
+        for c in self.ch.iter_mut() {
+            c.sc.reset();
+            c.att.reset();
+        }
+        if self.stale {
+            for c in self.ch.iter_mut() {
+                c.delay.reset();
+            }
+            self.stale = false;
+        }
+        self.configure_ramps();
+        self.set_limiter();
+        self.limiter.reset();
+        self.shaping = 0.0;
+        self.gr = 0.0;
+        self.last_g = [(0.0, 0.0); MAX_CH];
+        self.control();
+        self.dormant = false;
+        self.heard = false;
+    }
+
+    /// Dormant, from sample `from`: the input through the lookahead's delay (as the bypassed dry).
+    fn delay_only(&mut self, buffers: &mut [&mut [f32]], from: usize) {
+        let nch = buffers.len().min(MAX_CH);
+        let n = buffers.first().map_or(0, |b| b.len());
+        if self.la_cur == 0 && self.la_fade.is_settled() {
+            // no latency: the output is the input as it is; the delay's history goes stale (cleared
+            // when it is read again)
+            self.stale = true;
+            return;
+        }
+        if self.stale {
+            for c in self.ch.iter_mut() {
+                c.delay.reset();
+            }
+            self.stale = false;
+        }
+        if self.la_fade.is_settled() {
+            // channel by channel: the delay line alone
+            let la = self.la_cur;
+            for c in 0..nch {
+                let d = &mut self.ch[c].delay;
+                for y in buffers[c][from..n].iter_mut() {
+                    d.push(if y.is_finite() { *y } else { 0.0 });
+                    *y = d.tap(la);
+                }
+            }
+            return;
+        }
+        for i in from..n {
+            let xf = self.la_fade.next();
+            for c in 0..nch {
+                let d = &mut self.ch[c].delay;
+                let x = buffers[c][i];
+                d.push(if x.is_finite() { x } else { 0.0 });
+                buffers[c][i] = if xf >= 1.0 { d.tap(self.la_cur) } else { d.tap(self.la_prev) + (d.tap(self.la_cur) - d.tap(self.la_prev)) * xf };
+            }
+        }
     }
 
     fn la_samples(&self, i: usize) -> usize {
@@ -411,6 +525,27 @@ impl Transient {
         self.listen_g.set_target(if v[p::LISTEN] >= 0.5 { 1.0 } else { 0.0 });
         self.delta_g.set_target(if v[p::DELTA] >= 0.5 { 1.0 } else { 0.0 });
         self.bypass_g.set_target(if v[p::BYPASS] >= 0.5 { 0.0 } else { 1.0 });
+        let bypassed = v[p::BYPASS] >= 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|x| x.abs() < QUIET));
+        // ---- dormant bypass: only the lookahead's delay runs
+        if self.dormant {
+            if bypassed {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.delay_only(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, everything restarts from rest; the
+            // bypass fades 0 → 1 (5 ms)
+            self.restart();
+        }
+        if self.virgin {
+            // only silence so far: the bypass switches at once
+            self.bypass_g.settle();
+        }
+        if !self.heard && self.dirty {
+            // nothing heard yet: a patch lands at once
+            self.restart();
+        }
         let ndet = nch;
         let lookahead = self.la_cur > 0;
         let mut shaping = 0.0f32;
@@ -418,7 +553,22 @@ impl Transient {
 
         let mut start = 0;
         while start < n {
+            // ---- the bypass settled: dormant from this chunk on (the output is the delayed dry from the
+            // sample the fade ended on, whatever the block)
+            if bypassed && self.bypass_g.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, start);
+                self.shaping = 0.0;
+                self.gr = 0.0;
+                self.delay_only(buffers, start);
+                return;
+            }
             let len = (n - start).min(CHUNK);
+            if !self.heard || self.virgin {
+                let pk = buffers[..nch].iter().map(|c| c[start..start + len].iter().fold(0.0f32, |m, x| m.max(x.abs()))).fold(0.0f32, f32::max);
+                self.heard = pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+            }
             for j in 0..len {
                 let i = start + j;
                 if self.clock.is_multiple_of(CTL) {
@@ -664,12 +814,20 @@ impl Effect for Transient {
         self.gr = 0.0;
         self.last_g = [(0.0, 0.0); MAX_CH];
         self.control();
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
+        self.stale = false;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
         let Some(i) = PARAMS.iter().position(|pi| pi.id == id) else { return };
         let old = self.v[i];
         self.v[i] = value;
+        if value != old {
+            self.dirty = true;
+        }
         let pi = &PARAMS[i];
         let x = value.clamp(pi.min, pi.max);
         match i {
