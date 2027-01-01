@@ -130,6 +130,9 @@ const SHIFT_SLEW: f64 = 1.0;
 const LOOKAHEAD_MAX_MS: f64 = 20.0;
 const SETUP_FADE_S: f32 = 0.010;
 const MAX_CH: usize = 2;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 
 #[inline]
 fn idx(v: f32, n: usize) -> usize {
@@ -242,6 +245,17 @@ pub struct Formant {
     br_fade: f64,
     // meter
     state: u8,
+    /// Bypassed and settled: only the dry's delay line runs (the output is the input delayed by the
+    /// reported latency, bit for bit). Left when the bypass is switched off: everything restarts from
+    /// rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no setup fade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter was set since the last rest.
+    dirty: bool,
 }
 
 impl Default for Formant {
@@ -321,6 +335,10 @@ impl Formant {
             br_ready: false,
             br_fade: 0.0,
             state: 0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
         };
         f.prepare(48000.0, 512, 1);
         f
@@ -329,6 +347,91 @@ impl Formant {
     fn want(&self) -> Setup {
         let grain = self.v[p::ENGINE] >= 0.5;
         Setup { grain, register: idx(self.v[p::REGISTER], 3), la: if grain { 0 } else { lookahead_samples(self.sr, self.v[p::LOOKAHEAD]) } }
+    }
+
+    /// The latency the wanted setup reports (samples).
+    fn want_latency(&self) -> usize {
+        let w = self.want();
+        if w.grain {
+            grain_delay(self.sr, w.register)
+        } else {
+            w.la
+        }
+    }
+
+    /// Bypassed and settled: only the dry's delay line runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Everything from rest on the current settings but the dry's delay line (leaving the dormant
+    /// bypass, a patch landing before any signal): the knobs and the setup at once.
+    fn restart(&mut self) {
+        self.set_targets();
+        for (k, e) in self.exp.iter_mut().enumerate() {
+            e.reset();
+            self.c[k] = e.value() as f64;
+        }
+        self.unvoiced.settle();
+        self.output.settle();
+        self.bypass.settle();
+        self.setup_pending = false;
+        self.setup_g = 1.0;
+        self.shift_now = self.c[X_SHIFT];
+        self.apply_setup();
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+    }
+
+    /// Dormant: the dry through its delay line, from sample `from` on; a latency change still fades
+    /// the dry out and in (10 ms each, as playing), the engines left for the wake.
+    fn dormant_block(&mut self, buffers: &mut [&mut [f32]], from: usize) {
+        let n = buffers.first().map_or(0, |b| b.len());
+        let nch = buffers.len().min(MAX_CH);
+        let step = 1.0 / (SETUP_FADE_S * self.sr);
+        // the parameters move between blocks
+        let want = self.want_latency();
+        if self.latency == want && !self.setup_pending && self.setup_g >= 1.0 {
+            for c in 0..nch {
+                let (b, d) = (&mut *buffers[c], &mut self.dly[c]);
+                if self.virgin {
+                    self.virgin = b[from..].iter().all(|v| v.abs() < QUIET);
+                }
+                for v in b[from..].iter_mut() {
+                    d.push(*v);
+                    *v = d.tap(self.latency);
+                }
+            }
+            self.clock += (n - from) as u64;
+            return;
+        }
+        for i in from..n {
+            if !self.setup_pending && want != self.latency {
+                self.setup_pending = true;
+            }
+            if self.setup_pending {
+                self.setup_g -= step;
+                if self.setup_g <= 0.0 {
+                    self.setup_g = 0.0;
+                    self.setup_pending = false;
+                    self.latency = want;
+                }
+            } else if self.setup_g < 1.0 {
+                self.setup_g = (self.setup_g + step).min(1.0);
+            }
+            let gs = self.setup_g;
+            for c in 0..nch {
+                let x = buffers[c][i];
+                if self.virgin && x.abs() >= QUIET {
+                    self.virgin = false;
+                }
+                self.dly[c].push(x);
+                let xd = self.dly[c].tap(self.latency);
+                buffers[c][i] = if gs >= 1.0 { xd } else { gs * xd };
+            }
+            self.clock += 1;
+        }
     }
 
     /// The voice state meter: 0 under `thresh` (held), 1 not tracked, 2 voiced.
@@ -679,9 +782,42 @@ impl Formant {
         let setup_step = 1.0 / (SETUP_FADE_S * self.sr);
         let (open, close) = (1.0 / (OPEN_S * sr), 1.0 / (CLOSE_S * sr));
         let slew = SHIFT_SLEW / (0.001 * sr);
+        // ---- dormant bypass: only the dry's delay line runs
+        if self.dormant {
+            // (a latency fade running finishes first: the wake waits for it, ≤ 20 ms)
+            if self.bypass.target() == 1.0 || self.setup_pending || self.setup_g < 1.0 {
+                self.dormant_block(buffers, 0);
+                return;
+            }
+            // switched on: from rest on the current settings, then the 10 ms crossfade 1 → 0
+            self.restart();
+            self.bypass.set_immediate(1.0);
+            self.bypass.set_target(0.0);
+        }
         for i in 0..n {
-            // setup changes: fade out, reconfigure, fade in
-            if !self.setup_pending && self.want() != self.act {
+            let pk = buffers[..nch].iter().map(|b| b[i].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                self.bypass.settle();
+            }
+            let to_bypass = self.bypass.target() == 1.0;
+            // ---- the bypass settled (no setup fade running): dormant from this sample on
+            if to_bypass && self.bypass.is_settled() && !self.setup_pending && self.setup_g >= 1.0 {
+                self.dormant = true;
+                self.state = 0;
+                self.dormant_block(buffers, i);
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: what a patch sets lands at once
+                if self.dirty {
+                    self.restart();
+                }
+                self.heard = pk >= QUIET;
+            }
+            // setup changes: fade out, reconfigure, fade in (not on the way to bypass: the setup
+            // lands on wake, the latency with it)
+            if !self.setup_pending && !to_bypass && self.want() != self.act {
                 self.setup_pending = true;
             }
             if self.setup_pending {
@@ -694,12 +830,16 @@ impl Formant {
             } else if self.setup_g < 1.0 {
                 self.setup_g = (self.setup_g + setup_step).min(1.0);
             }
-            // smoothed controls
-            for k in 0..EXP_IDS.len() {
-                self.c[k] = self.exp[k].next() as f64;
-            }
-            self.unvoiced.next();
-            let out_db = self.output.next();
+            // smoothed controls (they hold on the way to bypass: what moves lands on wake)
+            let out_db = if to_bypass {
+                self.output.value()
+            } else {
+                for k in 0..EXP_IDS.len() {
+                    self.c[k] = self.exp[k].next() as f64;
+                }
+                self.unvoiced.next();
+                self.output.next()
+            };
             let bp = self.bypass.next();
             let mut x = [0.0f32; MAX_CH];
             let mut xd = [0.0f32; MAX_CH];
@@ -859,21 +999,11 @@ impl Effect for Formant {
 
     fn reset(&mut self) {
         self.clock = 0;
-        self.set_targets();
-        for (k, e) in self.exp.iter_mut().enumerate() {
-            e.reset();
-            self.c[k] = e.value() as f64;
-        }
-        self.unvoiced.settle();
-        self.output.settle();
-        self.bypass.settle();
-        self.setup_pending = false;
-        self.setup_g = 1.0;
-        self.shift_now = self.c[X_SHIFT];
-        self.apply_setup();
+        self.restart();
         for d in self.dly.iter_mut() {
             d.reset();
         }
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -881,6 +1011,7 @@ impl Effect for Formant {
         let pi = &PARAMS[i];
         self.v[i] = value.clamp(pi.min, pi.max);
         self.set_targets();
+        self.dirty = true;
     }
 
     fn meter(&self, id: &str) -> Option<f32> {

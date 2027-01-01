@@ -831,6 +831,31 @@ Not run (need recordings or golem's rig): the DI rows (clean.wav, lead-clean.wav
 real-feedback recordings, the open-chord renders (six strings: `notes()` keeps the four most salient), the
 touch-noise level on quiet DIs, the listening A / B.
 
+### Dormant bypass (after v0.1.0, golem-rack's request)
+
+gfx-fuzz the reference. Before: bypassed the detection ran on, 182 ns / frame against 195 playing
+(gfx-bench). Now, once the dry is back at unity and every voice is idle (the 10 ms fade, or with
+`trails` the bloom's release over `release`), nothing runs from the next block on. From the settled
+sample the output is already x · 1 + 0, the input bit for bit: 10.0 ms after the switch on pink, where
+nothing blooms, and 150.0 / 600.0 ms on a blooming note at `release` 150 / 600 ms, dormant 2 ms later
+(`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `harmonic`, `mode` and `rise` moved while
+bypassed). 0.3 – 0.5 ns / frame against 183 – 332 on (gfx-bench: 0 vs 190 ns). The bypass switch is
+read at the block start (it waited for the 1 ms control tick). On the way to bypass the smoothed knobs
+hold: what moves lands on wake.
+
+The held note is musical state. The bypass already released the bloom, and `feed` and `trigger` are read
+again on wake. Woken on a string still ringing, the detection restarts from rest on the current
+settings. The string is then a new note to it, with no pick needed: the wake's timeline is a pick's, to
+the sample (Wait 19 ms, Rise 81 ms at `delay` 0 and `rise` 200 ms; Rise at 301 ms with `delay` 300).
+Un-bypass on a held note: step 0.0059 (steady 0.0059), below 20 Hz 0.0010 (a note from silence: 0.0045),
+no overshoot, and the same as a note from silence within 8 ms (the dry's 10 ms fade).
+
+While only silence (peak < −50 dBFS) has come in since reset, the bypass switches at once and what a
+patch sets lands at once. Golem's arrival (a −90 … −60 dBFS floor or a DC, the scene, a note): bypassed,
+dormant within the first block; on, worst block 47 – 67 µs (steady median 25 – 58 µs at block 128). With
+a −40 dBFS floor, which is heard and never blooms, it is dormant after the 10 ms fade. The goldens and
+the null hash are unchanged.
+
 ### Left for the owner
 
 - By ear, against the reference recordings: Natural weights w_k, c and β_j; `color`'s −30 dBc; `tone`'s

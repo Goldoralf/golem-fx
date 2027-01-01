@@ -37,6 +37,11 @@ use gfx_dsp::{Effect, ParamInfo};
 pub mod plugin;
 
 const MAX_CH: usize = 2;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// The shifter's fade-in after a wake, once its own latency has filled it (ms).
+const WAKE_FILL_MS: f32 = 2.0;
 
 const fn int(id: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> ParamInfo {
     ParamInfo { id, name, min, max, default, kind: ParamKind::Int, exp: false }
@@ -425,6 +430,23 @@ pub struct Arp {
     onset_at: Option<u64>,
     /// Re-pick: `REPICK_PRE_MS` in samples
     pre_n: usize,
+    /// Bypassed and settled (the dry alone, no structural dip running): only the dry runs (through the
+    /// history when `align` delays it), the rest waits. Left when the bypass is switched off (the
+    /// detectors and the pattern restart from rest, the clock from the transport) or when the dry's
+    /// latency must change.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no structural dip).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A setting changed since the last rest.
+    dirty: bool,
+    /// After a wake: the samples left until the shifter, restarted empty on a note already sounding,
+    /// is full (its latency) and faded in (`WAKE_FILL_MS`); its output is held until then, where a
+    /// note from silence would rise through it on its own. 0 = none.
+    wake_fill: usize,
+    wake_fade: usize,
 }
 
 impl Arp {
@@ -492,6 +514,12 @@ impl Arp {
             d_s_early: None,
             onset_at: None,
             pre_n: 24,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            wake_fill: 0,
+            wake_fade: 96,
         }
     }
 
@@ -528,6 +556,9 @@ impl Arp {
         let v = &s.v;
         let old = self.s.v;
         let now = self.now;
+        if *v != old {
+            self.dirty = true;
+        }
         for (i, e) in [
             (p::MIX, &mut self.mix),
             (p::LENGTH, &mut self.length),
@@ -541,10 +572,7 @@ impl Arp {
             }
         }
         self.pan.set_target(v[p::PAN]);
-        if idx(v[p::ENGINE], 2) != self.engine || idx(v[p::RANGE], 2) != self.range || (v[p::ALIGN] >= 0.5) != self.align {
-            self.pending_engine = true;
-            self.gate_eng.set_target(0.0);
-        }
+        // `engine`, `range`, `align`: at the block start (`structural`)
         if v[p::RANGE] != old[p::RANGE] || v[p::SENS] != old[p::SENS] {
             self.s = s;
             self.pick_settings();
@@ -782,20 +810,112 @@ impl Default for Arp {
 }
 
 impl Arp {
+    /// The dry's latency now (samples): λ when `align` is on, as applied (a pending change excepted).
+    fn dry_latency(&self) -> usize {
+        if self.align {
+            self.lambda
+        } else {
+            0
+        }
+    }
+
+    /// A change of `engine`, `range` or `align`: the output dips while the engine is rebuilt. Bypassed
+    /// (heading there or dormant) only when the dry's latency changes with it (the dry's own dip); else
+    /// it waits for the wake, which rebuilds from rest.
+    fn structural(&mut self) {
+        let v = &self.s.v;
+        if !self.pending_engine && (idx(v[p::ENGINE], 2) != self.engine || idx(v[p::RANGE], 2) != self.range || (v[p::ALIGN] >= 0.5) != self.align) && (!self.was_bypassed || self.latency_samples() != self.dry_latency()) {
+            self.pending_engine = true;
+            self.gate_eng.set_target(0.0);
+        }
+    }
+
+    /// Bypassed and settled: only the dry runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Everything from rest on the current settings (reset, the wake from the dormant bypass, a patch
+    /// landing before any signal), the history (the dry's delay line) kept. With `keep_engine` the
+    /// engine stays as built (the dry's latency changes through the structural dip).
+    fn from_rest(&mut self, keep_engine: bool) {
+        self.dormant = false;
+        self.wake_fill = 0;
+        self.heard = false;
+        self.dirty = false;
+        self.rest(keep_engine);
+    }
+
     pub fn process_block(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(MAX_CH);
         let n = buffers.first().map_or(0, |b| b.len());
+        // ---- dormant bypass: the dry alone (delayed by λ when `align`)
+        if self.dormant {
+            let lat = self.dry_latency();
+            let relatch = self.latency_samples() != lat;
+            if self.s.v[p::BYPASS] >= 0.5 && !relatch {
+                if self.virgin {
+                    self.virgin = buffers[..nch].iter().all(|b| b.iter().all(|v| v.abs() < QUIET));
+                }
+                // the history runs on: the dry's delay line with `align`, Re-pick's and the shifters'
+                // past on wake
+                for c in 0..nch {
+                    let h = &mut self.hist[c];
+                    if lat > 0 {
+                        for x in buffers[c].iter_mut() {
+                            h.push(*x);
+                            *x = h.tap(lat);
+                        }
+                    } else {
+                        for &x in buffers[c].iter() {
+                            h.push(x);
+                        }
+                    }
+                }
+                return;
+            }
+            // switched on, or the dry's latency changes: the detectors, the pattern and the smoothers
+            // from rest on the current settings, the history kept; the engine rebuilt at once, or
+            // through the structural dip when the dry's latency changes (the dry dips with it)
+            self.from_rest(relatch);
+            self.was_bypassed = true;
+            self.bypass_g.set_immediate(0.0);
+            self.wake_fade = ((WAKE_FILL_MS * 0.001 * self.sr) as usize).max(1);
+            let lam = engine_latency(self.engine, self.range, self.sr);
+            // the grains need half a centre more (Mono), the frames two hops (Poly): measured
+            self.wake_fill = if self.engine == 1 { 2 * lam } else { 3 * lam / 2 } + self.wake_fade;
+        }
+        let pk = buffers[..nch].iter().map(|b| b.iter().fold(0.0f32, |m, v| m.max(v.abs()))).fold(0.0f32, f32::max);
+        if !self.heard {
+            // nothing heard yet: what a patch sets lands at once (a block ahead of the signal at most)
+            if self.dirty {
+                let (byp, g) = (self.was_bypassed, self.bypass_g.value());
+                self.from_rest(false);
+                if !self.virgin {
+                    self.was_bypassed = byp;
+                    self.bypass_g.set_immediate(g);
+                }
+            }
+            self.heard = pk >= QUIET;
+        }
         let v = self.s.v;
         let sr = self.sr;
         let bypassed = v[p::BYPASS] >= 0.5;
         if bypassed != self.was_bypassed {
-            // engaging restarts the free clock (every trigger mode; gfx-killswitch's rule)
+            // engaging restarts the free clock (every trigger mode; gfx-killswitch's rule); synced to
+            // the host, the clock and the pattern's position are the transport's (`tick_host`)
             if !bypassed {
                 self.restart();
             }
             self.bypass_g.set_target(if bypassed { 0.0 } else { 1.0 });
+            if self.virgin {
+                // only silence so far: the bypass switches at once
+                self.bypass_g.settle();
+            }
             self.was_bypassed = bypassed;
         }
+        self.structural();
+        let frz = self.was_bypassed;
         let restart = v[p::RESTART] >= 0.5;
         if restart && !self.was_restart {
             self.restart();
@@ -836,16 +956,20 @@ impl Arp {
                 }
             }
             let gs = 0.5 - 0.5 * (std::f32::consts::PI * ge).cos();
-            let mix = self.mix.next();
-            let length = self.length.next();
-            let glide_s = self.glide.next() as f64 * 0.001 * sr as f64;
-            let rate = self.rate.next();
-            let lvl = 10f32.powf(self.level.next() / 20.0);
-            let sh = self.shift_e.next();
-            self.shift_p.set_target(sh);
-            let sp = self.shift_p.next() as f64;
+            // on the way to bypass the knobs hold (what moves lands on wake)
+            let (mix, length, glide, rate, level, sp, pan) = if frz {
+                (self.mix.value(), self.length.value(), self.glide.value(), self.rate.value(), self.level.value(), self.shift_p.value(), self.pan.value())
+            } else {
+                let (mix, length, glide, rate, level) = (self.mix.next(), self.length.next(), self.glide.next(), self.rate.next(), self.level.next());
+                let sh = self.shift_e.next();
+                self.shift_p.set_target(sh);
+                (mix, length, glide, rate, level, self.shift_p.next(), self.pan.next())
+            };
+            let glide_s = glide as f64 * 0.001 * sr as f64;
+            let lvl = 10f32.powf(level / 20.0);
+            let sp = sp as f64;
             self.shift_out += (sp - self.shift_out).clamp(-lim, lim);
-            let pan = self.pan.next() * 0.01;
+            let pan = pan * 0.01;
             let byp = self.bypass_g.next();
             let xm = if nch > 1 { 0.5 * (buffers[0][i] + buffers[1][i]) } else { buffers[0][i] };
             // detectors
@@ -1089,19 +1213,32 @@ impl Arp {
             let lam = if align { self.lambda } else { 0 };
             let (d_u, d_s) = (self.step.d_u, self.step.d_s);
             let ratio = (self.sh_st / 12.0).exp2() as f32;
+            let fill_g = if self.wake_fill > 0 {
+                self.wake_fill -= 1;
+                if self.wake_fill >= self.wake_fade {
+                    0.0
+                } else {
+                    rc(1.0 - self.wake_fill as f64 / self.wake_fade as f64) as f32
+                }
+            } else {
+                1.0
+            };
             for c in 0..nch {
                 let x = buffers[c][i];
                 self.hist[c].push(x);
                 let dry = if lam == 0 { x } else { self.hist[c].tap(lam) };
                 let u = if d_u + lam == 0 { x } else { self.hist[c].tap(d_u + lam) };
                 let s_in = if d_s == 0 { x } else { self.hist[c].tap(d_s) };
-                let s_out = if self.engine == 1 {
+                let mut s_out = if self.engine == 1 {
                     self.pv[c].set_ratio(0, ratio);
                     self.pv[c].process(s_in, 1)[0]
                 } else {
                     self.mono[c].set_semitones(self.sh_st);
                     self.mono[c].process(s_in)
                 };
+                if self.wake_fill > 0 {
+                    s_out *= fill_g;
+                }
                 let pg = if nch > 1 && pan > 0.0 {
                     let a = (self.step.side * pan + 1.0) * std::f32::consts::FRAC_PI_4;
                     std::f32::consts::SQRT_2 * if c == 0 { a.cos() } else { a.sin() }
@@ -1113,6 +1250,75 @@ impl Arp {
                 buffers[c][i] = (dry + (y - dry) * byp) * gs;
             }
         }
+        self.virgin = self.virgin && pk < QUIET;
+        // ---- the bypass settled, no structural dip: from the settled sample the output is the dry
+        // (dry + (y − dry) · 0, at unity), the input (delayed by λ with `align`) bit for bit: dormant from
+        // the next block
+        if self.was_bypassed && self.bypass_g.is_settled() && self.bypass_g.value() <= 0.0 && self.gate_eng.is_settled() && self.gate_eng.value() >= 1.0 && !self.pending_engine {
+            self.dormant = true;
+            self.step_meter = 0.0;
+        }
+    }
+
+    /// From rest on the current settings: the smoothers, the detectors, the pattern (everything of
+    /// `reset` but the history and the counters; the engine too unless `keep_engine`).
+    fn rest(&mut self, keep_engine: bool) {
+        let v = self.s.v;
+        for (i, e) in [
+            (p::MIX, &mut self.mix),
+            (p::LENGTH, &mut self.length),
+            (p::GLIDE, &mut self.glide),
+            (p::RATE, &mut self.rate),
+            (p::LEVEL, &mut self.level),
+            (p::SHIFT, &mut self.shift_e),
+        ] {
+            e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
+        }
+        self.shift_p.set_immediate(v[p::SHIFT].clamp(-24.0, 24.0));
+        self.shift_out = v[p::SHIFT].clamp(-24.0, 24.0) as f64;
+        self.pan.settle();
+        self.was_bypassed = v[p::BYPASS] >= 0.5;
+        self.bypass_g.set_immediate(if self.was_bypassed { 0.0 } else { 1.0 });
+        self.was_restart = v[p::RESTART] >= 0.5;
+        if !keep_engine {
+            self.pending_engine = false;
+            self.gate_eng.set_immediate(1.0);
+            self.eng_hold = 0;
+            self.apply_engine();
+        }
+        for m in self.mono.iter_mut() {
+            m.reset();
+        }
+        for pv in self.pv.iter_mut() {
+            pv.reset();
+        }
+        self.pick.reset();
+        self.det.reset();
+        self.det.set_range(YIN_FLOOR[self.range], F_MAX);
+        self.notes.reset();
+        self.jump.reset();
+        self.det_elapsed = 0;
+        self.order.reset(0x9e37_79b9_7f4a_7c15);
+        self.latched = Latched::from(&v);
+        self.step = Step::default();
+        self.pending = None;
+        self.dip_left = 0.0;
+        self.g_last = 0.0;
+        self.pw = 0.0;
+        self.sh_st = 0.0;
+        self.frozen = false;
+        self.hold_g = 0.0;
+        self.now = 0;
+        self.t0 = None;
+        self.last_pick_restart = None;
+        self.step_meter = 0.0;
+        self.note_meter = 12.0;
+        self.beat_was = false;
+        self.d_s_early = None;
+        self.onset_at = None;
+        let (r, k) = (self.restarts, self.picks);
+        self.restart();
+        (self.restarts, self.picks) = (r, k);
     }
 }
 
@@ -1151,63 +1357,13 @@ impl Effect for Arp {
     }
 
     fn reset(&mut self) {
-        let v = self.s.v;
-        for (i, e) in [
-            (p::MIX, &mut self.mix),
-            (p::LENGTH, &mut self.length),
-            (p::GLIDE, &mut self.glide),
-            (p::RATE, &mut self.rate),
-            (p::LEVEL, &mut self.level),
-            (p::SHIFT, &mut self.shift_e),
-        ] {
-            e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
-        }
-        self.shift_p.set_immediate(v[p::SHIFT].clamp(-24.0, 24.0));
-        self.shift_out = v[p::SHIFT].clamp(-24.0, 24.0) as f64;
-        self.pan.settle();
-        self.was_bypassed = v[p::BYPASS] >= 0.5;
-        self.bypass_g.set_immediate(if self.was_bypassed { 0.0 } else { 1.0 });
-        self.was_restart = v[p::RESTART] >= 0.5;
-        self.pending_engine = false;
-        self.gate_eng.set_immediate(1.0);
-        self.eng_hold = 0;
-        self.apply_engine();
-        for m in self.mono.iter_mut() {
-            m.reset();
-        }
-        for pv in self.pv.iter_mut() {
-            pv.reset();
-        }
+        self.from_rest(false);
         for h in self.hist.iter_mut() {
             h.reset();
         }
-        self.pick.reset();
-        self.det.reset();
-        self.det.set_range(YIN_FLOOR[self.range], F_MAX);
-        self.notes.reset();
-        self.jump.reset();
-        self.det_elapsed = 0;
-        self.order.reset(0x9e37_79b9_7f4a_7c15);
-        self.latched = Latched::from(&v);
-        self.step = Step::default();
-        self.pending = None;
-        self.dip_left = 0.0;
-        self.g_last = 0.0;
-        self.pw = 0.0;
-        self.sh_st = 0.0;
-        self.frozen = false;
-        self.hold_g = 0.0;
-        self.now = 0;
-        self.t0 = None;
-        self.last_pick_restart = None;
-        self.step_meter = 0.0;
-        self.note_meter = 12.0;
-        self.beat_was = false;
-        self.d_s_early = None;
-        self.onset_at = None;
-        self.restart();
         self.restarts = 0;
         self.picks = 0;
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {

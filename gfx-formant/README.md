@@ -756,6 +756,27 @@ higher poles, a noise floor 100 dB down; 48 kHz unless stated).
   harmonics); 512-tap truncation at −12 st. The tests hold these at their measured values.
 - **Structural flags**: the descriptors mark enums only as structural; `lookahead` (a float) is not
   flagged. golem-rack must keep `engine`, `register` and `lookahead` out of scenes and EXP (§3).
+- **Dormant bypass** (after v0.1.0, golem-rack's request; gfx-fuzz the reference; gfx-bench measured
+  452 ns / frame bypassed against 462 playing). Once the 10 ms linear crossfade reaches the dry (no setup
+  fade running), only the dry's delay line runs: the output is the input delayed by the reported
+  latency, bit for bit, 10.0 ms after the switch (`tests::dormant`: Live at 0 and 5 ms of lookahead,
+  Grain at 680 samples; blocks 32 – 128, L = R and L ≠ R, knobs and setups of the same latency moved
+  while bypassed). Decided per sample. 1.4 – 2.1 ns / frame against 390 – 570 on (gfx-bench: 2 vs
+  433 ns). A latency change while dormant (`engine`, `register` in Grain, `lookahead`) still fades the
+  dry out and in (10 ms each, as playing; a wake waits for it) and reports the new latency
+  (`a_latency_change_while_dormant`). On the way to bypass the knobs hold and no setup fade starts: what
+  moves lands on wake. Switched on: tracker, analysis, kernels and level match restart from rest on the
+  current settings (the delay line kept), then the 10 ms crossfade. Held note (220 + 440 Hz, −11 dBFS):
+  "Sung growl" (Live): within 1 dB at once, step 0.0118 (steady 0.0118), below 20 Hz 0.0009 (the
+  pedal's own onset after a silence: 0.0089); Live at 5 ms of lookahead: step 0.0127 (steady 0.0150);
+  Grain ("Demon" without growl and breath, whose randoms differ run to run): step 0.0118 (steady
+  0.0129), 0.018 below 20 Hz (its onset 0.016, steady 0.013), peak 0.636 against 0.453 steady: Grain's
+  own onset after a silence overshoots too (0.572: the 50 ms level match starts from rest), the bound
+  is 1.2 × that. Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches
+  at once and what a patch sets lands at once (no setup fade). Golem's arrival (−90 … −60 dBFS floor or
+  DC, the scene, a note): bypassed, dormant within the first block; on, worst block 135 – 176 µs
+  (steady 83 – 118 µs at 128; the frame stages make block 32's median 5 – 7 µs); a −40 dBFS floor is
+  heard: dormant after the crossfade (10.7 – 12 ms). The goldens are unchanged.
 
 **Listening renders** (`bench-out/formant/`, not committed; the maintainer's voice take, 48 kHz):
 `live-la00-formant-4`, `live-la10-formant-4`, `live-la20-formant-4`, `grain-formant-4`, the same four at

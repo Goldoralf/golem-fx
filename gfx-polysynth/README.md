@@ -958,6 +958,27 @@ parameters run on `exp_smooth`, tested there), the listening row, Poly's rows.
   (w ≈ 0.55 at 0.25 B). A gate at 0.1 B passes that case (−26.7 dB) but costs 2.6 dB of timbre swing on
   low single notes in Fast; the constant is one of question 7's "defaults by ear".
 - **Ceiling**: the ADAA quotient is clamped to ±1 (rounding reached 1 + 5e-14).
+- **Dormant bypass** (after v0.1.0, golem-rack's request; gfx-fuzz the reference; gfx-bench measured
+  1,680 ns / frame bypassed against 1,680 playing). Bypass = the dry input. Once the dry is at unity and
+  the synth out (the 10 ms crossfade; with `trails`, the default, the synth's release over `release`
+  first: 200 ms at the default), nothing runs: the buffers are left as they are, the input bit for bit
+  10.0 ms (trails off) / 200.0 ms (trails on, `release` 200) after the switch (`tests::dormant`, blocks
+  32 – 128, L = R and L ≠ R, `engine`, `wave`, `octave`, `amp_mode`, `cutoff` moved while bypassed).
+  The switch is now read per sample (it waited for the 1 ms control tick: 10.7 ms at block 128).
+  0.1 – 0.7 ns / frame against 1,550 – 2,190 on (gfx-bench: 0 vs 1,393 ns). On the way to bypass (the
+  release included) the knobs hold and no wave, octave, engine, amp-mode or filter crossfade starts:
+  what moves lands on wake. Switched on: detectors, bank, voices, envelopes and filters restart from
+  rest on the current settings, then the dry glides to `dry` and the synth in (10 ms). Its first note is
+  a new note: gfx-bench's un-bypass step reads the filter envelope's attack above 10 kHz, −43 / −43 /
+  −40 / −40 dB re peak at 44.1 – 192 kHz, exactly a note after a silence (`unbypass_hf_is_the_onsets`;
+  exempt there). Held note (110 + 220 Hz, −11 dBFS), Spectral saw (`filt_env` +36): within 1 dB after
+  15 ms, step 0.0059 (steady 0.0333), below 20 Hz 0.0012 (a note from silence: 0.0013); Mono, an octave
+  down: 11 ms, 0.0059 (0.0167), 0.0108 (onset 0.0090, the switch to bypass 0.0098). "Synth brass" plays
+  its 30 ms attack and 40 ms filter attack on wake as on any note: within 1 dB after 44 ms. Arrival:
+  while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and what a patch
+  sets lands at once. Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant
+  within the first block; on, worst block 235 – 365 µs (steady 114 – 164 µs at 128); a −40 dBFS floor is
+  heard and the defaults' trails release the synth: dormant after 200.7 ms. The goldens are unchanged.
 
 **Left for the owner.** The DI rows (neck and bridge pickups, a real pick, a bass DI) before any threshold
 is frozen; by ear (question 7): `compress` 40 %, `cutoff` 3 kHz, `filt_env` +24 st, the purity gate's

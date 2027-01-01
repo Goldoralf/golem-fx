@@ -338,3 +338,140 @@ pub fn assert_arrival<E: Effect>(
     }
     out
 }
+
+/// gfx-bench's parameter-step figure for the un-bypass (`bypass` 1 → 0 on a 1 kHz sine at 0.25, mono,
+/// blocks of 512, at `sr`): the HF (4th-order high-pass at 10 kHz) in the 100 ms after the switch
+/// above the steady signal's, dB re the output's peak. `mk(sr)` is a fresh effect with its settings,
+/// prepared at `sr`, mono, blocks of 512. With `onset`, the same figure for the sine starting from
+/// silence on the pedal on (its own onset, for comparison).
+pub fn unbypass_hf<E: Effect>(mk: &dyn Fn(f32) -> E, sr: f32, onset: bool) -> f64 {
+    use std::f64::consts::PI;
+    let n = sr as usize;
+    let half = n / 2;
+    let w = 2.0 * PI * 1000.0 / sr as f64;
+    let mut y: Vec<f32> = (0..n).map(|i| if onset && i < half { 0.0 } else { (0.25 * (w * i as f64).sin()) as f32 }).collect();
+    let mut e = mk(sr);
+    if !onset {
+        e.set_param("bypass", 1.0);
+        e.reset();
+    }
+    let (a, b) = y.split_at_mut(half);
+    for c in a.chunks_mut(512) {
+        e.process(&mut [c]);
+    }
+    if !onset {
+        e.set_param("bypass", 0.0);
+    }
+    for c in b.chunks_mut(512) {
+        e.process(&mut [c]);
+    }
+    let fc = 10000.0f32.min(sr * 0.4);
+    let (mut f1, mut f2) = (Svf::new(), Svf::new());
+    f1.set(SvfMode::HighPass, fc, 0.541_196, 0.0, sr);
+    f2.set(SvfMode::HighPass, fc, 1.306_563, 0.0, sr);
+    let hp: Vec<f32> = y.iter().map(|&v| f2.process(f1.process(v))).collect();
+    let peak = |v: &[f32]| v.iter().map(|x| x.abs()).fold(0.0f32, f32::max) as f64;
+    let after = peak(&hp[half..half + n / 10]);
+    let steady = if onset { peak(&hp[n - n / 4..]) } else { peak(&hp[n / 4..half]).max(peak(&hp[n - n / 4..])) };
+    let db = |v: f64| 20.0 * v.max(1e-12).log10();
+    db((after - steady).max(0.0)) - db(peak(&y))
+}
+
+/// [`assert_arrival`] with the on-measure the best of up to five runs (a loaded machine's clock: a
+/// preempted block reads 100 – 300 µs; gfx-glitch's precedent), the rest the same.
+pub fn assert_arrival_best<E: Effect>(
+    name: &str,
+    mk_default: &dyn Fn(usize) -> E,
+    scene: &[(&str, f32)],
+    note: &[f32],
+    dormant: &dyn Fn(&E) -> bool,
+    dormant_ms: f64,
+    slack_us: f64,
+) -> (f64, f64, f64) {
+    let mut out: (f64, f64, f64) = (0.0, 0.0, 0.0);
+    for block in [32, 96, 128] {
+        let bl = block as f64 / 48.0;
+        let (w, _, d) = arrival(mk_default, scene, note, 1e-2, 0.0, true, block, dormant);
+        eprintln!("{name} block {block}, −40 dBFS floor, bypassed: worst {w:.1} µs, dormant after {d:?} ms");
+        assert!(d.is_some_and(|ms| ms <= dormant_ms + 2.0 * bl), "{name} block {block}: dormant after {d:?} ms");
+        for (floor, dc, what) in [(3e-5, 0.0, "−90 dBFS"), (3e-4, 0.0, "−70 dBFS"), (1e-3, 0.0, "−60 dBFS"), (0.0, 1e-3, "1e-3 DC")] {
+            let (_, _, d) = arrival(mk_default, scene, note, floor, dc, true, block, dormant);
+            eprintln!("{name} block {block}, {what}, bypassed: dormant after {d:?} ms");
+            assert!(d.is_some_and(|ms| ms <= bl + 0.01), "{name} block {block}, {what}: dormant after {d:?} ms (silence: at once)");
+            let mut best = (f64::INFINITY, 0.0);
+            for _ in 0..5 {
+                let (w1, s1, _) = arrival(mk_default, scene, note, floor, dc, false, block, dormant);
+                if w1 < best.0 {
+                    best = (w1, s1);
+                }
+                if best.0 < 3.0 * best.1 + slack_us {
+                    break;
+                }
+            }
+            let (w1, s1) = best;
+            eprintln!("{name} block {block}, {what}, on: worst {w1:.1} µs, steady median {s1:.1} µs");
+            assert!(w1 < 3.0 * s1 + slack_us, "{name} block {block}, {what}: worst {w1} µs vs steady {s1} µs");
+            out = (out.0.max(w1), out.1.max(s1), out.2.max(d.unwrap_or(0.0)));
+        }
+    }
+    out
+}
+
+/// A note starting from silence through the pedal on (block 64, stereo, `x` mono on both channels):
+/// (largest sample step over its first 20 ms, peak below 20 Hz over 200 ms), [`transition`]'s figures
+/// at the onset. What any note after a silence does: the floor an un-bypass from rest is held to.
+pub fn onset<E: Effect>(mk: &Maker<'_, E>, x: &[f32]) -> (f64, f64) {
+    let t0 = 48000 / 64 * 64;
+    let xs: Vec<f32> = (0..x.len()).map(|i| if i < t0 { 0.0 } else { x[i - t0] }).collect();
+    let mut e = mk(64, &[]);
+    let (y, _, _) = render2(&mut e, &xs, &xs, 64, &[]);
+    transition(&y, t0, SR as f64)
+}
+
+/// The peak of the first 100 ms of a note from silence through the pedal on (block 64).
+pub fn onset_peak<E: Effect>(mk: &Maker<'_, E>, x: &[f32]) -> f64 {
+    let t0 = 48000 / 64 * 64;
+    let xs: Vec<f32> = (0..x.len()).map(|i| if i < t0 { 0.0 } else { x[i - t0] }).collect();
+    let mut e = mk(64, &[]);
+    let (y, _, _) = render2(&mut e, &xs, &xs, 64, &[]);
+    y[t0..t0 + 4800].iter().map(|v| v.abs()).fold(0.0f32, f32::max) as f64
+}
+
+/// [`assert_switches`] for a pedal whose un-bypass restarts from rest as a new note does (a generator
+/// fed by detection, an analysis that recognises a note): the floors are the larger of the steady
+/// signal's and a note from silence's ([`onset`], [`onset_peak`]); heard within `heard_max` ms (golem's
+/// 40 ms, or the pedal's own recognition of a new note, said in its README). Returns the worst.
+pub fn assert_switches_vs_onset<E: Effect>(name: &str, mk: &Maker<'_, E>, x: &[f32], heard_max: f64) -> Switches {
+    let (step, thump) = onset(mk, x);
+    let pk = onset_peak(mk, x);
+    eprintln!("{name}: a note from silence: step {step:.4}, thump < 20 Hz {thump:.5}, peak {pk:.3}");
+    let mut worst: Option<Switches> = None;
+    for block in BLOCKS {
+        let s = switches(mk, x, block);
+        eprintln!("{name} block {block}: {s}");
+        let floor = s.step_steady.max(step).max(0.02);
+        assert!(s.step_on <= 1.2 * floor, "{name} block {block}: un-bypass step {} vs {floor}", s.step_on);
+        assert!(s.step_off <= 1.2 * floor, "{name} block {block}: bypass step {} vs {floor}", s.step_off);
+        assert!(s.thump_on <= 1.25 * s.thump_off.max(s.thump_steady).max(thump), "{name} block {block}: un-bypass thump {}", s.thump_on);
+        assert!(s.peak_on <= 1.2 * s.peak_steady.max(pk), "{name} block {block}: peak {} vs {} (a note from silence {pk})", s.peak_on, s.peak_steady);
+        assert!(s.heard_ms.is_some_and(|ms| ms <= heard_max), "{name} block {block}: heard after {:?} ms", s.heard_ms);
+        worst = Some(match worst {
+            None => s,
+            Some(w) => Switches {
+                step_on: w.step_on.max(s.step_on),
+                thump_on: w.thump_on.max(s.thump_on),
+                heard_ms: w.heard_ms.zip(s.heard_ms).map(|(a, b)| a.max(b)),
+                peak_on: w.peak_on.max(s.peak_on),
+                ..w
+            },
+        });
+    }
+    worst.unwrap()
+}
+
+/// The worst block (µs) of golem's arrival with no scene at all (the defaults on the floor, then the
+/// note, `block`, on): the pedal's own dearest blocks on a new note, the best of three runs. An
+/// arrival's slack above the steady median is at least this.
+pub fn arrival_baseline<E: Effect>(mk_default: &dyn Fn(usize) -> E, note: &[f32], block: usize) -> f64 {
+    (0..3).map(|_| arrival(mk_default, &[], note, 1e-3, 0.0, false, block, &|_: &E| false).0).fold(f64::INFINITY, f64::min)
+}
