@@ -41,6 +41,11 @@ use gfx_dsp::{Effect, ParamInfo, ParamKind};
 use std::f64::consts::TAU;
 
 pub const NP: usize = 36;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// The bypass crossfade without `trails` (s).
+const BYPASS_S: f64 = 0.010;
 
 const fn int(id: &'static str, name: &'static str, min: f32, max: f32, default: f32) -> ParamInfo {
     ParamInfo { id, name, min, max, default, kind: ParamKind::Int, exp: false }
@@ -335,6 +340,17 @@ pub struct Organ {
     // meters
     m_state: f32,
     m_roots: f32,
+    /// Bypassed and settled (the dry at unity, the organ out): nothing runs, the buffers are left as
+    /// they are. Left when the bypass is switched off: the organ restarts from rest on the current
+    /// settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter was set since the last rest.
+    dirty: bool,
 }
 
 impl Default for Organ {
@@ -404,6 +420,10 @@ impl Organ {
             voicing: Self::voicing_of(&v),
             m_state: 0.0,
             m_roots: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
         };
         o.apply_law();
         o
@@ -476,18 +496,16 @@ impl Organ {
         let v = self.v;
         let sr = self.sr as f64;
         let now = self.clock;
+        // ---- bypass (switched per block: `switch_bypass`); on the way to bypass the voicing, the
+        // analysis and the modulation hold (what moves lands on wake)
+        let bypass = self.byp;
         // ---- voicing and the law
-        let vo = Self::voicing_of(&v);
-        self.voicing = vo;
-        self.apply_law();
-        let strings = (self.strings.value() as f64 * 0.01).max(vo.strings_floor);
-        self.core.shaper.s.strings = strings;
-        // ---- bypass
-        let bypass = self.b(p::BYPASS);
-        if bypass != self.byp {
-            self.byp = bypass;
-            let len = if bypass && self.b(p::TRAILS) { v[p::RELEASE] as f64 * 1e-3 } else { 0.010 };
-            self.byp_step = 1.0 / (len * sr).max(1.0);
+        let vo = if bypass { self.voicing } else { Self::voicing_of(&v) };
+        if !bypass {
+            self.voicing = vo;
+            self.apply_law();
+            let strings = (self.strings.value() as f64 * 0.01).max(vo.strings_floor);
+            self.core.shaper.s.strings = strings;
         }
         // ---- a pick: the core to the fast bank, percussion and click restart
         let was_silent = self.core.shaper.state() == 0;
@@ -517,6 +535,11 @@ impl Organ {
             self.tail_amp = 0.1 * self.burst_amp;
         }
         self.strength_ref *= (-CTRL_MS * 1e-3 / 2.0).exp();
+        if bypass {
+            self.m_state = self.core.shaper.state() as f32;
+            self.m_roots = self.core.shaper.roots().min(12) as f32;
+            return;
+        }
         // ---- the core's analysis settings
         let bank = match idx(v[p::BANK], 3) {
             1 => BankMode::Fast,
@@ -591,7 +614,8 @@ impl Organ {
         }
         // touch, swell (the register's attack plus `swell`)
         let mut out = y * self.touch_g.next() as f64;
-        let att = (self.voicing.attack_ms as f64 + self.swell_p.next() as f64) * 1e-3;
+        let sw = if self.byp { self.swell_p.value() } else { self.swell_p.next() };
+        let att = (self.voicing.attack_ms as f64 + sw as f64) * 1e-3;
         if self.swell < 1.0 {
             self.swell = if att > 1e-4 { (self.swell + 1.0 / (att * sr)).min(1.0) } else { 1.0 };
         }
@@ -621,9 +645,54 @@ impl Organ {
         out
     }
 
+    /// The bypass switched: the dry to unity and the organ out over 10 ms, or over `release` with
+    /// `trails`. At the block start (the parameters move between blocks; until 0.1.0 on the 1 ms tick).
+    fn switch_bypass(&mut self) {
+        let bypass = self.b(p::BYPASS);
+        if bypass != self.byp {
+            self.byp = bypass;
+            let len = if bypass && self.b(p::TRAILS) { self.v[p::RELEASE] as f64 * 1e-3 } else { BYPASS_S };
+            self.byp_step = 1.0 / (len * self.sr as f64).max(1.0);
+            if self.virgin {
+                // only silence so far: the bypass switches at once
+                self.byp_x = if bypass { 1.0 } else { 0.0 };
+            }
+        }
+    }
+
+    /// Bypassed and settled: nothing runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Everything from rest on the current settings (reset, leaving the dormant bypass, a patch landing
+    /// before any signal).
+    fn restart(&mut self) {
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.byp_step = 1.0 / (BYPASS_S * self.sr as f64);
+        self.rest();
+    }
+
     fn tick_block(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(self.nch.max(1));
         let n = buffers[0].len();
+        self.switch_bypass();
+        let pk = buffers[..nch].iter().map(|b| b.iter().fold(0.0f32, |m, v| m.max(v.abs()))).fold(0.0f32, f32::max);
+        if !self.heard {
+            // nothing heard yet: what a patch sets lands at once (a block ahead of the signal at most:
+            // the heard sample is in this block)
+            if self.dirty {
+                let (byp, x) = (self.byp, self.byp_x);
+                self.restart();
+                if !self.virgin {
+                    self.byp = byp;
+                    self.byp_x = x;
+                }
+            }
+            self.heard = pk >= QUIET;
+        }
         if self.rbuf[0].len() < n {
             // only if a host sends a block longer than announced (prepare sizes them)
             self.rbuf = [vec![0.0; n], vec![0.0; n]];
@@ -634,7 +703,7 @@ impl Organ {
         for i in 0..n {
             let x = if nch == 2 { 0.5 * (buffers[0][i] + buffers[1][i]) } else { buffers[0][i] };
             let y = self.organ_sample(x);
-            let og = self.organ.next() as f64;
+            let og = if self.byp { self.organ.value() } else { self.organ.next() } as f64;
             let g = if og <= -59.999 { 0.0 } else { db_to_lin(og) };
             let mut z = (y * g) as f32;
             // scanner vibrato / chorus
@@ -690,7 +759,7 @@ impl Organ {
         }
         // ceiling, bypass, dry
         for i in 0..n {
-            let d = self.dry.next() as f64;
+            let d = if self.byp { self.dry.value() } else { self.dry.next() } as f64;
             let dg = if d <= -59.999 { 0.0 } else { db_to_lin(d) };
             self.byp_x = if self.byp { (self.byp_x + self.byp_step).min(1.0) } else { (self.byp_x - self.byp_step).max(0.0) };
             let dry = (dg * (1.0 - self.byp_x) + self.byp_x) as f32;
@@ -705,6 +774,14 @@ impl Organ {
                 let yr = self.ceil[1].process(self.rbuf[1][i] as f64) as f32 * wet_g;
                 buffers[0][i] = buffers[0][i] * dry + 0.5 * (yl + yr);
             }
+        }
+        self.virgin = self.virgin && pk < QUIET;
+        // ---- the bypass settled: dormant from the next block (from the sample it settled on the
+        // output is already the input bit for bit: x · 1 + 0, whatever the block size)
+        if self.byp && self.byp_x >= 1.0 {
+            self.dormant = true;
+            self.m_state = 0.0;
+            self.m_roots = 0.0;
         }
     }
 }
@@ -750,6 +827,64 @@ impl Effect for Organ {
     }
 
     fn reset(&mut self) {
+        self.restart();
+        self.virgin = true;
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        self.dirty = true;
+        self.set_value(id, value);
+    }
+
+    fn meter(&self, id: &str) -> Option<f32> {
+        match id {
+            "state" => Some(self.m_state),
+            "roots" => Some(self.m_roots),
+            _ => None,
+        }
+    }
+
+    fn latency(&self) -> usize {
+        0
+    }
+
+    fn process(&mut self, buffers: &mut [&mut [f32]]) {
+        if buffers.is_empty() {
+            return;
+        }
+        let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.b(p::BYPASS) {
+                if self.virgin {
+                    let nch = buffers.len().min(self.nch.max(1));
+                    self.virgin = buffers[..nch].iter().all(|b| b.iter().all(|v| v.abs() < QUIET));
+                }
+                return;
+            }
+            // switched on: from rest on the current settings, then the 10 ms crossfade
+            self.restart();
+            self.byp = false;
+            self.byp_x = 1.0;
+        }
+        let mb = self.rbuf[0].len().max(1);
+        let mut k = 0;
+        while k < n {
+            let e = (k + mb).min(n);
+            if buffers.len() >= 2 && self.nch == 2 {
+                let (a, b) = buffers.split_at_mut(1);
+                self.tick_block(&mut [&mut a[0][k..e], &mut b[0][k..e]]);
+            } else {
+                self.tick_block(&mut [&mut buffers[0][k..e]]);
+            }
+            k = e;
+        }
+    }
+}
+
+impl Organ {
+    /// From rest on the current settings (everything but the flags of `restart`).
+    fn rest(&mut self) {
         let v = self.v;
         for (i, e) in [(p::ORGAN, &mut self.organ), (p::DRY, &mut self.dry), (p::MOD, &mut self.modp), (p::DRIVE, &mut self.drive), (p::STRINGS, &mut self.strings), (p::HOLD, &mut self.hold), (p::SWELL, &mut self.swell_p), (p::RAMP, &mut self.ramp)] {
             e.settle(v[i]);
@@ -814,7 +949,7 @@ impl Effect for Organ {
         self.m_roots = 0.0;
     }
 
-    fn set_param(&mut self, id: &str, value: f32) {
+    fn set_value(&mut self, id: &str, value: f32) {
         if let Some(i) = PARAMS.iter().position(|pi| pi.id == id) {
             let v = value.clamp(PARAMS[i].min, PARAMS[i].max);
             self.v[i] = v;
@@ -830,37 +965,6 @@ impl Effect for Organ {
                 p::RAMP => self.ramp.set_target(v, now),
                 _ => {}
             }
-        }
-    }
-
-    fn meter(&self, id: &str) -> Option<f32> {
-        match id {
-            "state" => Some(self.m_state),
-            "roots" => Some(self.m_roots),
-            _ => None,
-        }
-    }
-
-    fn latency(&self) -> usize {
-        0
-    }
-
-    fn process(&mut self, buffers: &mut [&mut [f32]]) {
-        if buffers.is_empty() {
-            return;
-        }
-        let n = buffers[0].len();
-        let mb = self.rbuf[0].len().max(1);
-        let mut k = 0;
-        while k < n {
-            let e = (k + mb).min(n);
-            if buffers.len() >= 2 && self.nch == 2 {
-                let (a, b) = buffers.split_at_mut(1);
-                self.tick_block(&mut [&mut a[0][k..e], &mut b[0][k..e]]);
-            } else {
-                self.tick_block(&mut [&mut buffers[0][k..e]]);
-            }
-            k = e;
         }
     }
 }
