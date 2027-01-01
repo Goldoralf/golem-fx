@@ -833,6 +833,34 @@ defaults).
 - **`listen`** outputs the filtered key, not delayed by the lookahead (a monitor for setting the filters).
 - **Meters**: `gr` is the largest duck of the block; `state` is `gr` > 1 dB.
 
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent,
+34 ns / frame bypassed against 33 playing).
+- Once the 10 ms fade reaches the (delayed) main, only the lookahead's delay runs (nothing at `lookahead`
+  Off); Pump's free clock counts the samples. The output is the input delayed by the reported latency
+  bit for bit 10.0 ms after the switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `shape` and
+  `depth` moved while bypassed; at 5 ms, also across a lookahead change made while dormant; keyed).
+  Decided per sample. Bypassed 0.3 – 1.2 ns / frame against 56 – 61 on (Off), 1.7 – 2.8 against 24 – 60
+  (5 ms: the delay line alone, 3 – 7 % of a pedal this cheap); gfx-bench 0 vs 32 ns. At Off the delay's
+  history is not kept while dormant (a lookahead set while dormant starts from silence, a setup change
+  the host re-aligns anyway).
+- **Changed**: the `gr` / `state` meters no longer read the duck the key would make while bypassed (the
+  detector ran for them): dormant, they rest at 0 (`force_listen_bypass_and_meters` updated). The design
+  (§2.8) does not ask for a meter while bypassed; if the owner wants one, it is the key detector alone
+  to keep running, with `bypass_runs` in gfx-bench.
+- Switched on: the knobs land at once, the mode, shape, stereo and lookahead crossfades are done, key
+  detector, drivers and the stage's filters restart from rest (Pump keeps its phase: from the host's
+  position when playing, from its own clock counted through the dormancy when not; the woken pump
+  renders as the pump on all along after the fade, `pump_keeps_its_phase_through_a_dormant_bypass`).
+  Held note (110 + 220 Hz, −11 dBFS; Duck Now 12 dB on a Bell at 800 Hz, Mid): within 1 dB at once; step
+  0.0059 (steady 0.0059); below 20 Hz 0.0007, as the switch to bypass.
+- Arrival: while only silence (peak < −50 dBFS, main and key) came in since reset, the bypass switches
+  at once and what a patch sets lands at once. Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a
+  note): bypassed, dormant within the first block; on, worst block ≤ 36 µs at 128 (steady 5 µs); a
+  −40 dBFS floor is heard: dormant after the fade (10.7 – 12 ms).
+- Goldens: every row below unchanged but the meter while bypassed.
+
 ### Measurements (`cargo test -p gfx-ducker -p gfx-dsp`, 48 kHz)
 
 | Check (§5) | Target | Measured |

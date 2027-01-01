@@ -710,12 +710,13 @@ fn force_listen_bypass_and_meters() {
     assert!(peak(&y[n_of(0.5)..]) < 0.5 * 0.1, "the 100 Hz key under hpf 500");
     let (y, _) = run(&mut with(&[("listen", 1.0)]), &x, None);
     assert!(peak(&y) == 0.0);
-    // bypass: the input, even while keyed
+    // bypass: the input, even while keyed. Dormant (2027-01-01) nothing runs: the meter reads 0 (it
+    // read the duck the key would make while the detector ran bypassed)
     let mut d = with(&[("bypass", 1.0)]);
     let key = sine(300.0, 0.3, 1.0, 0.0);
     let (y, _) = run(&mut d, &x, Some(&key));
     assert!(y == x);
-    assert!(d.gr_db() > 11.0, "the meter still reads the duck");
+    assert!(d.is_dormant() && d.gr_db() == 0.0, "dormant: the meter at rest");
     // the meter at rest
     let mut d = with(&[]);
     run(&mut d, &x, None);
@@ -787,5 +788,174 @@ fn cpu_per_shape() {
                 eprintln!("CPU {name}, {ch} ch, {kname} key: {ns:.1} ns / sample");
             }
         }
+    }
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's ducker, heard without a key: Duck Now at 12 dB on a Bell at 800 Hz, Mid.
+    const SCENE: [(&str, f32); 6] = [("force", 1.0), ("depth", 12.0), ("shape", 1.0), ("freq", 800.0), ("attack", 5.0), ("stereo", 1.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Ducker {
+        let mut d = Ducker::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            d.set_param(k, v);
+        }
+        d.prepare(kit::SR, block, 2);
+        d.reset();
+        d
+    }
+
+    fn mk_default(block: usize) -> Ducker {
+        let mut d = Ducker::new();
+        d.prepare(kit::SR, block, 2);
+        d.reset();
+        d
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("shape", 4.0), ("depth", 24.0)], 10.5);
+        eprintln!("ducker: the input bit for bit {ms} ms after the switch");
+    }
+
+    /// With a lookahead the bypassed output is the input delayed by the reported latency, bit for bit,
+    /// also across a lookahead change made while dormant; a keyed ducker too.
+    #[test]
+    fn bypassed_with_lookahead_is_the_delayed_input() {
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 3);
+        let r = kit::pink(n, 0.1, 4);
+        for block in kit::BLOCKS {
+            let mut d = mk(block, &[("lookahead", 2.0)]);
+            let lat = d.latency();
+            let (l, rr, _) = kit::render2(&mut d, &x, &r, block, &[(4800, "bypass", 1.0)]);
+            let from = 4800 + 480 + block;
+            assert!((from..n).all(|k| l[k].to_bits() == x[k - lat].to_bits() && rr[k].to_bits() == r[k - lat].to_bits()), "block {block}");
+            assert!(d.is_dormant());
+            let mut d = mk(block, &[("lookahead", 2.0), ("bypass", 1.0)]);
+            let (l, _, _) = kit::render2(&mut d, &x, &r, block, &[(9600, "lookahead", 3.0)]);
+            let lat2 = d.latency();
+            assert!((lat..9600).all(|k| l[k].to_bits() == x[k - lat].to_bits()), "block {block}: before the change");
+            assert!((9600 + 960 + block..n).all(|k| l[k].to_bits() == x[k - lat2].to_bits()), "block {block}: after the change");
+        }
+        // keyed, Follow
+        let key = sine(300.0, 0.3, 1.0, 0.0);
+        let mut d = with(&[("bypass", 1.0), ("depth", 18.0)]);
+        let x = sine(1000.0, 0.5, 1.0, 0.0);
+        let (y, _) = run(&mut d, &x, Some(&key));
+        assert!(y == x && d.is_dormant());
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("ducker", &mk));
+        timed(|| kit::assert_cheap("ducker, lookahead 5 ms", &|b: usize, e: &[(&str, f32)]| {
+            let x: Vec<(&str, f32)> = [("lookahead", 2.0)].iter().chain(e).copied().collect();
+            mk(b, &x)
+        }));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        let s = kit::assert_switches("ducker", &mk, &x, 0.02, 0.0);
+        eprintln!("ducker worst: {s}");
+    }
+
+    /// Pump with the transport stopped runs on its own clock: it counts on while dormant, so the woken
+    /// pump is on the phase of the pump on all along (bit for bit once the fade and the activation are
+    /// done); with the transport playing it reads the host's position.
+    #[test]
+    fn pump_keeps_its_phase_through_a_dormant_bypass() {
+        use gfx_dsp::transport::TransportInfo;
+        let n = 96000;
+        let x = kit::held_note(n, 110.0);
+        for playing in [false, true] {
+            let run = |wake: Option<usize>| {
+                let mut d = mk(96, &[("force", 0.0), ("mode", 2.0), ("sync", 4.0), ("depth", 18.0)]);
+                if wake.is_some() {
+                    d.set_param("bypass", 1.0);
+                }
+                let mut y = x.clone();
+                let spb = kit::SR as f64 * 60.0 / 120.0;
+                for (b, c) in y.chunks_mut(96).enumerate() {
+                    if Some(b * 96) == wake {
+                        d.set_param("bypass", 0.0);
+                    }
+                    let pos = if playing { Some(3.0 + (b * 96) as f64 / spb) } else { None };
+                    d.set_transport(TransportInfo { tempo: Some(120.0), pos_beats: pos, playing });
+                    d.process(&mut [c]);
+                }
+                y
+            };
+            let on = run(None);
+            let w = 500 * 96;
+            let y = run(Some(w));
+            // after the 10 ms fade the duck is the pump's, on its phase (the activation is Pump's own
+            // curve, no state): within 0.01 dB
+            let worst = (w + 960..n).map(|k| (y[k] - on[k]).abs()).fold(0.0f32, f32::max);
+            eprintln!("ducker pump (playing {playing}): woken vs on all along {worst:e}");
+            assert!(worst < 1e-3, "playing {playing}: {worst}");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("lookahead", 1.0), ("mode", 2.0)]).collect();
+        timed(|| {
+            kit::assert_arrival("ducker", &mk_default, &scene, &x, &|d: &Ducker| d.is_dormant(), 10.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once: the same render as the pedal loaded with it.
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(24000, 110.0);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let extra = [("lookahead", 2.0)];
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(k, v) in SCENE.iter().chain(&extra) {
+            a.set_param(k, v);
+        }
+        let mut b = mk(64, &extra);
+        let mut fb = floor.clone();
+        b.process(&mut [&mut fb]);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            b.process(&mut [cb]);
+        }
+        let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        eprintln!("ducker: a patch before any signal, {d:e} off the pedal loaded with it");
+        assert!(d < 1e-3, "the patch glided: {d}");
     }
 }
