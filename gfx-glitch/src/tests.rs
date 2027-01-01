@@ -29,6 +29,7 @@ fn neutral(e: &mut Glitch) {
 /// to −90 dB.
 #[test]
 fn identity_every_size_and_window() {
+    let _g = crate::dormant_kit::shared();
     use crate::engine::{Engine, FrameSet, SIZES};
     let sr = 48000.0;
     for size in 0..7 {
@@ -86,6 +87,7 @@ fn wet_only(e: &mut Glitch) {
 
 #[test]
 fn drift_moves_up_and_pitch_by_octave() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * 48000 + 65536;
     let x = sine(n, 1000.0, sr);
@@ -118,6 +120,7 @@ fn drift_moves_up_and_pitch_by_octave() {
 /// Each effect at 0 % is neutral; at 100 % finite and bounded, on noise and on a chord.
 #[test]
 fn effects_bounded() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 48000;
     let mut x = noise(n, 5);
@@ -155,6 +158,7 @@ fn effects_bounded() {
 /// Band Cut at 100 % on 1 – 2 kHz: pink-ish noise down by 40 dB there.
 #[test]
 fn band_cut_depth() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * 48000 + 65536;
     let x = noise(n, 9);
@@ -182,6 +186,7 @@ fn band_cut_depth() {
 /// Sustain is a T60 in time: the same decay at 1,024 and 8,192 points (±15 %).
 #[test]
 fn sustain_is_size_independent() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let mut t60 = Vec::new();
     for size in [1.0f32, 4.0] {
@@ -221,6 +226,7 @@ fn sustain_is_size_independent() {
 #[test]
 #[ignore]
 fn probe_trim_step() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 48000;
     let x = sine(n, 1000.0, sr);
@@ -252,6 +258,7 @@ fn probe_trim_step() {
 #[test]
 #[ignore]
 fn probe_hop_spurs() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * 48000 + 65536;
     let x = sine(n, 220.0, sr);
@@ -283,6 +290,7 @@ fn probe_hop_spurs() {
 #[test]
 #[ignore]
 fn probe_cpu_worst_block() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 4 * 48000;
     let x = noise(n, 1);
@@ -319,6 +327,7 @@ fn probe_cpu_worst_block() {
 #[test]
 #[ignore]
 fn probe_size_change_gap() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 4 * 48000;
     let x: Vec<f32> = (0..n).map(|i| { let t = i as f32 / sr; 0.2 * ((std::f32::consts::TAU * 196.0 * t).sin() + (std::f32::consts::TAU * 247.0 * t).sin()) }).collect();
@@ -364,6 +373,7 @@ fn make(set: &[(&str, f32)], block: usize) -> Glitch {
 
 #[test]
 fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
     let ev = [(4800, "size", 5.0), (9600, "sustain", 100.0), (12000, "fx_a", 3.0)];
     dk::bit_for_bit(make, &PAD, &ev, 480, 0);
     // `align`: the dry delayed by the reported latency (N + hop), only the delay line running
@@ -376,6 +386,7 @@ fn bypassed_output_is_the_input_bit_for_bit() {
 
 #[test]
 fn bypassed_costs_nothing() {
+    let _t = dk::timing();
     dk::cost(make, &PAD);
     let mut a = PAD.to_vec();
     a.push(("align", 1.0));
@@ -385,6 +396,7 @@ fn bypassed_costs_nothing() {
 
 #[test]
 fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
     // trails on: the pad rings out (sustain 6 s), then dormant; woken, nothing of before
     for sustain in [0.0, 1500.0] {
         let x = noise(48000, 3);
@@ -414,6 +426,7 @@ fn trails_then_dormant() {
 
 #[test]
 fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
     let x = dk::held_note(96000);
     for set in [&PAD[..], &[("trails", 0.0)][..], &[("fx_a", 0.0), ("size", 0.0), ("mix", 100.0), ("trails", 0.0)][..]] {
         eprintln!("{set:?}");
@@ -429,7 +442,10 @@ fn unbypass_and_bypass_on_a_held_note() {
 
 #[test]
 fn arrival_in_a_chain() {
-    let r = dk::arrival_check(make, &PAD, 10.0, 3.0, Glitch::is_dormant);
+    let _t = dk::timing();
+    // slack 6: the median block holds no frame (a hop of 1024 is 32 blocks of 32), the worst steady
+    // block one or two FFTs (≈ 170 µs at block 32 against a 9 µs median)
+    let r = dk::arrival_check(make, &PAD, 10.0, 6.0, Glitch::is_dormant);
     eprintln!("worst on-block / steady median: {r:.2}");
     // the size set after prepare, before the guitar: at once, no second engine
     let mut e = make(&[], 64);

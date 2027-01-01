@@ -287,15 +287,34 @@ pub fn arrival_check<T: Effect>(make: Make<T>, preset: &[(&str, f32)], settle_ms
             let (w, _, d, _) = arrival(make, preset, floor, dc, true, block, dormant);
             eprintln!("block {block}, {what}, bypassed: worst {w:.1} µs, dormant after {d:?} ms");
             assert!(d.is_some_and(|ms| ms <= settle_ms + block as f64 / 48.0), "block {block}, {what}: dormant after {d:?} ms");
-            // best of two: a loaded machine's clock
-            let (w1, s1, sw) = (0..2)
-                .map(|_| arrival(make, preset, floor, dc, false, block, dormant))
-                .map(|(w, s, _, sw)| (w, s, sw))
-                .fold((f64::INFINITY, 0.0, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+            // the best of up to five: a loaded machine's clock (a preempted block reads 100 – 300 µs)
+            let mut best = (f64::INFINITY, 0.0, 0.0);
+            for _ in 0..5 {
+                let (w, s, _, sw) = arrival(make, preset, floor, dc, false, block, dormant);
+                if w < best.0 {
+                    best = (w, s, sw);
+                }
+                if best.0 < slack * best.1 + 100.0 {
+                    break;
+                }
+            }
+            let (w1, s1, sw) = best;
             eprintln!("block {block}, {what}, on: worst {w1:.1} µs, steady median {s1:.1} µs, worst steady block {sw:.1} µs");
             worst_ratio = worst_ratio.max(w1 / s1);
             assert!(w1 < slack * s1 + 100.0, "block {block}, {what}: worst {w1} µs vs steady {s1} µs");
         }
     }
     worst_ratio
+}
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+pub static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+pub fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
 }

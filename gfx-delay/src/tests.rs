@@ -31,6 +31,7 @@ fn first_peak(v: &[f32]) -> usize {
 
 #[test]
 fn sync_lands_on_the_sample() {
+    let _g = crate::dormant_kit::shared();
     for t in 0..9 {
         let mut d = dl(plain().with(p::TIME, t as f32));
         let n = 4 * 48000;
@@ -46,6 +47,7 @@ fn sync_lands_on_the_sample() {
 
 #[test]
 fn self_oscillation_is_bounded_and_recovers() {
+    let _g = crate::dormant_kit::shared();
     let mut d = dl(Settings::default().with(p::FEEDBACK, 110.0).with(p::MIX, 100.0).with(p::TIME, 9.0).with(p::TIME_MS, 50.0));
     let mut r = Rng::new(1);
     let mut l: Vec<f32> = (0..48000 * 10).map(|i| if i < 4800 { 0.5 * r.bipolar() } else { 0.0 }).collect();
@@ -63,6 +65,7 @@ fn self_oscillation_is_bounded_and_recovers() {
 
 #[test]
 fn hold_sustains_flat() {
+    let _g = crate::dormant_kit::shared();
     let mut d = dl(Settings::default().with(p::FEEDBACK, 50.0).with(p::MIX, 100.0).with(p::KILL_DRY, 1.0).with(p::TIME, 9.0).with(p::TIME_MS, 300.0));
     let n = 48000;
     let mut l: Vec<f32> = (0..n).map(|i| 0.3 * (TAU as f32 * 440.0 * i as f32 / SR).sin()).collect();
@@ -79,6 +82,7 @@ fn hold_sustains_flat() {
 
 #[test]
 fn mono_mode_is_mono() {
+    let _g = crate::dormant_kit::shared();
     let mut d = dl(Settings::default());
     let mut r0 = Rng::new(2);
     let mut l: Vec<f32> = (0..48000).map(|_| 0.3 * r0.bipolar()).collect();
@@ -93,6 +97,7 @@ fn mono_mode_is_mono() {
 
 #[test]
 fn ducking_holds_the_repeats_down_while_playing() {
+    let _g = crate::dormant_kit::shared();
     let s = Settings::default().with(p::DUCK, 12.0).with(p::FEEDBACK, 50.0).with(p::MIX, 100.0).with(p::KILL_DRY, 1.0).with(p::TIME, 9.0).with(p::TIME_MS, 100.0);
     let level = |duck: f32| {
         let mut d = dl(s.with(p::DUCK, duck));
@@ -107,6 +112,7 @@ fn ducking_holds_the_repeats_down_while_playing() {
 
 #[test]
 fn reverse_plays_windows_backwards() {
+    let _g = crate::dormant_kit::shared();
     // a rising ramp comes back falling
     let mut d = dl(plain().with(p::DIRECTION, 1.0).with(p::TIME, 9.0).with(p::TIME_MS, 200.0));
     let n = 48000;
@@ -119,6 +125,7 @@ fn reverse_plays_windows_backwards() {
 
 #[test]
 fn loop_pitch_climbs_each_repeat() {
+    let _g = crate::dormant_kit::shared();
     let mut d = dl(plain().with(p::LOOP_PITCH, 12.0).with(p::FEEDBACK, 60.0).with(p::TIME, 9.0).with(p::TIME_MS, 250.0).with(p::HIGH_CUT, 20000.0));
     let n = 48000;
     let mut l: Vec<f32> = (0..n).map(|i| if i < 4800 { 0.3 * (TAU as f32 * 220.0 * i as f32 / SR).sin() } else { 0.0 }).collect();
@@ -133,6 +140,7 @@ fn loop_pitch_climbs_each_repeat() {
 
 #[test]
 fn bypassed_it_is_its_input_whatever_the_dry() {
+    let _g = crate::dormant_kit::shared();
     // a scene that turns the block off must hear the guitar, even with `kill_dry` on (golem, 2026-12-14: silent scenes)
     for trails in [0.0, 1.0] {
         for (kill, mix) in [(1.0, 100.0), (0.0, 100.0), (0.0, 30.0)] {
@@ -170,6 +178,7 @@ fn bypassed_it_is_its_input_whatever_the_dry() {
 
 #[test]
 fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
+    let _t = crate::dormant_kit::timing();
     // until 0.8.3 the lines were cleared on every sample of such a bypass: 16× real time. Once is enough.
     let base = Settings::default().with(p::KILL_DRY, 1.0).with(p::MIX, 100.0).with(p::TRAILS, 0.0);
     let x: Vec<f32> = (0..48000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect();
@@ -220,6 +229,7 @@ fn make(set: &[(&str, f32)], block: usize) -> Delay {
 
 #[test]
 fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
     let ev = [(4800, "model", 1.0), (9600, "time_ms", 900.0), (12000, "stereo", 3.0)];
     dk::bit_for_bit(make, &CASCADE, &ev, 960, 0);
     dk::bit_for_bit(make, &KILL, &ev, 960, 0);
@@ -231,12 +241,14 @@ fn bypassed_output_is_the_input_bit_for_bit() {
 
 #[test]
 fn bypassed_costs_nothing() {
+    let _t = dk::timing();
     dk::cost(make, &CASCADE);
     dk::cost(make, &KILL);
 }
 
 #[test]
 fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
     // trails on: the repeats ring out on their own, then dormant; woken, nothing of before
     for (fb, model) in [(35.0, 0.0), (60.0, 1.0), (10.0, 2.0)] {
         let mut set = CASCADE.to_vec();
@@ -280,6 +292,7 @@ fn trails_then_dormant() {
 
 #[test]
 fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
     let x = dk::held_note(96000);
     for set in [&CASCADE[..], &KILL[..], &[("trails", 0.0)][..], &[("trails", 1.0)][..]] {
         eprintln!("{set:?}");
@@ -294,6 +307,7 @@ fn unbypass_and_bypass_on_a_held_note() {
 
 #[test]
 fn arrival_in_a_chain() {
+    let _t = dk::timing();
     let r = dk::arrival_check(make, &CASCADE, 20.0, 3.0, Delay::is_dormant);
     eprintln!("worst on-block / steady median: {r:.2}");
     // the preset set after prepare, before the guitar: at once, no structural dip, no glide of the head

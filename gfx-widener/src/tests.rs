@@ -169,6 +169,7 @@ fn velvet(variant: usize, time: f32) -> Vec<(&'static str, f32)> {
 
 #[test]
 fn exact_fold_every_mode_and_through_changes() {
+    let _g = crate::dormant_kit::shared();
     for sr in RATES {
         let n = (0.6 * sr) as usize;
         let mono = pink(n, 1);
@@ -212,6 +213,7 @@ fn exact_fold_every_mode_and_through_changes() {
 
 #[test]
 fn correlation_follows_the_law() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let x = band(&pink((4.0 * sr) as usize, 7), 200.0, 12000.0, sr);
     for (mode, tol) in [(2.0, 0.03), (1.0, 0.05), (0.0, 0.08)] {
@@ -233,6 +235,7 @@ fn correlation_follows_the_law() {
 
 #[test]
 fn power_sum_is_flat() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let g: f64 = 0.6;
     for mode in [1.0, 2.0] {
@@ -263,6 +266,7 @@ fn power_sum_is_flat() {
 /// better: see `vnd_tables.rs`).
 #[test]
 fn velvet_one_side_timbre_holds_for_every_variant() {
+    let _g = crate::dormant_kit::shared();
     let mut all = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     for sr in [44100.0, 48000.0, 96000.0] {
         for time in [20.0, 30.0, 40.0] {
@@ -304,6 +308,7 @@ fn regularity(h: &[f32], sr: f32) -> f64 {
 
 #[test]
 fn velvet_is_irregular_and_comb_is_not() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let mut worst = 0.0f64;
     for variant in 1..=8 {
@@ -339,6 +344,7 @@ fn t90(x: &[f32], sr: f32, high: bool) -> f64 {
 
 #[test]
 fn velvet_smear_highs_inside_the_fusion_window() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let (mut hi, mut lo) = (0.0f64, 0.0f64);
     for variant in 1..=8 {
@@ -353,6 +359,7 @@ fn velvet_smear_highs_inside_the_fusion_window() {
 
 #[test]
 fn variants_are_distinct() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     for (mode, bound) in [(0.0, 0.2), (1.0, 0.65)] {
         let sides: Vec<_> = (1..=8)
@@ -389,6 +396,7 @@ fn gain_at(h: &[f32], f: f64, sr: f32) -> f64 {
 
 #[test]
 fn bass_keep_on_the_side_only() {
+    let _g = crate::dormant_kit::shared();
     for sr in [44100.0, 48000.0, 96000.0] {
         let fc = 120.0;
         let len = (0.5 * sr) as usize;
@@ -424,6 +432,7 @@ fn bass_keep_on_the_side_only() {
 
 #[test]
 fn high_cut_on_the_generated_side_only() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let len = (0.2 * sr) as usize;
     for fc in [2000.0, 5000.0, 12000.0] {
@@ -463,6 +472,7 @@ fn energy(x: &[f32]) -> f64 {
 
 #[test]
 fn transient_focus_ducks_attacks_and_spares_sustains() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (1.6 * sr) as usize;
     let (t1, t2) = ((0.2 * sr) as usize, (0.9 * sr) as usize);
@@ -514,6 +524,7 @@ fn transient_focus_ducks_attacks_and_spares_sustains() {
 
 #[test]
 fn classic_haas_folds_to_the_comb() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = sr as usize;
     let tau = (0.015 * sr) as usize;
@@ -560,6 +571,7 @@ fn pitch_cents(y: &[f32], f0: f64, sr: f32) -> f64 {
 
 #[test]
 fn classic_double_voices_are_detuned_and_late() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * sr as usize;
     let x: Vec<f32> = (0..n).map(|i| 0.3 * (std::f32::consts::TAU * 1000.0 * i as f32 / sr).sin()).collect();
@@ -591,6 +603,7 @@ fn classic_double_voices_are_detuned_and_late() {
 
 #[test]
 fn rotation_and_balance() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let x = pink(sr as usize / 2, 11);
     let rms = |v: &[f32]| (energy(v) / v.len() as f64).sqrt();
@@ -614,6 +627,7 @@ fn rotation_and_balance() {
 
 #[test]
 fn meters_read_correlation_and_the_fold() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * sr as usize;
     let a = pink(n, 21);
@@ -660,6 +674,7 @@ fn meters_read_correlation_and_the_fold() {
 
 #[test]
 fn every_change_is_finite_and_the_mono_lane_is_the_fold() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let x = pink(sr as usize, 31);
     for pi in PARAMS.iter() {
@@ -691,6 +706,7 @@ fn every_change_is_finite_and_the_mono_lane_is_the_fold() {
 /// R (the common bound: HF burst above 10 kHz ≤ −50 dB re peak in the 100 ms after the change).
 #[test]
 fn structural_changes_do_not_click() {
+    let _g = crate::dormant_kit::shared();
     for sr in [48000.0f32, 96000.0] {
         let n = sr as usize;
         let x: Vec<f32> = (0..n).map(|i| 0.25 * (std::f32::consts::TAU * 1000.0 * i as f32 / sr).sin()).collect();
@@ -745,6 +761,7 @@ fn structural_changes_do_not_click() {
 #[test]
 #[ignore]
 fn cpu_per_mode() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 10 * sr as usize;
     let x = pink(n, 41);
@@ -784,6 +801,7 @@ fn make(set: &[(&str, f32)], block: usize) -> Widener {
 
 #[test]
 fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
     // a structure and a knob move while bypassed; `listen` Mono too (the audition is bypassed with
     // the rest)
     let ev = [(4800, "mode", 0.0), (9600, "amount", 20.0), (12000, "listen", 1.0)];
@@ -795,11 +813,13 @@ fn bypassed_output_is_the_input_bit_for_bit() {
 
 #[test]
 fn bypassed_costs_nothing() {
+    let _t = dk::timing();
     dk::cost(make, &WIDE);
 }
 
 #[test]
 fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
     let x = dk::held_note(96000);
     let velvet: [(&str, f32); 4] = [("mode", 0.0), ("amount", 80.0), ("bass_keep", 200.0), ("transient", 40.0)];
     let comb: [(&str, f32); 3] = [("mode", 2.0), ("mono_law", 1.0), ("amount", 80.0)];
@@ -825,6 +845,7 @@ fn unbypass_and_bypass_on_a_held_note() {
 
 #[test]
 fn arrival_in_a_chain() {
+    let _t = dk::timing();
     // structure + knobs + bypass together; on: the structure lands at once (no crossfade)
     let r = dk::arrival_check(make, &WIDE, BYPASS_MS as f64, 3.0, Widener::is_dormant);
     eprintln!("worst on-block / steady median: {r:.2}");
@@ -840,6 +861,7 @@ fn arrival_in_a_chain() {
 #[test]
 #[ignore = "diagnostics: the Haas wake hold's length against the un-bypass thump"]
 fn wake_hold_survey() {
+    let _g = crate::dormant_kit::shared();
     let x = dk::held_note(96000);
     for ms in [0.0, 5.0, 10.0, 15.0, 20.0, 30.0] {
         let mut w = make(&[("mode", 2.0), ("mono_law", 1.0), ("amount", 80.0), ("bypass", 1.0)], 64);

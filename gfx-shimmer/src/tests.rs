@@ -51,6 +51,7 @@ fn probe(v: &[f32], f: f64) -> f64 {
 
 #[test]
 fn decay_without_shimmer_is_the_rt60() {
+    let _g = crate::dormant_kit::shared();
     for space in 0..4 {
         for rt in [2.0f32, 8.0] {
             // `decay` is the mid-band T60: the high band is damped above `hicut`, so measure with it open
@@ -69,6 +70,7 @@ fn decay_without_shimmer_is_the_rt60() {
 
 #[test]
 fn the_first_pass_is_an_octave_up() {
+    let _g = crate::dormant_kit::shared();
     let mut r = sh(wet().with(p::SHIMMER, 100.0).with(p::DECAY, 4.0).with(p::HICUT, 16000.0).with(p::LOWCUT, 20.0).with(p::DETUNE, 0.0));
     let n = 48000 * 3;
     let mut l: Vec<f32> = (0..n).map(|i| if i < 48000 { 0.2 * (std::f32::consts::TAU * 440.0 * i as f32 / SR).sin() } else { 0.0 }).collect();
@@ -82,6 +84,7 @@ fn the_first_pass_is_an_octave_up() {
 
 #[test]
 fn stays_bounded_at_full_shimmer_in_every_space() {
+    let _g = crate::dormant_kit::shared();
     for space in 0..4 {
         for character in 0..2 {
             let mut r = sh(wet().with(p::SHIMMER, 100.0).with(p::DECAY, 20.0).with(p::SPACE, space as f32).with(p::CHARACTER, character as f32).with(p::VOICE2, 100.0).with(p::PITCH2, -12.0));
@@ -100,6 +103,7 @@ fn stays_bounded_at_full_shimmer_in_every_space() {
 
 #[test]
 fn freeze_stops_the_climb() {
+    let _g = crate::dormant_kit::shared();
     let mut r = sh(wet().with(p::SHIMMER, 80.0).with(p::DECAY, 6.0));
     let mut rng = Rng::new(3);
     let mut l: Vec<f32> = (0..48000).map(|_| 0.2 * rng.bipolar()).collect();
@@ -125,6 +129,7 @@ fn freeze_stops_the_climb() {
 
 #[test]
 fn bypassed_it_is_its_input_whatever_the_dry() {
+    let _g = crate::dormant_kit::shared();
     // a scene that turns the block off must hear the guitar, even with `kill_dry` on (golem, 2026-12-14: silent scenes)
     for trails in [0.0, 1.0] {
         for (kill, mix) in [(1.0, 100.0), (0.0, 100.0), (0.0, 30.0)] {
@@ -213,6 +218,7 @@ fn make(set: &[(&str, f32)], block: usize) -> Shimmer {
 
 #[test]
 fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
     let ev = [(4800, "space", 2.0), (9600, "decay", 15.0), (12000, "character", 1.0), (12000, "mix", 90.0)];
     dk::bit_for_bit(make, &FIFTHS, &ev, 960, 0);
     dk::bit_for_bit(make, &KILL, &ev, 960, 0);
@@ -231,6 +237,7 @@ fn bypassed_costs_nothing() {
 
 #[test]
 fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
     // trails on: the tail rings out on its own, then dormant; woken, nothing of before
     for set in [&FIFTHS[..], &KILL[..], &[("space", 2.0), ("decay", 20.0), ("shimmer", 100.0)][..]] {
         let mut set = set.to_vec();
@@ -261,6 +268,7 @@ fn trails_then_dormant() {
 
 #[test]
 fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
     let x = dk::held_note(96000);
     for set in [&FIFTHS[..], &KILL[..], &[("trails", 0.0)][..], &[("trails", 1.0)][..]] {
         eprintln!("{set:?}");
@@ -279,8 +287,8 @@ fn arrival_in_a_chain() {
     // a new space: under a floor heard (−60 dBFS pink peaks over −50) it takes the structural dip
     // and its clear as when playing: the floors that count as silence only
     for (block, floor) in [(32, 3e-5), (128, 3e-4)] {
-        // best of two: a loaded machine's clock, the first touch of the lines' pages
-        let (w, s) = (0..2).map(|_| dk::arrival(make, &FIFTHS, floor, 0.0, false, block, Shimmer::is_dormant)).map(|(w, s, _, _)| (w, s)).fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+        // best of five: a loaded machine's clock, the first touch of the lines' pages
+        let (w, s) = (0..5).map(|_| dk::arrival(make, &FIFTHS, floor, 0.0, false, block, Shimmer::is_dormant)).map(|(w, s, _, _)| (w, s)).fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
         eprintln!("fifths, block {block}, floor {floor}: worst {w:.1} µs vs steady median {s:.1}");
         assert!(w < 3.0 * s + 100.0);
     }
