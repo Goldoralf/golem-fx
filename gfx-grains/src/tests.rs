@@ -747,3 +747,94 @@ fn glide_has_no_bursts() {
     }
 }
 
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Granular delay: feedback, a high cut, regular grains (the factory preset), trails off (the check's
+/// case) unless asked.
+const GDELAY: [(&str, f32); 9] = [("pos", 0.4), ("size", 80.0), ("grains", 4.0), ("regular", 100.0), ("spray", 0.0), ("feedback", 40.0), ("high_cut", 6000.0), ("mix", 35.0), ("trails", 0.0)];
+
+fn make_dk(set: &[(&str, f32)], block: usize) -> Grains {
+    let mut g = Grains::new();
+    for &(k, v) in set {
+        g.set_param(k, v);
+    }
+    g.prepare(48000.0, block, 2);
+    g
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    // loaded bypassed, knobs and the mode moved while bypassed; switched while playing (trails off:
+    // the wet's 20 ms fade)
+    let ev = [(4800, "mode", 1.0), (9600, "size", 400.0), (12000, "freeze", 1.0)];
+    dk::bit_for_bit(make_dk, &GDELAY, &ev, (0.02 * 48000.0) as usize, 0);
+    // trails on, a short cloud: dormant once the voices end and the wet stays under −120 dBFS (10 ms)
+    let mut t = GDELAY.to_vec();
+    t[5].1 = 0.0;
+    t[8].1 = 1.0;
+    dk::bit_for_bit(make_dk, &t, &ev, (0.15 * 48000.0) as usize, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    dk::cost(make_dk, &GDELAY);
+    let mut t = GDELAY.to_vec();
+    t[8].1 = 1.0;
+    dk::cost(make_dk, &t);
+}
+
+#[test]
+fn trails_then_dormant() {
+    // trails on, feedback 40 %: the cloud and its regenerations ring out, then dormant (nothing runs)
+    let x = pink(48000, 0.2, 3);
+    let mut set = GDELAY.to_vec();
+    set[8].1 = 1.0;
+    let mut g = make_dk(&set, 128);
+    run2(&mut g, &x, &x, 128);
+    g.set_param("bypass", 1.0);
+    let z = vec![0.0f32; 48000 * 4];
+    let mut at = None;
+    for (k, c) in z.chunks(128).enumerate() {
+        let (mut a, mut b) = (c.to_vec(), c.to_vec());
+        g.process(&mut [&mut a, &mut b]);
+        if g.is_dormant() && at.is_none() {
+            at = Some(k * 128);
+        }
+    }
+    let ms = at.map(|k| k as f64 / 48.0);
+    eprintln!("trails, feedback 40 %: dormant {ms:?} ms after the bypass");
+    assert!(ms.is_some_and(|ms| ms < 3000.0), "{ms:?}");
+    // woken: from rest, nothing of before the bypass comes back
+    g.set_param("bypass", 0.0);
+    let (a, _) = run2(&mut g, &z[..48000], &z[..48000], 128);
+    assert!(a.iter().all(|v| *v == 0.0), "an old cloud came back");
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let x = dk::held_note(96000);
+    for set in [&GDELAY[..], &[("trails", 0.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make_dk, set, &x) {
+            // from rest: an empty recording under the 10 ms crossfade and the wet's 20 ms fade-in
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let r = dk::arrival_check(make_dk, &GDELAY, 20.0, 3.0, Grains::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // knobs set after prepare, before the guitar: at once
+    let mut g = make_dk(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = GDELAY.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut g, &x, &x, 64, &ev);
+    assert!(g.mix.is_settled() && g.fb.is_settled(), "the knobs glided on arrival");
+}

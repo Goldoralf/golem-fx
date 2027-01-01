@@ -236,8 +236,8 @@ pub fn wake<T: Effect>(make: Make<T>, set: &[(&str, f32)], x: &[f32]) -> Vec<Wak
 /// golem's arrival of a patch in Golem Engine: the instance prepared with its defaults runs ~30 ms on
 /// what the pedal before it outputs on silence (a floor, a small DC), then the scene sets `preset`
 /// and the bypass together, then the guitar. Returns (worst block µs over the 200 ms after the scene,
-/// steady median µs, ms from the scene until dormant).
-pub fn arrival<T: Effect>(make: Make<T>, preset: &[(&str, f32)], floor: f64, dc: f32, bypassed: bool, block: usize, dormant: fn(&T) -> bool) -> (f64, f64, Option<f64>) {
+/// steady median µs, ms from the scene until dormant, worst steady block µs).
+pub fn arrival<T: Effect>(make: Make<T>, preset: &[(&str, f32)], floor: f64, dc: f32, bypassed: bool, block: usize, dormant: fn(&T) -> bool) -> (f64, f64, Option<f64>, f64) {
     let pre = (0.03 * SR) as usize / block * block;
     let n = pre + 48000;
     let noise = pink(n, floor, 31);
@@ -269,7 +269,8 @@ pub fn arrival<T: Effect>(make: Make<T>, preset: &[(&str, f32)], floor: f64, dc:
     let win = (0.2 * SR) as usize / block;
     let worst = ns[first..first + win].iter().cloned().fold(0.0, f64::max);
     let steady = median(&ns[first + win..]);
-    (worst / 1e3, steady / 1e3, dormant_at)
+    let steady_worst = ns[first + win..].iter().cloned().fold(0.0, f64::max);
+    (worst / 1e3, steady / 1e3, dormant_at, steady_worst / 1e3)
 }
 
 /// The arrival over floors and DC: bypassed, dormant within `settle_ms` (+ a block); on, no block over
@@ -279,12 +280,15 @@ pub fn arrival_check<T: Effect>(make: Make<T>, preset: &[(&str, f32)], settle_ms
     let mut worst_ratio: f64 = 0.0;
     for block in [32, 96, 128] {
         for (floor, dc, what) in [(3e-5, 0.0, "−90 dBFS noise"), (3e-4, 0.0, "−70 dBFS noise"), (1e-3, 0.0, "−60 dBFS noise"), (0.0, 1e-3, "1e-3 DC")] {
-            let (w, _, d) = arrival(make, preset, floor, dc, true, block, dormant);
+            let (w, _, d, _) = arrival(make, preset, floor, dc, true, block, dormant);
             eprintln!("block {block}, {what}, bypassed: worst {w:.1} µs, dormant after {d:?} ms");
             assert!(d.is_some_and(|ms| ms <= settle_ms + block as f64 / 48.0), "block {block}, {what}: dormant after {d:?} ms");
             // best of two: a loaded machine's clock
-            let (w1, s1) = (0..2).map(|_| arrival(make, preset, floor, dc, false, block, dormant)).map(|(w, s, _)| (w, s)).fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
-            eprintln!("block {block}, {what}, on: worst {w1:.1} µs, steady median {s1:.1} µs");
+            let (w1, s1, sw) = (0..2)
+                .map(|_| arrival(make, preset, floor, dc, false, block, dormant))
+                .map(|(w, s, _, sw)| (w, s, sw))
+                .fold((f64::INFINITY, 0.0, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+            eprintln!("block {block}, {what}, on: worst {w1:.1} µs, steady median {s1:.1} µs, worst steady block {sw:.1} µs");
             worst_ratio = worst_ratio.max(w1 / s1);
             assert!(w1 < slack * s1 + 100.0, "block {block}, {what}: worst {w1} µs vs steady {s1} µs");
         }

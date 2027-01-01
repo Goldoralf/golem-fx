@@ -929,6 +929,21 @@ in VCV Rack as the blind reference, the maintainer's).
   inert in two modes, which the descriptor's single-value `depends` cannot express (golem-rack's
   per-mode caption of `grains` applies there too).
 - **`pos`** is displayed as the plain fraction (golem shows % · ms).
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). The bypass is a 10 ms
+  linear ramp (until 0.8.6 a 10 ms one-pole snapping at 1e-6, 138 ms). Trails off: once the wet's 20 ms
+  fade ends, dormant. Trails on: the cloud finishes as before (the input to RECORD and new live grains
+  stopped, a hold released in `decay`), and once no voice sounds and the wet has stayed under −120 dBFS
+  (`TAIL_GONE`, below any converter's floor: what is left is the cuts' ringing) for 10 ms, dormant
+  (feedback 40 %, the granular delay preset: 69 ms after the switch). Dormant, nothing runs (recording,
+  detector, scheduler): 0.1 – 0.5 ns per frame instead of 72 – 78, the buffers untouched, the output
+  the input bit for bit. On the way to bypass the knobs freeze: what moves lands on the wake. Switched
+  on: from rest on the current settings (an empty RECORD, as a fresh instance: the first grains read
+  `pos` back, so the cloud comes in as it does after loading), under the 10 ms ramp and a 20 ms fade-in
+  of the wet; no step over the steady one, thump below 20 Hz at the steady one's (−69 dBFS). Until
+  0.8.6 a trails-off bypass kept recording, so an un-bypass played the last seconds at once. While only
+  silence (peak < −50 dBFS) has come in since reset, the knobs and the bypass land at once, and a
+  trail of silence is no trail (golem's arrival: dormant after one block). `tests`: `bypassed_*`,
+  `trails_then_dormant`, `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 
 **Left for the owner.** By ear on the DIs (`gfx-bench apps gfx-grains`): the measured level on note
 changes at 64 grains and small `spray`, the early-press hold, `skip`'s 40 ms and 100 ms, the presets'
