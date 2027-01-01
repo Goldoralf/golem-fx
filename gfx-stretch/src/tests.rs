@@ -956,3 +956,89 @@ fn prof_coherent() {
     println!("total {:.3} s", t.elapsed().as_secs_f64());
 }
 
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Rolling ×4 on a 21 ms window (its wet heard within a few tens of ms), thru off, trails off (the
+/// check's case) unless asked.
+const ROLL: [(&str, f32); 5] = [("mode", 1.0), ("amount", 4.0), ("fft", 21.3), ("thru", 0.0), ("trails", 0.0)];
+
+fn make_dk(set: &[(&str, f32)], block: usize) -> Stretch {
+    let mut e = Stretch::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let ev = [(4800, "amount", 8.0), (9600, "fft", 100.0), (12000, "mode", 0.0)];
+    dk::bit_for_bit(make_dk, &ROLL, &ev, 960, 0);
+    // trails on: dormant once the wet faded over max(`xfade`, one window)
+    let mut t = ROLL.to_vec();
+    t[4].1 = 1.0;
+    t.push(("xfade", 200.0));
+    dk::bit_for_bit(make_dk, &t, &ev, 9600, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    dk::cost(make_dk, &ROLL);
+    // the default window (683 ms): its rings are cleared a unit per 32 samples while dormant
+    dk::cost(make_dk, &[("trails", 0.0)]);
+}
+
+#[test]
+fn dormant_keeps_the_take_and_the_frozen_spectrum() {
+    // Capture: a take, bypass (trails off), 4 s dormant, re-engaged: the take plays from its start
+    let x = noise(10 * 48000, 7, 0.2);
+    let mut ev = take_events(24000, 48000);
+    ev.push((2 * 48000, "bypass", 1.0));
+    ev.push((6 * 48000, "bypass", 0.0));
+    let mut e = make_dk(&[("mode", 0.0), ("fft", 21.3), ("thru", 0.0), ("trails", 0.0)], 128);
+    let (l, _) = run(&mut e, &x, &x, &ev, 128);
+    assert!(l[3 * 48000..6 * 48000].iter().zip(&x[3 * 48000..6 * 48000]).all(|(a, b)| a.to_bits() == b.to_bits()));
+    let wet = rms(&l[7 * 48000..9 * 48000]);
+    eprintln!("Capture, woken after 4 s dormant: {:.1} dBFS", db(wet));
+    assert!(db(wet) > -30.0, "the take is gone: {:.1} dBFS", db(wet));
+    // Rolling, frozen, bypassed then woken: the spectrum where the head stood comes back
+    let mut ev = vec![(48000, "freeze", 1.0), (2 * 48000, "bypass", 1.0), (6 * 48000, "bypass", 0.0)];
+    ev.sort_by_key(|e| e.0);
+    let mut e = make_dk(&ROLL, 128);
+    let z: Vec<f32> = x.iter().enumerate().map(|(i, v)| if i < 48000 { *v } else { 0.0 }).collect();
+    let (l, _) = run(&mut e, &z, &z, &ev, 128);
+    let before = rms(&l[(1.5 * 48000.0) as usize..2 * 48000]);
+    let after = rms(&l[7 * 48000..9 * 48000]);
+    eprintln!("Rolling frozen: {:.1} dBFS before the bypass, {:.1} dBFS after the wake", db(before), db(after));
+    assert!((db(after) - db(before)).abs() < 3.0);
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let x = dk::held_note(96000);
+    for set in [&ROLL[..], &[("mode", 1.0), ("amount", 1.0), ("fft", 21.3), ("thru", 1.0), ("trails", 0.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make_dk, set, &x) {
+            // the engine restarts from clean rings under the 20 ms gate: its frames are windowed
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let r = dk::arrival_check(make_dk, &ROLL, 20.0, 3.0, Stretch::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the window and the mode set after prepare, before the guitar: at once, no size crossfade
+    let mut e = make_dk(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = ROLL.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(!e.size_fading() && e.window().0 == stft::size(stft::nearest_size(21.3e-3 * 48000.0)), "a size crossfade on arrival");
+}

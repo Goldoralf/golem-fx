@@ -995,6 +995,20 @@ crossfade (the hold is coded, its level not measured), and the Listening row.
   minimum lag is half the larger window during a size change; `hpf` at 20 Hz is a filter at 20 Hz, as
   gfx-glitch's; `map_freq` stays in gfx-glitch (its form is slot-specific), the stretch's rigid move is in
   its engine.
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). The dry's bypass ramp
+  (`thru` off) is 20 ms linear (until 0.8.6 a 20 ms one-pole snapping at 1e-5, 230 ms). Once bypassed,
+  the wet's gate at 0 (trails off: 20 ms; trails on: after max(`xfade`, one window), as before) and no
+  take being sealed, the pedal is dormant: the engines stop (their rings are cleared a unit per 32
+  samples, as an idle engine's, then nothing runs): 0.1 – 0.5 ns per frame instead of 140 – 200, the
+  buffers untouched, the output the input bit for bit. The memory is kept: Capture's takes (a take
+  re-engaged after 4 s dormant plays from its start, −23 dBFS) and Rolling's ring and heads (re-engaging
+  goes on from where the head stood; a frozen spectrum comes back within 0.1 dB). On the way to bypass
+  the knobs freeze and no size crossfade or mode change starts: they land on the wake. Switched on: the
+  engines start from clean rings on the current window size, under the 20 ms gate; held note: no step
+  over the steady one, thump below the steady one's. While only silence (peak < −50 dBFS) has come in
+  since reset, the knobs, the window size (no second engine) and the mode (no 50 ms fade) land at once,
+  and so does the bypass. `tests`: `bypassed_*`, `dormant_keeps_the_take_and_the_frozen_spectrum`,
+  `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 
 **Left for the owner.** By ear (`gfx-bench apps gfx-stretch` is not written yet): the coherent end at ×1.5
 – ×4 and its level, the first take's fade, the fading of one note against PaulXStretch; the Texture and
