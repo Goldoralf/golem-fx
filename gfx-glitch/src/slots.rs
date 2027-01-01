@@ -98,6 +98,18 @@ impl SlotState {
         self.rt = 0.0;
         self.prev_e = 0.0;
     }
+    /// `clear` of the first `nb` bins (what a frame of that size can have touched).
+    pub fn clear_upto(&mut self, nb: usize) {
+        self.fx = 0;
+        for v in [&mut self.hm, &mut self.hp, &mut self.hw, &mut self.timer, &mut self.aux] {
+            v[..nb].fill(0.0);
+        }
+        self.gs[..nb].fill(1.0);
+        self.pairs.clear();
+        self.clumps = [Clump::default(); MAX_CLUMPS];
+        self.rt = 0.0;
+        self.prev_e = 0.0;
+    }
 }
 
 impl Default for SlotState {
