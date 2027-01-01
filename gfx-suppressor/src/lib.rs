@@ -744,6 +744,9 @@ impl Effect for Suppressor {
         if self.dormant {
             if !engaged {
                 // bypassed and faded out: the input, untouched
+                if self.virgin {
+                    self.virgin = buffers[..nch].iter().all(|b| b.iter().all(|v| v.abs() < QUIET));
+                }
                 if n > 0 {
                     self.publish();
                 }
