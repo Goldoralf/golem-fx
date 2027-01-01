@@ -684,3 +684,110 @@ fn cpu() {
         eprintln!("CPU {name}: {:.3} µs / sample mean, worst block of 32 {:.2} µs / sample", mean * 1e6, worst * 1e6);
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's leveler: a louder target, a faster ride, more boost, some output.
+    const SCENE: [(&str, f32); 5] = [("target", -16.0), ("time", 400.0), ("boost", 9.0), ("output", 2.0), ("detect", 1.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Leveler {
+        let mut l = Leveler::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            l.set_param(k, v);
+        }
+        l.prepare(kit::SR, block, 2);
+        l.reset();
+        l
+    }
+
+    fn mk_default(block: usize) -> Leveler {
+        let mut l = Leveler::new();
+        l.prepare(kit::SR, block, 2);
+        l.reset();
+        l
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("target", -24.0), ("output", -3.0)], 10.5);
+        eprintln!("leveler: the input bit for bit {ms} ms after the switch");
+    }
+
+    /// Bypassed, the analysis runs on by design (README §2.7): the cost is the detector's, the audio
+    /// path is idle. Measured, not bounded at 2 % (gfx-bench `bypass_runs`).
+    #[test]
+    fn bypassed_costs_the_analysis_only() {
+        timed(|| {
+            for block in [32, 128] {
+                let (on, off) = kit::cost(&mk, block);
+                eprintln!("leveler block {block}: on {on:.0} ns / frame, bypassed {off:.1} ns / frame ({:.0} % of on)", 100.0 * off / on);
+                assert!(off < 1.05 * on + 2.0, "block {block}: bypassed {off} vs on {on}");
+            }
+        });
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        let s = kit::assert_switches("leveler", &mk, &x, 0.02, 0.0);
+        eprintln!("leveler worst: {s}");
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        timed(|| {
+            kit::assert_arrival("leveler", &mk_default, &SCENE, &x, &|l: &Leveler| l.is_dormant(), 10.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once: the render is the pedal's loaded with it,
+    /// bit for bit (`output` without its glide, V starting on `target`).
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(48000, 110.0);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(k, v) in SCENE.iter() {
+            a.set_param(k, v);
+        }
+        let mut b = mk(64, &[]);
+        let mut fb = floor.clone();
+        b.process(&mut [&mut fb]);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            b.process(&mut [cb]);
+        }
+        let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        eprintln!("leveler: a patch before any signal, {d:e} off the pedal loaded with it");
+        assert!(d < 1e-4, "the patch glided: {d}");
+    }
+}

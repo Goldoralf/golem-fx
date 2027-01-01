@@ -449,6 +449,11 @@ pub fn options(name: &str) -> checks::Options {
         o.skip_steps = vec!["restart", "hold"];
         o.click_bound_db = -35.0;
     }
+    if matches!(name, "gfx-leveler" | "leveler" | "gfx-leveler-level" | "leveler-level") {
+        // README §2.7: bypassed, the detector, VAD and ride run on so the gain is right the moment the
+        // pedal is engaged (and golem's learn reads `loud`); only the audio path is idle
+        o.bypass_runs = Some("the ride keeps levelling, README §2.7");
+    }
     if matches!(name, "gfx-suppressor" | "feedback-suppressor") {
         // `learn` (golem's Ring out button) and `clear` are gestures, not level changes
         o.skip_steps = vec!["learn", "clear"];
