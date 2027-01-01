@@ -34,6 +34,16 @@ use gfx_dsp::{Effect, ParamInfo};
 pub mod plugin;
 
 const GRID: u32 = 16;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with trails, the tail is gone once the wet has stayed under this (−120 dBFS: under any
+/// converter's floor) for `TAIL_HOLD_S` + the predelay: longer than any loop of the tank (Cloud at
+/// 100 %: ≈ 0.5 s) and its shifters, and than what the predelay still holds.
+const TAIL_GONE: f32 = 1e-6;
+const TAIL_HOLD_S: f64 = 1.0;
+/// Dormant, the lines are cleared one stage per block: never the whole clear at once.
+const CLEAR_STAGES: u8 = 4;
 
 pub static PARAMS: [ParamInfo; 29] = [
     ParamInfo::float("mix", "Mix", 0.0, 100.0, 40.0).with_exp(),
@@ -169,16 +179,31 @@ pub struct Shimmer {
     predelay: OnePole,
     width: OnePole,
     dry_g: OnePole,
-    /// 1 while it plays, 0 in bypass: the mix law lowers the dry only while the effect is on.
+    /// The mix law's share of the dry (1; until 0.8.6 it fell to 0 in bypass, a 5 ms one-pole snapping
+    /// at 1e-6: 69 ms to the input).
     law_g: OnePole,
+    /// the bypass's return of the dry to unity (the law and `kill_dry` undone), 10 ms linear
+    byp_dry: LinearRamp,
     freeze_in: OnePole,
     regen_amt: OnePole,
     input_amt: OnePole,
     in_g: LinearRamp,
     wet_g: LinearRamp,
     was_on: bool,
-    /// Bypassed with trails off and faded; the lines are cleared each time it changes.
-    stale: bool,
+    /// Bypassed and settled (trails: the tail rung out too): nothing runs but the clearing of the
+    /// lines, a stage per block; the buffers are left as they are (output = input).
+    dormant: bool,
+    /// Stages of that clearing done (`CLEAR_STAGES`: clean).
+    cleared: u8,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs and the structure land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once (and a trail of silence is no trail).
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
+    /// Bypassed with trails: samples the wet has stayed under `TAIL_GONE`.
+    quiet: u32,
     tail_in: LinearRamp,
     tone: OnePole,
     bloom_s: OnePole,
@@ -238,13 +263,19 @@ impl Shimmer {
             width: OnePole::new(30.0, v[p::WIDTH], 1e-4),
             dry_g: OnePole::new(5.0, 1.0, 1e-6),
             law_g: OnePole::new(5.0, 1.0, 1e-6),
+            byp_dry: LinearRamp::new(10.0, 0.0),
             freeze_in: OnePole::new(20.0, 1.0, 1e-6),
             regen_amt: OnePole::new(20.0, 1.0, 1e-6),
             input_amt: OnePole::new(20.0, 0.0, 1e-6),
             in_g: LinearRamp::new(5.0, 1.0),
             wet_g: LinearRamp::new(20.0, 1.0),
             was_on: true,
-            stale: false,
+            dormant: false,
+            cleared: CLEAR_STAGES,
+            heard: false,
+            virgin: false,
+            moved: false,
+            quiet: 0,
             tail_in: LinearRamp::new(20.0, 1.0),
             tone: OnePole::new(30.0, 50.0, 1e-3),
             bloom_s: OnePole::new(50.0, 70.0, 1e-4),
@@ -275,9 +306,9 @@ impl Shimmer {
         self.size.set_target(v[p::SIZE]);
         self.predelay.set_target(v[p::PREDELAY]);
         self.width.set_target(v[p::WIDTH]);
-        // a bypassed effect is its input: `kill_dry` only holds while it plays
-        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 && v[p::BYPASS] < 0.5 { 0.0 } else { 1.0 });
-        self.law_g.set_target(if v[p::BYPASS] < 0.5 { 1.0 } else { 0.0 });
+        // a bypassed effect is its input: `kill_dry` and the law only hold while it plays (`byp_dry`
+        // undoes them)
+        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 { 0.0 } else { 1.0 });
         let freeze = idx(v[p::FREEZE], 3);
         self.freeze_in.set_target(if freeze == 1 { 0.0 } else { 1.0 });
         // placement: Regen (the loop climbs), Input (one shifted copy in, no climb), Both;
@@ -290,8 +321,12 @@ impl Shimmer {
         }
         if idx(v[p::SPACE], 4) != self.space || idx(v[p::CHARACTER], 2) != self.character {
             self.pending = true;
-            self.gate.set_target(0.0);
+            // bypassed, the structure lands on the wake (the trail is not dipped)
+            if v[p::BYPASS] < 0.5 {
+                self.gate.set_target(0.0);
+            }
         }
+        self.moved = true;
         self.tone.set_target(v[p::TONE]);
         self.bloom_s.set_target(v[p::BLOOM]);
         self.wet_level.set_target(v[p::WET_LEVEL]);
@@ -366,6 +401,77 @@ impl Shimmer {
         self.fb = [0.0; 2];
     }
 
+    /// Tests: bypassed and settled, nothing runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// The knobs onto their targets (not the bypass's ramps), the structure and the lengths onto them.
+    fn settle_controls(&mut self) {
+        let v = self.s.v;
+        for (i, e) in [(p::MIX, &mut self.mix), (p::DECAY, &mut self.decay), (p::SHIMMER, &mut self.shimmer), (p::HICUT, &mut self.hicut), (p::DUCK, &mut self.duck)] {
+            e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
+        }
+        for o in [&mut self.pitch, &mut self.pitch2, &mut self.voice2, &mut self.size, &mut self.predelay, &mut self.width, &mut self.dry_g, &mut self.freeze_in, &mut self.regen_amt, &mut self.input_amt, &mut self.bloom_s, &mut self.wet_level, &mut self.tone] {
+            o.settle();
+        }
+        if self.pending {
+            self.space = idx(v[p::SPACE], 4);
+            self.character = idx(v[p::CHARACTER], 2);
+            self.pending = false;
+            self.pending_space = false;
+        }
+        self.gate.set_immediate(1.0);
+        self.key = [f64::NAN; 11];
+        self.control();
+        self.diff.settle();
+        self.bloom.settle();
+        self.fdn.settle();
+        self.moved = false;
+    }
+
+    /// One stage of clearing the lines (dormant: one per block).
+    fn clear_stage(&mut self) {
+        match self.cleared {
+            0 => self.fdn.reset(),
+            1 => {
+                self.clear_tails();
+                self.diff.reset();
+            }
+            2 => self.pre[0].reset(),
+            3 => {
+                self.pre[1].reset();
+                for c in 0..2 {
+                    self.tone_lo[c].reset();
+                    self.tone_hi[c].reset();
+                }
+            }
+            _ => return,
+        }
+        self.cleared += 1;
+    }
+
+    /// Leaving the dormant bypass: from rest (what is left of the clearing done now) on the current
+    /// settings; the tank's input fades in as after a clear (20 ms) under the input's 5 ms.
+    fn wake(&mut self) {
+        while self.cleared < CLEAR_STAGES {
+            self.clear_stage();
+        }
+        self.settle_controls();
+        self.tail_in.set_immediate(0.0);
+        self.tail_in.set_target(1.0);
+        self.v2_idle = [true; 2];
+        self.duck_env.reset();
+        self.duck_gr = 1.0;
+        self.swell_g = 1.0;
+        self.env_fast = 0.0;
+        self.env_slow = 0.0;
+        self.ctrl = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.quiet = 0;
+    }
+
     pub fn process_block(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(2);
         let n = buffers.first().map_or(0, |b| b.len());
@@ -373,9 +479,25 @@ impl Shimmer {
         let v = self.s.v;
         let on = v[p::BYPASS] < 0.5;
         let trails = v[p::TRAILS] >= 0.5;
+        // ---- dormant bypass: nothing runs but a stage of clearing the lines; buffers untouched
+        if self.dormant {
+            if !on {
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|x| x.abs() < QUIET));
+                self.clear_stage();
+                self.clock += n as u64;
+                return;
+            }
+            self.wake();
+        }
+        if on && self.pending && self.gate.target() == 1.0 {
+            // a structure that changed while bypassed, the trail still ringing: now, through the gate
+            self.gate.set_target(0.0);
+        }
+        let tail_n = (TAIL_HOLD_S * sr as f64 + v[p::PREDELAY] as f64 * 0.001 * sr as f64) as u32;
         if on != self.was_on {
             self.in_g.set_target(if on { 1.0 } else { 0.0 });
             self.wet_g.set_target(if on || trails { 1.0 } else { 0.0 });
+            self.byp_dry.set_target(if on { 0.0 } else { 1.0 });
             self.was_on = on;
         }
         let swell_ms = v[p::SWELL];
@@ -385,8 +507,44 @@ impl Shimmer {
         let gk = if v[p::GLIDE] < 1.0 { 0.0 } else { (-1.0 / (v[p::GLIDE] * 0.001 * sr)).exp() };
         let reverse = self.character == 1;
         for i in 0..n {
+            let x0 = buffers[0][i];
+            let x1 = if nch > 1 { buffers[1][i] } else { x0 };
+            let loud = x0.abs() >= QUIET || x1.abs() >= QUIET;
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once, and there is no trail
+                self.in_g.settle();
+                self.wet_g.settle();
+                self.byp_dry.settle();
+                self.virgin = !loud;
+                if !on {
+                    self.quiet = tail_n;
+                }
+            }
+            // ---- bypassed and settled (with trails, the tail rung out): dormant from this sample on
+            if !on
+                && self.in_g.is_settled()
+                && self.wet_g.is_settled()
+                && self.byp_dry.is_settled()
+                // trails off, a structural dip in flight is moot: the structure lands on the wake
+                && (self.wet_g.value() == 0.0 || (self.gate.is_settled() && self.quiet >= tail_n))
+            {
+                self.dormant = true;
+                // only silence since reset: the lines hold nothing to clear
+                self.cleared = if self.virgin { CLEAR_STAGES } else { 0 };
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|x| x.abs() < QUIET));
+                self.clock += (n - i) as u64;
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs and the structure land at once (a patch loading); the
+                // lines hold only silence, so a new space needs no clear
+                if self.moved && on {
+                    self.settle_controls();
+                }
+                self.heard = loud;
+            }
             self.clock += 1;
-            if self.ctrl == 0 {
+            if self.ctrl == 0 && on {
                 self.control();
             }
             self.ctrl = (self.ctrl + 1) % GRID;
@@ -416,43 +574,53 @@ impl Shimmer {
                 self.gate.set_target(1.0);
             }
             let gs = 0.5 - 0.5 * (std::f32::consts::PI * g).cos();
-            let mix = self.mix.next() * 0.01;
-            self.decay.next();
-            self.hicut.next();
-            let shimmer = self.shimmer.next() * 0.01;
-            let duck = self.duck.next() * 0.01;
-            // pitch glide in semitones (one-pole per sample)
-            let tgt1 = self.pitch.target();
-            let tgt2 = self.pitch2.target();
-            let p1 = tgt1 + (self.pitch.value() - tgt1) * gk;
-            let p2 = tgt2 + (self.pitch2.value() - tgt2) * gk;
-            self.pitch.set_immediate(p1);
-            self.pitch.set_target(tgt1);
-            self.pitch2.set_immediate(p2);
-            self.pitch2.set_target(tgt2);
-            let v2 = self.voice2.next() * 0.01;
-            let pre_ms = self.predelay.next();
-            let width = self.width.next() * 0.01;
-            let dry_g = self.dry_g.next();
+            // the knobs (frozen on the way to bypass: what moves lands on the wake)
+            let (mix, shimmer, duck, p1, p2, v2, pre_ms, width, dry_g, frz, regen, input_amt, bloom_v) = if on {
+                let mix = self.mix.next() * 0.01;
+                self.decay.next();
+                self.hicut.next();
+                let shimmer = self.shimmer.next() * 0.01;
+                let duck = self.duck.next() * 0.01;
+                // pitch glide in semitones (one-pole per sample)
+                let tgt1 = self.pitch.target();
+                let tgt2 = self.pitch2.target();
+                let p1 = tgt1 + (self.pitch.value() - tgt1) * gk;
+                let p2 = tgt2 + (self.pitch2.value() - tgt2) * gk;
+                self.pitch.set_immediate(p1);
+                self.pitch.set_target(tgt1);
+                self.pitch2.set_immediate(p2);
+                self.pitch2.set_target(tgt2);
+                let v2 = self.voice2.next() * 0.01;
+                let pre_ms = self.predelay.next();
+                let width = self.width.next() * 0.01;
+                let dry_g = self.dry_g.next();
+                let frz = self.freeze_in.next();
+                (mix, shimmer, duck, p1, p2, v2, pre_ms, width, dry_g, frz, self.regen_amt.next(), self.input_amt.next(), self.bloom_s.next())
+            } else {
+                (
+                    self.mix.value() * 0.01,
+                    self.shimmer.value() * 0.01,
+                    self.duck.value() * 0.01,
+                    self.pitch.value(),
+                    self.pitch2.value(),
+                    self.voice2.value() * 0.01,
+                    self.predelay.value(),
+                    self.width.value() * 0.01,
+                    self.dry_g.value(),
+                    self.freeze_in.value(),
+                    self.regen_amt.value(),
+                    self.input_amt.value(),
+                    self.bloom_s.value(),
+                )
+            };
             let law_g = self.law_g.next();
-            let in_g = self.in_g.next() * self.freeze_in.next();
+            let bd = self.byp_dry.next();
+            let in_g = self.in_g.next() * frz;
             let wet_g = self.wet_g.next();
-            let regen = self.regen_amt.next();
-            let input_amt = self.input_amt.next();
-            let bloom_v = self.bloom_s.next();
-            // trails off: the tail is cleared when the fade ends and when the bypass ends; in between nothing
-            // enters it (until 0.8.3 it was cleared on every sample: 17× real time)
-            if (wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails) != self.stale {
-                self.stale = !self.stale;
-                self.clear_tails();
-                if self.stale {
-                    // what the predelay still holds stays out
-                    self.tail_in.set_immediate(0.0);
-                }
-            }
+            // trails off: once the fade ends the pedal is dormant, its lines cleared a stage per block
+            // (0.8.3 cleared them when the fade ended and when the bypass ended, until then on every
+            // sample in between: 17× real time)
             let ti = self.tail_in.next();
-            let x0 = buffers[0][i];
-            let x1 = if nch > 1 { buffers[1][i] } else { x0 };
             // ducking: 0 … 100 % → 0 … 18 dB under −30 dBFS of playing (idle when off)
             let dt = if duck > 0.0 {
                 let e = self.duck_env.next(x0.abs().max(x1.abs()));
@@ -568,9 +736,13 @@ impl Shimmer {
             let side = 0.5 * (wet[0] - wet[1]) * width;
             // equal-power dry / wet (the catalogue's law)
             let t = mix * std::f32::consts::FRAC_PI_2;
-            let wl = self.wet_level.next();
+            let wl = if on { self.wet_level.next() } else { self.wet_level.value() };
             let wl = if wl == 0.0 { 1.0 } else { 10f32.powf(wl / 20.0) };
             let (dg, wg) = ((1.0 + (t.cos() - 1.0) * law_g) * dry_g, t.sin() * self.duck_gr * wet_g * gs * wl);
+            let dg = if bd == 1.0 { 1.0 } else { dg + (1.0 - dg) * bd };
+            if !on {
+                self.quiet = if wet[0].abs().max(wet[1].abs()) < TAIL_GONE { self.quiet.saturating_add(1) } else { 0 };
+            }
             let (ol, or) = (x0 * dg + (mid + side) * wg, x1 * dg + (mid - side) * wg);
             if nch > 1 {
                 buffers[0][i] = ol;
@@ -605,7 +777,7 @@ impl Effect for Shimmer {
         for o in [&mut self.pitch, &mut self.pitch2, &mut self.voice2, &mut self.predelay, &mut self.width, &mut self.dry_g, &mut self.law_g, &mut self.freeze_in, &mut self.regen_amt, &mut self.input_amt, &mut self.bloom_s, &mut self.wet_level] {
             o.prepare(sample_rate);
         }
-        for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate, &mut self.tail_in] {
+        for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate, &mut self.tail_in, &mut self.byp_dry] {
             r.prepare(sample_rate);
         }
         self.duck_env.prepare(sample_rate);
@@ -640,7 +812,13 @@ impl Effect for Shimmer {
         self.gate.set_immediate(1.0);
         let on = v[p::BYPASS] < 0.5;
         self.was_on = on;
-        self.stale = false;
+        self.dormant = false;
+        self.cleared = CLEAR_STAGES;
+        self.heard = false;
+        self.virgin = true;
+        self.moved = false;
+        self.quiet = 0;
+        self.byp_dry.set_immediate(if on { 0.0 } else { 1.0 });
         self.in_g.set_immediate(if on { 1.0 } else { 0.0 });
         self.wet_g.set_immediate(if on || v[p::TRAILS] >= 0.5 { 1.0 } else { 0.0 });
         for c in 0..2 {
@@ -676,5 +854,7 @@ impl Effect for Shimmer {
     }
 }
 
+#[cfg(test)]
+mod dormant_kit;
 #[cfg(test)]
 mod tests;

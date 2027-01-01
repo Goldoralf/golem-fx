@@ -162,6 +162,7 @@ fn bypassed_it_is_its_input_whatever_the_dry() {
 
 #[test]
 fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
+    let _t = crate::dormant_kit::timing();
     // until 0.8.3 the lines were cleared on every sample of such a bypass: 17× real time. Once is enough.
     let base = Settings::default().with(p::KILL_DRY, 1.0).with(p::MIX, 100.0).with(p::TRAILS, 0.0);
     let x: Vec<f32> = (0..48000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect();
@@ -189,4 +190,109 @@ fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
     run(&mut e, &mut l, &mut r);
     let pk = l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(pk < 1e-4, "an old tail after the bypass: {pk}");
+}
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Cinematic fifths (factory): Cathedral, two voices; trails off unless asked.
+const FIFTHS: [(&str, f32); 11] = [("space", 1.0), ("pitch", 7.0), ("pitch2", 12.0), ("voice2", 60.0), ("shimmer", 55.0), ("decay", 8.0), ("mix", 45.0), ("hicut", 6000.0), ("lowcut", 150.0), ("size", 80.0), ("trails", 0.0)];
+/// Plate, Input placement, kill dry: a parallel lane.
+const KILL: [(&str, f32); 6] = [("space", 3.0), ("placement", 1.0), ("decay", 3.0), ("mix", 100.0), ("kill_dry", 1.0), ("trails", 0.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> Shimmer {
+    let mut e = Shimmer::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e.reset();
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let ev = [(4800, "space", 2.0), (9600, "decay", 15.0), (12000, "character", 1.0), (12000, "mix", 90.0)];
+    dk::bit_for_bit(make, &FIFTHS, &ev, 960, 0);
+    dk::bit_for_bit(make, &KILL, &ev, 960, 0);
+    // trails on: dormant once the tail has rung out
+    let mut t = KILL.to_vec();
+    t[5].1 = 1.0;
+    dk::bit_for_bit(make, &t, &[], 48000 * 10, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _t = dk::timing();
+    dk::cost(make, &FIFTHS);
+    dk::cost(make, &KILL);
+}
+
+#[test]
+fn trails_then_dormant() {
+    // trails on: the tail rings out on its own, then dormant; woken, nothing of before
+    for set in [&FIFTHS[..], &KILL[..], &[("space", 2.0), ("decay", 20.0), ("shimmer", 100.0)][..]] {
+        let mut set = set.to_vec();
+        set.push(("trails", 1.0));
+        let mut e = make(&set, 128);
+        let x = dk::pink(48000, 0.2, 3);
+        dk::render2(&mut e, &x, &x, 128, &[]);
+        e.set_param("bypass", 1.0);
+        let z = vec![0.0f32; 48000 * 120];
+        let mut at = None;
+        for (k, c) in z.chunks(128).enumerate() {
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            e.process(&mut [&mut a, &mut b]);
+            if e.is_dormant() {
+                at = Some(k * 128);
+                break;
+            }
+        }
+        let ms = at.map(|k| k as f64 / 48.0);
+        eprintln!("{:?}: dormant {ms:?} ms after the bypass", &set[..2]);
+        assert!(ms.is_some(), "never dormant");
+        e.set_param("bypass", 0.0);
+        let (a, b, _) = dk::render2(&mut e, &z[..96000], &z[..96000], 128, &[]);
+        let pk = a.iter().chain(&b).fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(pk < 1e-6, "an old tail came back: {pk}");
+    }
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let x = dk::held_note(96000);
+    for set in [&FIFTHS[..], &KILL[..], &[("trails", 0.0)][..], &[("trails", 1.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            // from rest: the input fades in (5 ms), the tank's input 20 ms
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _t = dk::timing();
+    // a new space: under a floor heard (−60 dBFS pink peaks over −50) it takes the structural dip
+    // and its clear as when playing: the floors that count as silence only
+    for (block, floor) in [(32, 3e-5), (128, 3e-4)] {
+        // best of two: a loaded machine's clock, the first touch of the lines' pages
+        let (w, s) = (0..2).map(|_| dk::arrival(make, &FIFTHS, floor, 0.0, false, block, Shimmer::is_dormant)).map(|(w, s, _, _)| (w, s)).fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+        eprintln!("fifths, block {block}, floor {floor}: worst {w:.1} µs vs steady median {s:.1}");
+        assert!(w < 3.0 * s + 100.0);
+    }
+    // subtle sparkle (factory): the default space
+    let sparkle = [("pitch", 12.0), ("shimmer", 25.0), ("decay", 3.0), ("mix", 25.0), ("hicut", 7000.0), ("lowcut", 200.0), ("predelay", 30.0), ("trails", 0.0)];
+    let r = dk::arrival_check(make, &sparkle, 20.0, 3.0, Shimmer::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the preset set after prepare, before the guitar: at once, no structural dip, no glide
+    let mut e = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = KILL.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(!e.pending && e.gate.value() == 1.0 && e.space == 3, "a structural dip on arrival");
+    assert!(e.mix.value() == 100.0 && e.dry_g.value() == 0.0, "a glide on arrival");
 }
