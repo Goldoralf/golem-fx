@@ -27,3 +27,18 @@ zero latency. The IR comes through the slot parameter `ir_a` and golem's index (
 | `trails` | Trails | b | off / on | on | Bypass lets the tail ring |
 | `bypass` | Bypass | b | off / on | off | `kIsBypass` |
 | `loaded_a` | Loaded | f, read-only | −2 – 65,535 | — | The slot once installed; −1 missing, −2 unreadable or hash mismatch |
+
+**Dormant bypass** (after v0.1.0, asked by golem-rack; the shared figures in gfx-cab's "As coded"). Trails
+off: once the 10 ms crossfade reaches the dry, nothing runs and the output is the input bit for bit (10.0 ms
+after the switch). Trails on: the kernel's input is cut (10 ms), the dry lifted to unity by a 10 ms linear
+ramp (until v0.1.0 a 20 ms one-pole snapping at 1e-7, ≈ 320 ms), the tail rings; once the wet stays under
+−100 dBFS for 1,024 samples it is gone (under a dry at unity, below any guitar's floor): dormant, the
+input bit for bit (1,030 ms after the switch with a 1 s test IR ending at −43 dB). Bypassed 0.2 – 0.6 ns /
+frame against 170 – 320 ns on. Bypassed, the knobs hold and land on wake; switched on, the convolver,
+cuts and predelay lines restart from rest and the ramps glide back: held note, within 1 dB of the steady
+effect after 3 ms, step 0.0067 (steady 0.0064), below 20 Hz 0.00057 (the switch to bypass 0.00084). While
+only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and what a patch sets lands
+at once (an IR in place without its crossfade). Golem's arrival: bypassed, dormant within the first block;
+on, worst block ≤ 109 µs (steady 4 – 21 µs). The convolver's `reset` no longer clears its FDL (15 MB for
+the 20 s class in stereo, 1.4 ms in one callback at the wake): gfx-dsp `convolve` zeroes a slot when it is
+first read, with the same output.

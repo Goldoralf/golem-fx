@@ -432,6 +432,10 @@ struct Level {
     units: usize,
     depth: usize,
     fdl: Vec<C32>,
+    /// per FDL slot: it holds a spectrum or zeros. `reset` only marks the slots (a 20 s class layout's
+    /// FDL is 15 MB in stereo: clearing it took 1.4 ms in one callback, golem-rack's wake of a dormant
+    /// bypass); a slot is zeroed when a MAC first reads it, unless a forward transform wrote it first.
+    fdl_ok: Vec<bool>,
     /// FDL slot of the newest spectrum
     head_slot: usize,
     xf: Xform,
@@ -531,6 +535,7 @@ impl Convolver {
                 units,
                 depth,
                 fdl: vec![C32::new(0.0, 0.0); depth * (d.b + 1)],
+                fdl_ok: vec![true; depth],
                 head_slot: 0,
                 xf,
                 acc: (0..slots).map(|_| vec![C32::new(0.0, 0.0); d.b + 1]).collect(),
@@ -598,7 +603,8 @@ impl Convolver {
             self.set_now(v, k);
         }
         for lv in self.levels.iter_mut() {
-            lv.fdl.iter_mut().for_each(|c| *c = C32::new(0.0, 0.0));
+            // the FDL's slots are zeroed on first read (`fdl_ok`): same result, no 15 MB clear here
+            lv.fdl_ok.iter_mut().for_each(|v| *v = false);
             lv.head_slot = 0;
             lv.cur.iter_mut().chain(lv.next.iter_mut()).for_each(|b| b.iter_mut().for_each(|v| *v = 0.0));
             lv.valid_cur.iter_mut().for_each(|v| *v = false);
@@ -937,6 +943,8 @@ impl Convolver {
             Phase::Fwd(i) => {
                 let c = lv.cost_fwd(i);
                 let hs = lv.head_slot;
+                // the transform writes every bin of the slot (the split one over its steps, before any MAC)
+                lv.fdl_ok[hs] = true;
                 let dst = &mut lv.fdl[hs * (b + 1)..(hs + 1) * (b + 1)];
                 match &mut lv.xf {
                     Xform::Whole { fwd, tin, sf, .. } => {
@@ -959,6 +967,10 @@ impl Convolver {
                 }
                 if *q < lv.depth {
                     let fs = (lv.head_slot + lv.depth - q) % lv.depth;
+                    if !lv.fdl_ok[fs] {
+                        lv.fdl[fs * (b + 1)..(fs + 1) * (b + 1)].iter_mut().for_each(|c| *c = C32::new(0.0, 0.0));
+                        lv.fdl_ok[fs] = true;
+                    }
                     let f = &lv.fdl[fs * (b + 1)..(fs + 1) * (b + 1)];
                     cmac(acc, f, h);
                 }

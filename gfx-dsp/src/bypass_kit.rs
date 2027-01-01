@@ -91,8 +91,10 @@ pub fn settled_at(y: &[f32], x: &[f32]) -> usize {
 /// bypassed at 100 and 200 ms), and switched to bypass while playing (from `max_ms` after the switch).
 /// Every block of [`BLOCKS`]. Returns the worst ms from the switch to the input bit for bit.
 pub fn assert_bit_for_bit<E: Effect>(mk: &dyn Fn(usize, &[(&str, f32)]) -> E, moves: &[(&str, f32)], max_ms: f64) -> f64 {
-    let x = pink(24000, 0.1, 21);
-    let d = pink(24000, 0.02, 22);
+    // long enough for a tail of `max_ms` (trails) and 200 ms after it
+    let n = (4800 + (max_ms * 48.0) as usize + 9600).max(24000);
+    let x = pink(n, 0.1, 21);
+    let d = pink(n, 0.02, 22);
     let r: Vec<f32> = x.iter().zip(&d).map(|(a, b)| a + b).collect();
     let mut worst: f64 = 0.0;
     for block in BLOCKS {

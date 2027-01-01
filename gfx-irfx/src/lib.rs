@@ -83,6 +83,13 @@ pub const MAX_S: f64 = 20.0;
 pub const BAND: (f64, f64) = (60.0, 12000.0);
 pub const REF_DB: f64 = 0.0;
 const PREDELAY_MAX_MS: f32 = 250.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Trails: the tail is gone once the wet stays under −100 dBFS for `TAIL_QUIET_N` samples (under a
+/// dry at unity; a 24-bit converter's floor is −144 dBFS, a guitar's noise floor −70 … −90 dBFS).
+const TAIL_QUIET: f32 = 1e-5;
+const TAIL_QUIET_N: u32 = 1024;
 
 /// dB → gain, −60 = off.
 #[inline]
@@ -120,9 +127,23 @@ pub struct IrFx {
     /// the kernel's input gate (trails) and the bypass crossfade
     gate: LinearRamp,
     bypass: LinearRamp,
+    /// trails: the dry's lift to unity (10 ms, exact at both ends)
+    lift: LinearRamp,
     cuts: [Cuts; 2],
     pre: [DelayLine; 2],
     conv_in: [Vec<f32>; 2],
+    /// Bypassed and settled (trails off: the crossfade done; trails on: the tail gone): nothing runs,
+    /// the buffers are left as they are. Left when the bypass is switched off: restart from rest.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no IR crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    kern_dirty: bool,
+    /// samples the wet has stayed under `TAIL_QUIET`
+    quiet: u32,
 }
 
 impl Default for IrFx {
@@ -145,9 +166,16 @@ impl IrFx {
             pre_s: [OnePole::new(25.0, 0.0, 1e-5), OnePole::new(25.0, 0.0, 1e-5)],
             gate: LinearRamp::new(10.0, 1.0),
             bypass: LinearRamp::new(10.0, 0.0),
+            lift: LinearRamp::new(10.0, 0.0),
             cuts: [Cuts::new(10.0, 1000.0, 1000.0, 22000.0), Cuts::new(10.0, 1000.0, 1000.0, 22000.0)],
             pre: Default::default(),
             conv_in: [vec![0.0; SEG], vec![0.0; SEG]],
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            kern_dirty: false,
+            quiet: 0,
         };
         f.core.set_want(f.want());
         f
@@ -205,8 +233,64 @@ impl IrFx {
         let trails = self.v[p::TRAILS] >= 0.5;
         self.gate.set_target(if byp && trails { 0.0 } else { 1.0 });
         self.bypass.set_target(if byp && !trails { 1.0 } else { 0.0 });
-        let d = if byp && trails { 1.0 } else { level(self.v[p::DRY]) };
-        self.dry.set_target(d);
+        self.lift.set_target(if byp && trails { 1.0 } else { 0.0 });
+        self.dry.set_target(level(self.v[p::DRY]));
+    }
+
+    fn bypassed(&self) -> bool {
+        self.v[p::BYPASS] >= 0.5
+    }
+
+    /// Every smoother and ramp onto its target (the bypass ramps too when `with_bypass`).
+    fn settle_knobs(&mut self, with_bypass: bool) {
+        let w = self.wet.target();
+        self.wet.settle(w);
+        self.switches();
+        for o in [&mut self.dry, &mut self.width, &mut self.pre_s[0]] {
+            o.settle();
+        }
+        let d = self.pre_s[0].value();
+        self.pre_s[1].set_immediate(d);
+        if with_bypass {
+            self.gate.settle();
+            self.bypass.settle();
+            self.lift.settle();
+        }
+    }
+
+    /// Nothing heard since the last rest: what moved lands at once (the cuts restart on it; an IR in
+    /// place lands without its crossfade, the convolver restarting: it holds only the floor).
+    fn land(&mut self) {
+        if self.dirty {
+            self.dirty = false;
+            self.settle_knobs(false);
+            for c in self.cuts.iter_mut() {
+                c.reset();
+            }
+        }
+        if self.kern_dirty && self.core.want().is_some_and(|w| self.core.installed_matches(&w)) {
+            self.kern_dirty = false;
+            self.core.reset();
+        }
+    }
+
+    /// From rest on the current settings (reset, and leaving the dormant bypass).
+    fn restart(&mut self) {
+        self.core.reset();
+        for c in self.cuts.iter_mut() {
+            c.reset();
+        }
+        self.pre.iter_mut().for_each(|d| d.reset());
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.kern_dirty = false;
+        self.quiet = 0;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
     }
 
     fn segment(&mut self, buffers: &mut [&mut [f32]], start: usize, n: usize) {
@@ -219,16 +303,53 @@ impl IrFx {
         let mut pd = [0.0f32; SEG];
         let mut gt = [0.0f32; SEG];
         let mut by = [0.0f32; SEG];
-        for i in 0..n {
-            wg[i] = level(self.wet.next());
-            dg[i] = self.dry.next();
-            wd[i] = self.width.next();
-            let d1 = self.pre_s[0].next();
+        let mut lf = [0.0f32; SEG];
+        let full = n;
+        let mut n = n;
+        let c1 = buffers.len().clamp(1, 2);
+        for i in 0..full {
+            let pk = buffers[..c1].iter().map(|b| b[start + i].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                // only silence came in: no tail to keep either
+                self.gate.settle();
+                self.bypass.settle();
+                self.lift.settle();
+                self.quiet = TAIL_QUIET_N;
+            }
+            // ---- trails off, the crossfade at 1: dormant from this sample on (block-size independent)
+            if self.bypass.target() == 1.0 && self.bypass.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && buffers[..c1].iter().all(|b| b[start + i..start + full].iter().all(|v| v.abs() < QUIET));
+                n = i;
+                break;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                if self.dirty || self.kern_dirty {
+                    self.land();
+                }
+                self.heard = pk >= QUIET;
+            }
+            // bypassed (trails: while the tail rings) the knobs hold; what moves lands on wake
+            let hold = self.bypassed();
+            let nx = |o: &mut OnePole| if hold { o.value() } else { o.next() };
+            wg[i] = level(if hold { self.wet.value() } else { self.wet.next() });
+            let d = nx(&mut self.dry);
+            let l = self.lift.next();
+            dg[i] = mix(d, 1.0, l);
+            lf[i] = l;
+            wd[i] = nx(&mut self.width);
+            let d1 = nx(&mut self.pre_s[0]);
             self.pre_s[1].set_target(d1);
-            pd[i] = self.pre_s[1].next();
+            pd[i] = nx(&mut self.pre_s[1]);
             gt[i] = self.gate.next();
             by[i] = self.bypass.next();
         }
+        if n == 0 {
+            self.clock += full as u64;
+            return;
+        }
+        let tail = self.bypassed() && self.v[p::TRAILS] >= 0.5;
         for ch in 0..chans {
             let x = &buffers[ch][start..start + n];
             let ci = &mut self.conv_in[ch];
@@ -240,6 +361,11 @@ impl IrFx {
             self.core.convolve(ch, &self.conv_in[ch][..n]);
         }
         for i in 0..n {
+            // ---- trails: the input cut, the dry at unity and the tail gone: dormant from here
+            if tail && gt[i] == 0.0 && lf[i] == 1.0 && self.quiet >= TAIL_QUIET_N {
+                self.dormant = true;
+                break;
+            }
             let (mut l, mut r) = (self.core.out[0][0][i], if chans == 2 { self.core.out[1][0][i] } else { 0.0 });
             if chans == 2 && wd[i] != 1.0 {
                 let m = 0.5 * (l + r);
@@ -252,14 +378,21 @@ impl IrFx {
             let xl = buffers[0][start + i];
             let yl = wg[i] * wl + dg[i] * xl;
             buffers[0][start + i] = mix(yl, xl, by[i]);
+            let mut wpk = (wg[i] * wl).abs();
             if chans == 2 {
                 let wr = self.cuts[1].process(r, t);
                 let xr = buffers[1][start + i];
                 let yr = wg[i] * wr + dg[i] * xr;
                 buffers[1][start + i] = mix(yr, xr, by[i]);
+                wpk = wpk.max((wg[i] * wr).abs());
             }
+            self.quiet = if wpk < TAIL_QUIET { self.quiet.saturating_add(1) } else { 0 };
         }
-        self.clock += n as u64;
+        if self.dormant {
+            let c = buffers.len().clamp(1, 2);
+            self.virgin = self.virgin && buffers[..c].iter().all(|b| b[start..start + full].iter().all(|v| v.abs() < QUIET));
+        }
+        self.clock += full as u64;
     }
 }
 
@@ -279,6 +412,7 @@ impl Effect for IrFx {
         }
         self.gate.prepare(sample_rate);
         self.bypass.prepare(sample_rate);
+        self.lift.prepare(sample_rate);
         for c in self.cuts.iter_mut() {
             c.prepare(sample_rate);
         }
@@ -288,21 +422,11 @@ impl Effect for IrFx {
     }
 
     fn reset(&mut self) {
-        self.core.reset();
         self.wet.reset();
-        self.switches();
-        for o in [&mut self.dry, &mut self.width, &mut self.pre_s[0]] {
-            o.settle();
-        }
-        let d = self.pre_s[0].value();
-        self.pre_s[1].set_immediate(d);
-        self.gate.settle();
-        self.bypass.settle();
-        for c in self.cuts.iter_mut() {
-            c.reset();
-        }
-        self.pre.iter_mut().for_each(|d| d.reset());
+        self.settle_knobs(true);
+        self.restart();
         self.clock = 0;
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -311,6 +435,7 @@ impl Effect for IrFx {
         let value = if pi.kind == ParamKind::Int { value.round().clamp(pi.min, pi.max) } else { value.clamp(pi.min, pi.max) };
         self.v[i] = value;
         let now = self.clock;
+        self.dirty = true;
         match i {
             p::WET => self.wet.set_target(value, now),
             p::LOWCUT => self.cuts.iter_mut().for_each(|c| c.low.set_freq(value, now)),
@@ -320,7 +445,10 @@ impl Effect for IrFx {
             p::WIDTH => self.width.set_target(value * 0.01),
             p::PREDELAY => self.pre_s[0].set_target(value),
             p::DRY | p::TRAILS | p::BYPASS => self.switches(),
-            p::IR_A | p::LENGTH | p::FADE | p::NORMALIZE | p::REVERSE => self.core.set_want(self.want()),
+            p::IR_A | p::LENGTH | p::FADE | p::NORMALIZE | p::REVERSE => {
+                self.kern_dirty = true;
+                self.core.set_want(self.want());
+            }
             _ => {}
         }
     }
@@ -329,6 +457,19 @@ impl Effect for IrFx {
         let n = buffers.first().map_or(0, |b| b.len());
         let mut start = 0;
         while start < n {
+            if self.dormant {
+                // ---- dormant bypass: nothing runs, the buffers are left as they are
+                if self.bypassed() {
+                    let c = buffers.len().clamp(1, 2);
+                    self.virgin = self.virgin && buffers[..c].iter().all(|b| b[start..n].iter().all(|v| v.abs() < QUIET));
+                    self.clock += (n - start) as u64;
+                    return;
+                }
+                // switched on: what changed meanwhile lands at once, the effect starts from rest; the
+                // ramps glide back from where the bypass left them (10 ms)
+                self.settle_knobs(false);
+                self.restart();
+            }
             let len = (n - start).min(SEG);
             self.segment(buffers, start, len);
             start += len;

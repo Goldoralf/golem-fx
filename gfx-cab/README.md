@@ -141,6 +141,10 @@ Files:
   only the floor). Golem's arrival (−90 … −60 dBFS floor or DC, the scene, then a note): bypassed,
   dormant within the first block; on, worst block ≤ 95 µs at 128 (steady 21 µs: the convolvers' one
   reset); a −40 dBFS floor counts as heard: dormant after the crossfade (10.7 – 12 ms).
+- gfx-dsp `convolve`: `reset` marks the FDL's slots instead of clearing them, and a slot is zeroed when a
+  MAC first reads it (unless a forward transform wrote it first): the same output (every test and
+  golden unchanged), and a reset no longer clears 1.5 MB (gfx-cab) or 15 MB (gfx-irfx's 20 s class, 1.4
+  ms) in one callback. gfx-irfx's trails and figures: its README.
 
 Left for the owner and for golem-rack: the built-in voicing by ear (10 sections in `builtin.rs`, [I]);
 the motifs `cone` and `impulse` and the teal on the family sheet; G_ref +14 dB or unity; R1 – R8

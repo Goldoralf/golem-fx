@@ -267,3 +267,62 @@ fn cpu_spring_and_long_ir() {
         eprintln!("irfx: CPU {secs} s stereo IR at 48 kHz: {pct:.2} % of a core");
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A 1 s reverb-like IR (−43 dB at its end), wet −6 dB, dry 0 dB, a low cut.
+    const SCENE: [(&str, f32); 4] = [("ir_a", 1.0), ("wet", -6.0), ("lowcut", 100.0), ("width", 150.0)];
+
+    fn with(trails: f32) -> impl Fn(usize, &[(&str, f32)]) -> IrFx {
+        move |block, extra| {
+            let mut f = IrFx::new();
+            f.load_ir(1, &[decaying(48000, 7, 9600.0), decaying(48000, 8, 9600.0)], kit::SR);
+            for &(k, v) in SCENE.iter().chain(&[("trails", trails)]).chain(extra) {
+                f.set_param(k, v);
+            }
+            f.prepare(kit::SR, block, 2);
+            f
+        }
+    }
+
+    fn mk_default(block: usize) -> IrFx {
+        let mut f = IrFx::new();
+        f.load_ir(1, &[decaying(48000, 7, 9600.0), decaying(48000, 8, 9600.0)], kit::SR);
+        f.prepare(kit::SR, block, 2);
+        f
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&with(0.0), &[("wet", 0.0), ("lowcut", 300.0)], 10.5);
+        eprintln!("irfx, trails off: the input bit for bit {ms} ms after the switch");
+        // trails: the tail of the 1 s IR rings out, then dormant (wet under −100 dBFS for 1,024 samples)
+        let ms = kit::assert_bit_for_bit(&with(1.0), &[("wet", 0.0), ("trails", 0.0)], 1100.0);
+        eprintln!("irfx, trails on: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("irfx trails off", &with(0.0));
+        kit::assert_cheap("irfx trails on", &with(1.0));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        kit::assert_switches("irfx", &with(0.0), &x, 0.02, 0.0);
+        kit::assert_switches("irfx trails", &with(1.0), &x, 0.02, 0.0);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        // trails off: a −40 dBFS floor is heard, dormant after the crossfade
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("trails", 0.0)]).collect();
+        kit::assert_arrival("irfx", &mk_default, &scene, &x, &|f: &IrFx| f.is_dormant(), 10.0, 200.0);
+    }
+}
