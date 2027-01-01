@@ -129,6 +129,7 @@ fn clusters(ev: &[f64], thr: f64, gap: usize) -> Vec<f64> {
 
 #[test]
 fn shipped_f16_instance_runs() {
+    let _g = crate::dormant_kit::shared();
     let mut e = Stretch::new();
     e.prepare(SR, 512, 2);
     let x = noise(48000, 1, 0.3);
@@ -140,6 +141,7 @@ fn shipped_f16_instance_runs() {
 /// with the f32 pool at every size, and −66 dB with the shipped f16 pool.
 #[test]
 fn identity_every_size() {
+    let _g = crate::dormant_kit::shared();
     let mut f16_worst = f64::MIN;
     for si in 0..stft::NUM_SIZES {
         let n = stft::size(si);
@@ -197,6 +199,7 @@ fn take_events(t0: usize, len: usize) -> Vec<(usize, &'static str, f32)> {
 /// 0 %, ×1, ×8, ×100, three sizes: within ±0.5 dB at `cloud` 100 % or ×1, ±1 dB otherwise.
 #[test]
 fn level_matches_the_region() {
+    let _g = crate::dormant_kit::shared();
     let mut report = Vec::new();
     for (sig, name) in [(0usize, "noise"), (1, "chord")] {
         for si in [6usize, 10, 14] {
@@ -244,6 +247,7 @@ fn level_matches_the_region() {
 /// is reported by `capture_seam_is_seamless`'s neighbour, not here).
 #[test]
 fn level_of_one_sine() {
+    let _g = crate::dormant_kit::shared();
     let si = 2; // 512 points, 10.7 ms
     let n = stft::size(si);
     let len = 2000 * n + 96000;
@@ -262,6 +266,7 @@ fn level_of_one_sine() {
 /// README §2.1). Reported, not gated.
 #[test]
 fn seam_on_one_sine_is_reported() {
+    let _g = crate::dormant_kit::shared();
     let si = 2;
     let take = 48000;
     let t0 = 24000;
@@ -278,6 +283,7 @@ fn seam_on_one_sine_is_reported() {
 /// Pips 100 ms apart, captured: at ×10 their centroids come 1 s apart (±2 %), at ×0.5 50 ms (±5 %).
 #[test]
 fn stretch_accuracy() {
+    let _g = crate::dormant_kit::shared();
     // ×0.5 reads frames 2H apart: the smallest window keeps that grid (2.7 ms) under the 5 %
     for (amount, want, tol, si) in [(10.0f32, 1.0f64, 0.02, 2usize), (0.5, 0.05, 0.05, 0)] {
         let len = 30 * 48000;
@@ -310,6 +316,7 @@ fn stretch_accuracy() {
 /// A take of 2.000 s loops every 2 s × `amount` (± 1 hop): one pip in the take.
 #[test]
 fn capture_loop_period() {
+    let _g = crate::dormant_kit::shared();
     let si = 2;
     let n = stft::size(si);
     let amount = 2.0f32;
@@ -338,6 +345,7 @@ fn capture_loop_period() {
 /// record; the `state` meter follows.
 #[test]
 fn capture_edges() {
+    let _g = crate::dormant_kit::shared();
     let x = noise(4 * 48000, 2, 0.2);
     // auto-commit at 1 s
     let mut e = fresh(&[("mode", 0.0), ("maxlen", 1.0)], SR, 2);
@@ -370,6 +378,7 @@ fn capture_edges() {
 /// 5 kHz).
 #[test]
 fn capture_seam_is_seamless() {
+    let _g = crate::dormant_kit::shared();
     for sig in 0..2 {
         let len = 20 * 48000;
         let x = if sig == 0 { chord(len, 0.1, SR) } else { noise(len, 21, 0.2) };
@@ -415,6 +424,7 @@ fn capture_seam_is_seamless() {
 /// 0 %).
 #[test]
 fn crossfades_hold_the_level() {
+    let _g = crate::dormant_kit::shared();
     for cloud in [100.0f32, 0.0] {
         for sig in 0..2 {
             let len = 16 * 48000;
@@ -442,6 +452,7 @@ fn crossfades_hold_the_level() {
 /// `maxlen` 1 s, `xfade` 10 s: never more than two heads, and fades of half the period (0.5 s).
 #[test]
 fn rolling_resync() {
+    let _g = crate::dormant_kit::shared();
     let x = noise(20 * 48000, 41, 0.2);
     let set = [("amount", 8.0), ("maxlen", 5.0), ("fft", fft_ms(8, SR))];
     let mut e = fresh(&set, SR, 2);
@@ -490,6 +501,7 @@ fn rolling_resync() {
 /// constant, and no step at on or off.
 #[test]
 fn freeze_holds_a_spectrum() {
+    let _g = crate::dormant_kit::shared();
     let len = 72 * 48000;
     let x = noise(len, 111, 0.2);
     let mut x2 = x.clone();
@@ -537,6 +549,7 @@ fn freeze_holds_a_spectrum() {
 /// Rolling ×1, random phases: a pip's energy centroid comes N + H late (± 1 % of N).
 #[test]
 fn rolling_latency_random() {
+    let _g = crate::dormant_kit::shared();
     let si = 8;
     let n = stft::size(si);
     let lat = (n + n / 4) as f64;
@@ -589,6 +602,7 @@ fn peak_hz(ps: &[f64]) -> f64 {
 /// coherent.
 #[test]
 fn pitch_and_shift() {
+    let _g = crate::dormant_kit::shared();
     let len = 10 * 48000;
     let x = sine(len, 440.0, 0.25, SR);
     let si = 14; // 32,768
@@ -610,6 +624,7 @@ fn pitch_and_shift() {
 /// (50, 200, 1,200 ¢), energy within ±0.5 dB, centroid within ±10 ¢.
 #[test]
 fn spread_width_in_cents() {
+    let _g = crate::dormant_kit::shared();
     let len = 12 * 48000;
     let x = sine(len, 1000.0, 0.25, SR);
     let si = 14;
@@ -642,6 +657,7 @@ fn spread_width_in_cents() {
 /// −21 dBFS input keeps its level; no lift under −72 dBFS; no step over 2 dB between frames 1 dB apart.
 #[test]
 fn compress_law() {
+    let _g = crate::dormant_kit::shared();
     let si = 8;
     let level = |c: f32, dbfs: f64| -> f64 {
         let len = 3 * 48000;
@@ -681,6 +697,7 @@ fn compress_law() {
 /// under 0.2 above 200 Hz.
 #[test]
 fn stereo_width() {
+    let _g = crate::dormant_kit::shared();
     let len = 8 * 48000;
     let x = chord(len, 0.1, SR);
     let mut e = Stretch::new();
@@ -726,6 +743,7 @@ fn stereo_width() {
 /// schedule).
 #[test]
 fn block_size_independent() {
+    let _g = crate::dormant_kit::shared();
     let len = 5 * 48000;
     let x = noise(len, 71, 0.2);
     let xr = noise(len, 72, 0.2);
@@ -745,6 +763,7 @@ fn block_size_independent() {
 /// Two renders and a reset render are identical bit for bit.
 #[test]
 fn deterministic() {
+    let _g = crate::dormant_kit::shared();
     let len = 3 * 48000;
     let x = noise(len, 81, 0.2);
     let mut a = Stretch::new();
@@ -762,6 +781,7 @@ fn deterministic() {
 /// level of the region.
 #[test]
 fn size_and_mode_changes() {
+    let _g = crate::dormant_kit::shared();
     let len = 30 * 48000;
     let x = noise(len, 91, 0.2);
     let ev = [(5 * 48000, "fft", 21.0), (10 * 48000, "fft", 5500.0), (20 * 48000, "mode", 0.0)];
@@ -778,6 +798,7 @@ fn size_and_mode_changes() {
 /// is still there and fades back in.
 #[test]
 fn bypass_and_trails() {
+    let _g = crate::dormant_kit::shared();
     let len = 16 * 48000;
     let x = noise(len, 101, 0.2);
     let mut ev = take_events(24000, 48000);
@@ -802,6 +823,7 @@ fn bypass_and_trails() {
 /// §3.4: the conversion tables.
 #[test]
 fn catalogue_conversion() {
+    let _g = crate::dormant_kit::shared();
     let spread = [(30.0, 1.0), (50.0, 5.0), (60.0, 10.0), (70.0, 26.0), (80.0, 74.0), (85.0, 132.0), (90.0, 243.0), (95.0, 461.0), (100.0, 907.0)];
     for (pct, want) in spread {
         let got = spread_from_catalogue(pct);
@@ -819,6 +841,7 @@ fn catalogue_conversion() {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = crate::dormant_kit::shared();
     {
         // the four-step FFT's units at 2^18 (README §5: median ≤ 25 µs)
         let t = stft::Tables::new();
@@ -904,6 +927,7 @@ fn cpu_report() {
 #[test]
 #[ignore]
 fn prepare_report() {
+    let _g = crate::dormant_kit::shared();
     for sr in [48000.0f32, 192000.0, 48000.0, 192000.0] {
         let mut e = Stretch::new();
         let t = std::time::Instant::now();
@@ -917,6 +941,7 @@ fn prepare_report() {
 #[test]
 #[ignore]
 fn fault_probe() {
+    let _g = crate::dormant_kit::shared();
     fn minflt() -> u64 {
         std::fs::read_to_string("/proc/self/stat").ok().and_then(|s| s.rsplit(')').next().and_then(|r| r.split_whitespace().nth(7)).and_then(|v| v.parse().ok())).unwrap_or(0)
     }
@@ -945,6 +970,7 @@ fn fault_probe() {
 #[test]
 #[ignore]
 fn prof_coherent() {
+    let _g = crate::dormant_kit::shared();
     let n = 30 * 48000;
     let x = noise(n, 3, 0.2);
     let xr = noise(n, 4, 0.2);
@@ -956,3 +982,94 @@ fn prof_coherent() {
     println!("total {:.3} s", t.elapsed().as_secs_f64());
 }
 
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Rolling ×4 on a 21 ms window (its wet heard within a few tens of ms), thru off, trails off (the
+/// check's case) unless asked.
+const ROLL: [(&str, f32); 5] = [("mode", 1.0), ("amount", 4.0), ("fft", 21.3), ("thru", 0.0), ("trails", 0.0)];
+
+fn make_dk(set: &[(&str, f32)], block: usize) -> Stretch {
+    let mut e = Stretch::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
+    let ev = [(4800, "amount", 8.0), (9600, "fft", 100.0), (12000, "mode", 0.0)];
+    dk::bit_for_bit(make_dk, &ROLL, &ev, 960, 0);
+    // trails on: dormant once the wet faded over max(`xfade`, one window)
+    let mut t = ROLL.to_vec();
+    t[4].1 = 1.0;
+    t.push(("xfade", 200.0));
+    dk::bit_for_bit(make_dk, &t, &ev, 9600, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _t = dk::timing();
+    dk::cost(make_dk, &ROLL);
+    // the default window (683 ms): its rings are cleared a unit per 32 samples while dormant
+    dk::cost(make_dk, &[("trails", 0.0)]);
+}
+
+#[test]
+fn dormant_keeps_the_take_and_the_frozen_spectrum() {
+    let _g = crate::dormant_kit::shared();
+    // Capture: a take, bypass (trails off), 4 s dormant, re-engaged: the take plays from its start
+    let x = noise(10 * 48000, 7, 0.2);
+    let mut ev = take_events(24000, 48000);
+    ev.push((2 * 48000, "bypass", 1.0));
+    ev.push((6 * 48000, "bypass", 0.0));
+    let mut e = make_dk(&[("mode", 0.0), ("fft", 21.3), ("thru", 0.0), ("trails", 0.0)], 128);
+    let (l, _) = run(&mut e, &x, &x, &ev, 128);
+    assert!(l[3 * 48000..6 * 48000].iter().zip(&x[3 * 48000..6 * 48000]).all(|(a, b)| a.to_bits() == b.to_bits()));
+    let wet = rms(&l[7 * 48000..9 * 48000]);
+    eprintln!("Capture, woken after 4 s dormant: {:.1} dBFS", db(wet));
+    assert!(db(wet) > -30.0, "the take is gone: {:.1} dBFS", db(wet));
+    // Rolling, frozen, bypassed then woken: the spectrum where the head stood comes back
+    let mut ev = vec![(48000, "freeze", 1.0), (2 * 48000, "bypass", 1.0), (6 * 48000, "bypass", 0.0)];
+    ev.sort_by_key(|e| e.0);
+    let mut e = make_dk(&ROLL, 128);
+    let z: Vec<f32> = x.iter().enumerate().map(|(i, v)| if i < 48000 { *v } else { 0.0 }).collect();
+    let (l, _) = run(&mut e, &z, &z, &ev, 128);
+    let before = rms(&l[(1.5 * 48000.0) as usize..2 * 48000]);
+    let after = rms(&l[7 * 48000..9 * 48000]);
+    eprintln!("Rolling frozen: {:.1} dBFS before the bypass, {:.1} dBFS after the wake", db(before), db(after));
+    assert!((db(after) - db(before)).abs() < 3.0);
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
+    let x = dk::held_note(96000);
+    for set in [&ROLL[..], &[("mode", 1.0), ("amount", 1.0), ("fft", 21.3), ("thru", 1.0), ("trails", 0.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make_dk, set, &x) {
+            // the engine restarts from clean rings under the 20 ms gate: its frames are windowed
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _t = dk::timing();
+    let r = dk::arrival_check(make_dk, &ROLL, 20.0, 3.0, Stretch::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the window and the mode set after prepare, before the guitar: at once, no size crossfade
+    let mut e = make_dk(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = ROLL.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(!e.size_fading() && e.window().0 == stft::size(stft::nearest_size(21.3e-3 * 48000.0)), "a size crossfade on arrival");
+}

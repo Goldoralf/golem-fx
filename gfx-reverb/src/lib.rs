@@ -38,6 +38,17 @@ pub mod plugin;
 const GRID: u32 = 16;
 const N_ER: usize = 24;
 const N_BURST: usize = 128;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with trails, the tail is gone once the wet has stayed under this (−120 dBFS: under any
+/// converter's floor) for `TAIL_HOLD_S` + the predelay + the burst: longer than any loop of the
+/// tails (Cloud at 60 m: ≈ 0.5 s) and than what the input lines still hold.
+const TAIL_GONE: f32 = 1e-6;
+const TAIL_HOLD_S: f64 = 1.0;
+/// Dormant, the lines are cleared one stage per block (the largest, the FDN, ≈ 200 µs at 48 kHz):
+/// never the whole 0.4 ms at once.
+const CLEAR_STAGES: u8 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Algo {
@@ -255,13 +266,29 @@ pub struct Reverb {
     width: OnePole,
     early: OnePole,
     drive: OnePole,
+    /// the dry level (`dry`, `kill_dry`), 5 ms one-pole
     dry_g: OnePole,
+    /// the bypass's return of the dry to unity, 10 ms linear (until 0.8.6 through `dry_g`: 69 ms to
+    /// the input with `kill_dry` or a lowered dry)
+    byp_dry: LinearRamp,
     in_g: LinearRamp,
     wet_g: LinearRamp,
     freeze_in: OnePole,
     was_on: bool,
-    /// Bypassed with trails off and faded; the lines are cleared each time it changes.
-    stale: bool,
+    /// Bypassed and settled (trails: the tail rung out too): nothing runs but the clearing of the
+    /// lines, a stage per block; the buffers are left as they are (output = input).
+    dormant: bool,
+    /// Stages of that clearing done (`CLEAR_STAGES`: clean).
+    cleared: u8,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs and the structure land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once (and a trail of silence is no trail).
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
+    /// Bypassed with trails: samples the wet has stayed under `TAIL_GONE`.
+    quiet: u32,
     transport: TransportInfo,
     era_rng: Rng,
     /// the tap tables are rebuilt only when what they depend on changes
@@ -328,11 +355,17 @@ impl Reverb {
             early: OnePole::new(30.0, v[p::EARLY], 1e-4),
             drive: OnePole::new(30.0, v[p::DRIVE], 1e-4),
             dry_g: OnePole::new(5.0, 1.0, 1e-6),
+            byp_dry: LinearRamp::new(10.0, 0.0),
             in_g: LinearRamp::new(5.0, 1.0),
             wet_g: LinearRamp::new(20.0, 1.0),
             freeze_in: OnePole::new(20.0, 1.0, 1e-6),
             was_on: true,
-            stale: false,
+            dormant: false,
+            cleared: CLEAR_STAGES,
+            heard: false,
+            virgin: false,
+            moved: false,
+            quiet: 0,
             transport: TransportInfo::default(),
             era_rng: Rng::new(0xE7A),
             taps_key: (u32::MAX, 0, 0),
@@ -370,17 +403,25 @@ impl Reverb {
         // the dry level (dB; −60 = silent), killed for a parallel lane
         let dry = if v[p::DRY] <= -60.0 { 0.0 } else { 10f32.powf(v[p::DRY] / 20.0) };
         // a bypassed effect is its input: `kill_dry` (or a lowered dry) only holds while it plays
-        self.dry_g.set_target(if v[p::BYPASS] >= 0.5 { 1.0 } else if v[p::KILL_DRY] >= 0.5 { 0.0 } else { dry });
+        // (`byp_dry` brings the dry back to unity)
+        self.dry_g.set_target(if v[p::KILL_DRY] >= 0.5 { 0.0 } else { dry });
         // freeze: new notes stay out (Freeze) or still enter (Infinite)
         self.freeze_in.set_target(if idx(v[p::FREEZE], 3) == 1 { 0.0 } else { 1.0 });
+        // bypassed, a structure lands on the wake (the trail is not dipped)
+        let on = v[p::BYPASS] < 0.5;
         if Algo::ALL[idx(v[p::ALGO], 11)] != self.algo {
             self.pending = true;
-            self.gate.set_target(0.0);
+            if on {
+                self.gate.set_target(0.0);
+            }
         }
         if idx(v[p::ERA], 3) != self.era {
             self.pending_era = true;
-            self.gate.set_target(0.0);
+            if on {
+                self.gate.set_target(0.0);
+            }
         }
+        self.moved = true;
         self.wet_low.set_target(v[p::WET_LOW]);
         self.wet_high.set_target(v[p::WET_HIGH]);
         self.s = s;
@@ -497,6 +538,98 @@ impl Reverb {
         self.duck_env.set_times(5.0, v[p::DUCK_RELEASE].clamp(50.0, 2000.0), sr);
     }
 
+    /// Tests: bypassed and settled, nothing runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// The knobs onto their targets (not the bypass's ramps), the lengths and taps onto them.
+    fn settle_controls(&mut self) {
+        let v = self.s.v;
+        for (i, e) in [(p::MIX, &mut self.mix), (p::DECAY, &mut self.decay), (p::HICUT, &mut self.hicut), (p::SHIMMER, &mut self.shimmer), (p::DUCK, &mut self.duck)] {
+            e.settle(v[i].clamp(PARAMS[i].min, PARAMS[i].max));
+        }
+        for o in [&mut self.size, &mut self.predelay, &mut self.width, &mut self.early, &mut self.drive, &mut self.dry_g, &mut self.freeze_in, &mut self.wet_low, &mut self.wet_high] {
+            o.settle();
+        }
+        self.shim_amt.set_immediate(if idx(v[p::FREEZE], 3) == 0 { (v[p::SHIMMER] * 0.01).min(1.0) } else { 0.0 });
+        if self.pending {
+            self.algo = Algo::ALL[idx(v[p::ALGO], 11)];
+            self.pending = false;
+        }
+        if self.pending_era {
+            self.era = idx(v[p::ERA], 3);
+            self.pending_era = false;
+            self.apply_era_rate();
+        }
+        self.gate.set_immediate(1.0);
+        self.taps_key = (u32::MAX, 0, 0);
+        self.tail_key = [f64::NAN; 11];
+        self.filt_key = [f64::NAN; 7];
+        self.control();
+        self.diff.settle();
+        self.bloom.settle();
+        self.fdn.settle();
+        for t in self.er.iter_mut().chain(self.burst.iter_mut()) {
+            t.settle();
+        }
+        self.moved = false;
+    }
+
+    /// One stage of clearing the lines (dormant: one per block).
+    fn clear_stage(&mut self) {
+        match self.cleared {
+            0 => self.fdn.reset(),
+            1 => {
+                self.plate.reset();
+                self.plate_in = 0.0;
+                self.bloom.reset();
+                self.bloom_fb = [0.0; 8];
+                for s in self.springs.iter_mut() {
+                    s.reset();
+                }
+                self.shifter.reset();
+                self.shim_lp.reset();
+                self.shim_fb = 0.0;
+            }
+            2 => self.clear_inputs(),
+            3 => self.pre[0].reset(),
+            4 => {
+                self.pre[1].reset();
+                for c in 0..2 {
+                    self.lowcut[c].reset();
+                    self.adaa[c].reset(Shaper::Tanh);
+                    for f in [&mut self.out_lp[c], &mut self.era_lp[c], &mut self.low_shelf[c], &mut self.high_shelf[c]] {
+                        f.reset();
+                    }
+                }
+                self.era_rs.reset();
+            }
+            _ => return,
+        }
+        self.cleared += 1;
+    }
+
+    /// Leaving the dormant bypass: from rest (what is left of the clearing done now) on the current
+    /// settings; the tail's input fades in as after a clear (20 ms) under the input's 5 ms.
+    fn wake(&mut self) {
+        while self.cleared < CLEAR_STAGES {
+            self.clear_stage();
+        }
+        self.settle_controls();
+        self.tail_in.set_immediate(0.0);
+        self.tail_in.set_target(1.0);
+        self.swell_g = 1.0;
+        self.env_fast = 0.0;
+        self.env_slow = 0.0;
+        self.duck_env.reset();
+        self.duck_gr = 1.0;
+        self.ctrl = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.quiet = 0;
+    }
+
     pub fn process_block(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(2);
         let n = buffers.first().map_or(0, |b| b.len());
@@ -504,9 +637,29 @@ impl Reverb {
         let v = self.s.v;
         let on = v[p::BYPASS] < 0.5;
         let trails = v[p::TRAILS] >= 0.5;
+        // ---- dormant bypass: nothing runs but a stage of clearing the lines; buffers untouched
+        if self.dormant {
+            if !on {
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|x| x.abs() < QUIET));
+                self.clear_stage();
+                self.clock += n as u64;
+                return;
+            }
+            self.wake();
+        }
+        if on && (self.pending || self.pending_era) && self.gate.target() == 1.0 {
+            // a structure that changed while bypassed, the trail still ringing: now, through the gate
+            self.gate.set_target(0.0);
+        }
+        // trails: the hold before dormant (see `TAIL_GONE`)
+        let tail_n = {
+            let pre = self.synced().unwrap_or(v[p::PREDELAY] as f64 * 0.001 * sr as f64);
+            ((TAIL_HOLD_S + 2.0 * matches!(self.algo, Algo::Gated | Algo::Reverse) as u8 as f64) * sr as f64 + pre) as u32
+        };
         if on != self.was_on {
             self.in_g.set_target(if on { 1.0 } else { 0.0 });
             self.wet_g.set_target(if on || trails { 1.0 } else { 0.0 });
+            self.byp_dry.set_target(if on { 0.0 } else { 1.0 });
             self.was_on = on;
         }
         let freeze = idx(v[p::FREEZE], 3);
@@ -514,14 +667,50 @@ impl Reverb {
         let duck_th = -60.0 + 60.0 * (1.0 - v[p::DUCK_SENS] * 0.01);
         let n_springs = idx(v[p::SPRINGS], 3) + 1;
         for i in 0..n {
+            let x0 = buffers[0][i];
+            let x1 = if nch > 1 { buffers[1][i] } else { x0 };
+            let loud = x0.abs() >= QUIET || x1.abs() >= QUIET;
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once, and there is no trail
+                self.in_g.settle();
+                self.wet_g.settle();
+                self.byp_dry.settle();
+                self.virgin = !loud;
+                if !on {
+                    self.quiet = tail_n;
+                }
+            }
+            // ---- bypassed and settled (with trails, the tail rung out): dormant from this sample on
+            if !on
+                && self.in_g.is_settled()
+                && self.wet_g.is_settled()
+                && self.byp_dry.is_settled()
+                // trails off, a structural dip in flight is moot: the structure lands on the wake
+                && (self.wet_g.value() == 0.0 || (self.gate.is_settled() && self.quiet >= tail_n))
+            {
+                self.dormant = true;
+                // only silence since reset: the lines hold nothing to clear
+                self.cleared = if self.virgin { CLEAR_STAGES } else { 0 };
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|x| x.abs() < QUIET));
+                self.clock += (n - i) as u64;
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs and the structure land at once (a patch loading); the
+                // lines hold only silence, so a new algorithm or era needs no clear
+                if self.moved && on {
+                    self.settle_controls();
+                }
+                self.heard = loud;
+            }
             self.clock += 1;
-            if self.ctrl == 0 {
+            if self.ctrl == 0 && on {
                 self.control();
             }
             self.ctrl = (self.ctrl + 1) % GRID;
             let g = self.gate.next();
             if g == 0.0 && self.gate.is_settled() {
-                if self.pending {
+                if self.pending && !self.pending_era {
                     self.algo = Algo::ALL[idx(self.s.v[p::ALGO], 11)];
                     self.pending = false;
                     self.clear_tails();
@@ -536,6 +725,12 @@ impl Reverb {
                     }
                 }
                 if self.pending_era {
+                    // with a new algorithm too: both at once, the tails cleared once (until 0.8.6 twice:
+                    // 0.6 ms in one block)
+                    if self.pending {
+                        self.algo = Algo::ALL[idx(self.s.v[p::ALGO], 11)];
+                        self.pending = false;
+                    }
                     self.era = idx(self.s.v[p::ERA], 3);
                     self.pending_era = false;
                     // the tail restarts at the era's rate: its lengths jump into place at the dip
@@ -552,35 +747,30 @@ impl Reverb {
                 self.gate.set_target(1.0);
             }
             let gs = 0.5 - 0.5 * (std::f32::consts::PI * g).cos();
-            let mix = self.mix.next() * 0.01;
-            self.decay.next();
-            self.hicut.next();
-            let shimmer = self.shimmer.next() * 0.01;
-            let duck_db = self.duck.next();
-            let pre_ms = self.predelay.next();
-            let width = self.width.next() * 0.01;
-            let early_g = self.early.next() / 50.0;
-            let drive = self.drive.next() * 0.01;
-            let dry_g = self.dry_g.next();
-            let in_g = self.in_g.next() * self.freeze_in.next();
+            // the knobs (frozen on the way to bypass: what moves lands on the wake)
+            let (mix, shimmer, duck_db, pre_ms, width, early_g, drive, dry_g, frz) = if on {
+                let mix = self.mix.next() * 0.01;
+                self.decay.next();
+                self.hicut.next();
+                (mix, self.shimmer.next() * 0.01, self.duck.next(), self.predelay.next(), self.width.next() * 0.01, self.early.next() / 50.0, self.drive.next() * 0.01, self.dry_g.next(), self.freeze_in.next())
+            } else {
+                (self.mix.value() * 0.01, self.shimmer.value() * 0.01, self.duck.value(), self.predelay.value(), self.width.value() * 0.01, self.early.value() / 50.0, self.drive.value() * 0.01, self.dry_g.value(), self.freeze_in.value())
+            };
+            let bd = self.byp_dry.next();
+            let dry_g = if bd == 1.0 { 1.0 } else { dry_g + (1.0 - dry_g) * bd };
+            let in_g = self.in_g.next() * frz;
             let wet_g = self.wet_g.next();
             // the shimmer leaves the loop in freeze, or a frozen tail would climb forever
-            self.shim_amt.set_target(if freeze == 0 && shimmer > 0.0 { shimmer.min(1.0) } else { 0.0 });
-            let shim = self.shim_amt.next();
-            // trails off: the tail is cleared when the fade ends and when the bypass ends; in between nothing
-            // enters it (until 0.8.3 it was cleared on every sample: 29× real time)
-            if (wet_g == 0.0 && self.wet_g.is_settled() && !on && !trails) != self.stale {
-                self.stale = !self.stale;
-                self.clear_tails();
-                self.clear_inputs();
-                if self.stale {
-                    // what the predelay still holds stays out
-                    self.tail_in.set_immediate(0.0);
-                }
-            }
+            let shim = if on {
+                self.shim_amt.set_target(if freeze == 0 && shimmer > 0.0 { shimmer.min(1.0) } else { 0.0 });
+                self.shim_amt.next()
+            } else {
+                self.shim_amt.value()
+            };
+            // trails off: once the fade ends the pedal is dormant, its lines cleared a stage per block
+            // (0.8.3 cleared them when the fade ended and when the bypass ended, until then on every
+            // sample in between: 29× real time)
 
-            let x0 = buffers[0][i];
-            let x1 = if nch > 1 { buffers[1][i] } else { x0 };
             // ducking detector on the dry (idle when ducking is off: the gain just returns to 1)
             let dt = if duck_db > 0.0 {
                 let e = self.duck_env.next(x0.abs().max(x1.abs()));
@@ -677,6 +867,9 @@ impl Reverb {
             }
             let mid = 0.5 * (wet[0] + wet[1]);
             let side = 0.5 * (wet[0] - wet[1]) * width;
+            if !on {
+                self.quiet = if wet[0].abs().max(wet[1].abs()) < TAIL_GONE { self.quiet.saturating_add(1) } else { 0 };
+            }
             let kw = mix * self.duck_gr * wet_g * gs;
             let (ol, or) = (x0 * dry_g + (mid + side) * kw, x1 * dry_g + (mid - side) * kw);
             if nch > 1 {
@@ -914,7 +1107,7 @@ impl Effect for Reverb {
         for o in [&mut self.predelay, &mut self.width, &mut self.early, &mut self.drive, &mut self.dry_g, &mut self.freeze_in, &mut self.shim_amt] {
             o.prepare(sample_rate);
         }
-        for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate, &mut self.tail_in] {
+        for r in [&mut self.in_g, &mut self.wet_g, &mut self.gate, &mut self.tail_in, &mut self.byp_dry] {
             r.prepare(sample_rate);
         }
         self.duck_env.prepare(sample_rate);
@@ -960,7 +1153,13 @@ impl Effect for Reverb {
         self.gate.set_immediate(1.0);
         let on = v[p::BYPASS] < 0.5;
         self.was_on = on;
-        self.stale = false;
+        self.dormant = false;
+        self.cleared = CLEAR_STAGES;
+        self.heard = false;
+        self.virgin = true;
+        self.moved = false;
+        self.quiet = 0;
+        self.byp_dry.set_immediate(if on { 0.0 } else { 1.0 });
         self.in_g.set_immediate(if on { 1.0 } else { 0.0 });
         self.wet_g.set_immediate(if on || v[p::TRAILS] >= 0.5 { 1.0 } else { 0.0 });
         for c in 0..2 {
@@ -1010,5 +1209,7 @@ impl Effect for Reverb {
     }
 }
 
+#[cfg(test)]
+mod dormant_kit;
 #[cfg(test)]
 mod tests;

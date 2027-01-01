@@ -29,6 +29,7 @@ fn neutral(e: &mut Glitch) {
 /// to −90 dB.
 #[test]
 fn identity_every_size_and_window() {
+    let _g = crate::dormant_kit::shared();
     use crate::engine::{Engine, FrameSet, SIZES};
     let sr = 48000.0;
     for size in 0..7 {
@@ -86,6 +87,7 @@ fn wet_only(e: &mut Glitch) {
 
 #[test]
 fn drift_moves_up_and_pitch_by_octave() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * 48000 + 65536;
     let x = sine(n, 1000.0, sr);
@@ -118,6 +120,7 @@ fn drift_moves_up_and_pitch_by_octave() {
 /// Each effect at 0 % is neutral; at 100 % finite and bounded, on noise and on a chord.
 #[test]
 fn effects_bounded() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 48000;
     let mut x = noise(n, 5);
@@ -155,6 +158,7 @@ fn effects_bounded() {
 /// Band Cut at 100 % on 1 – 2 kHz: pink-ish noise down by 40 dB there.
 #[test]
 fn band_cut_depth() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * 48000 + 65536;
     let x = noise(n, 9);
@@ -182,6 +186,7 @@ fn band_cut_depth() {
 /// Sustain is a T60 in time: the same decay at 1,024 and 8,192 points (±15 %).
 #[test]
 fn sustain_is_size_independent() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let mut t60 = Vec::new();
     for size in [1.0f32, 4.0] {
@@ -221,6 +226,7 @@ fn sustain_is_size_independent() {
 #[test]
 #[ignore]
 fn probe_trim_step() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 48000;
     let x = sine(n, 1000.0, sr);
@@ -252,6 +258,7 @@ fn probe_trim_step() {
 #[test]
 #[ignore]
 fn probe_hop_spurs() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 2 * 48000 + 65536;
     let x = sine(n, 220.0, sr);
@@ -283,6 +290,7 @@ fn probe_hop_spurs() {
 #[test]
 #[ignore]
 fn probe_cpu_worst_block() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 4 * 48000;
     let x = noise(n, 1);
@@ -319,6 +327,7 @@ fn probe_cpu_worst_block() {
 #[test]
 #[ignore]
 fn probe_size_change_gap() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = 4 * 48000;
     let x: Vec<f32> = (0..n).map(|i| { let t = i as f32 / sr; 0.2 * ((std::f32::consts::TAU * 196.0 * t).sin() + (std::f32::consts::TAU * 247.0 * t).sin()) }).collect();
@@ -343,4 +352,105 @@ fn probe_size_change_gap() {
         }
         println!("size {a} -> {b}: longest gap {:.1} ms, deepest 10 ms dip {:.1} dB", longest as f32 / sr * 1000.0, dip);
     }
+}
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Chord into pad (factory): size 4096, sustain 6 s, Ring Hold; trails off (the check's case) unless
+/// asked.
+const PAD: [(&str, f32); 9] = [("size", 3.0), ("sustain", 6000.0), ("damp", 40.0), ("fx_a", 16.0), ("amt_a", 60.0), ("density", 30.0), ("mix", 50.0), ("lpf", 8000.0), ("trails", 0.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> Glitch {
+    let mut e = Glitch::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
+    let ev = [(4800, "size", 5.0), (9600, "sustain", 100.0), (12000, "fx_a", 3.0)];
+    dk::bit_for_bit(make, &PAD, &ev, 480, 0);
+    // `align`: the dry delayed by the reported latency (N + hop), only the delay line running
+    let mut a = PAD.to_vec();
+    a.push(("align", 1.0));
+    let lat = make(&a, 64).latency();
+    assert_eq!(lat, 4096 + 1024);
+    dk::bit_for_bit(make, &a, &[(4800, "sustain", 100.0)], 480, lat);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _t = dk::timing();
+    dk::cost(make, &PAD);
+    let mut a = PAD.to_vec();
+    a.push(("align", 1.0));
+    let c = dk::cost(make, &a);
+    eprintln!("align on: the delay line alone {c:?}");
+}
+
+#[test]
+fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
+    // trails on: the pad rings out (sustain 6 s), then dormant; woken, nothing of before
+    for sustain in [0.0, 1500.0] {
+        let x = noise(48000, 3);
+        let mut set = PAD.to_vec();
+        set[1].1 = sustain;
+        set[8].1 = 1.0;
+        let mut e = make(&set, 128);
+        dk::render2(&mut e, &x, &x, 128, &[]);
+        e.set_param("bypass", 1.0);
+        let z = vec![0.0f32; 48000 * 12];
+        let mut at = None;
+        for (k, c) in z.chunks(128).enumerate() {
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            e.process(&mut [&mut a, &mut b]);
+            if e.is_dormant() && at.is_none() {
+                at = Some(k * 128);
+            }
+        }
+        let ms = at.map(|k| k as f64 / 48.0);
+        eprintln!("sustain {sustain} ms, trails: dormant {ms:?} ms after the bypass");
+        assert!(ms.is_some_and(|ms| ms < 11000.0), "{ms:?}");
+        e.set_param("bypass", 0.0);
+        let (a, _, _) = dk::render2(&mut e, &z[..48000], &z[..48000], 128, &[]);
+        assert!(a.iter().all(|v| *v == 0.0), "an old wet came back");
+    }
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
+    let x = dk::held_note(96000);
+    for set in [&PAD[..], &[("trails", 0.0)][..], &[("fx_a", 0.0), ("size", 0.0), ("mix", 100.0), ("trails", 0.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            // from rest under the 10 ms ramp: the wet arrives after its latency (N + hop), its
+            // frames windowed
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _t = dk::timing();
+    // slack 6: the median block holds no frame (a hop of 1024 is 32 blocks of 32), the worst steady
+    // block one or two FFTs (≈ 170 µs at block 32 against a 9 µs median)
+    let r = dk::arrival_check(make, &PAD, 10.0, 6.0, Glitch::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the size set after prepare, before the guitar: at once, no second engine
+    let mut e = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = PAD.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(!e.xf_on && e.eng[e.cur].n == 4096 && e.mix.is_settled(), "a crossfade or a glide on arrival");
 }

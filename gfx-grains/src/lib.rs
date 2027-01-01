@@ -28,6 +28,8 @@
 pub mod plugin;
 
 #[cfg(test)]
+mod dormant_kit;
+#[cfg(test)]
 mod tests;
 
 use gfx_dsp::cuts::Cuts;
@@ -137,6 +139,15 @@ pub const CAP_TWO: f64 = 48.0;
 pub const CAP_THREE: f64 = 32.0;
 /// The per-tick work's grid (samples from reset).
 pub const TICK: u64 = 32;
+/// The bypass crossfade (ms), linear.
+const BYPASS_MS: f32 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with trails, the cloud is gone once no voice sounds and the wet has stayed under this
+/// (−120 dBFS: under any converter's floor; what is left is the cuts' ringing) for `TAIL_MS`.
+const TAIL_GONE: f32 = 1e-6;
+const TAIL_MS: f32 = 10.0;
 /// Onset map block (frames).
 const BLOCK: u64 = 32;
 /// Live layer + three hold slots (two sounding, one ending).
@@ -569,7 +580,8 @@ pub struct Grains {
     live: OnePole,
     fb: OnePole,
     kd: OnePole,
-    byp: OnePole,
+    /// The bypass, a 10 ms linear ramp (until 0.8.6 a 10 ms one-pole snapping at 1e-6: 138 ms).
+    byp: LinearRamp,
     wet_on: LinearRamp,
     scan_s: OnePole,
     cuts: [Cuts; 2],
@@ -578,6 +590,18 @@ pub struct Grains {
     transport: TransportInfo,
     set: Set,
     seed: u64,
+    /// Bypassed and settled (trails: the cloud gone too): nothing runs, the buffers are left as they
+    /// are (output = input).
+    dormant: bool,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once (and a trail of silence is no trail).
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
+    /// Bypassed with trails: samples the cloud has been silent (no voice, the wet under `TAIL_GONE`).
+    quiet: u32,
     /// every grain started: (layer, onset, absolute start, length, ratio) — tests only
     #[cfg(test)]
     pub(crate) trace: Vec<(u8, f64, f64, f64, f64)>,
@@ -633,7 +657,7 @@ impl Grains {
             live: OnePole::new(20.0, 1.0, 1e-6),
             fb: OnePole::new(20.0, 0.0, 1e-6),
             kd: OnePole::new(20.0, 0.0, 1e-6),
-            byp: OnePole::new(10.0, 0.0, 1e-6),
+            byp: LinearRamp::new(BYPASS_MS, 0.0),
             wet_on: LinearRamp::new(20.0, 1.0),
             scan_s: OnePole::new(20.0, 0.0, 1e-6),
             cuts: [Cuts::new(20.0, 1000.0, 1000.0, 20000.0), Cuts::new(20.0, 1000.0, 1000.0, 20000.0)],
@@ -642,6 +666,11 @@ impl Grains {
             transport: TransportInfo::default(),
             set: Set::default(),
             seed: 0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            moved: false,
+            quiet: 0,
             #[cfg(test)]
             trace: Vec::new(),
         };
@@ -1685,10 +1714,11 @@ impl Effect for Grains {
         for l in &mut self.layers {
             l.map = vec![0; hb];
         }
-        for s in [&mut self.mix, &mut self.live, &mut self.fb, &mut self.kd, &mut self.byp, &mut self.scan_s] {
+        for s in [&mut self.mix, &mut self.live, &mut self.fb, &mut self.kd, &mut self.scan_s] {
             s.prepare(sample_rate);
         }
         self.wet_on.prepare(sample_rate);
+        self.byp.prepare(sample_rate);
         for c in &mut self.cuts {
             c.prepare(sample_rate);
         }
@@ -1700,13 +1730,82 @@ impl Effect for Grains {
     }
 
     fn reset(&mut self) {
+        self.restart();
+        self.byp.settle();
+        self.wet_on.settle();
+        self.virgin = true;
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        self.moved = true;
+        self.set_param_(id, value);
+    }
+
+    fn set_transport(&mut self, transport: TransportInfo) {
+        self.transport = transport;
+    }
+
+    fn meter(&self, id: &str) -> Option<f32> {
+        match id {
+            "active" => Some(self.active() as f32),
+            "state" => Some(self.state() as f32),
+            _ => None,
+        }
+    }
+
+    fn process(&mut self, buffers: &mut [&mut [f32]]) {
+        let nch = buffers.len().min(self.nch);
+        if nch == 0 {
+            return;
+        }
+        let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs, the buffers are left as they are (output = input)
+        if self.dormant {
+            if self.byp.target() == 1.0 {
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|v| v.abs() < QUIET));
+                return;
+            }
+            // switched on: from rest (an empty recording) on the current settings; the bypass glides
+            // from 1 to 0 and the wet fades in (20 ms)
+            self.restart();
+            self.wet_on.set_immediate(0.0);
+            self.wet_on.set_target(1.0);
+        }
+        self.run(buffers, nch, n);
+    }
+}
+
+impl Grains {
+    /// Tests: bypassed and settled, nothing runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every smoother but the bypass and the wet's gate onto its target, and the cuts.
+    fn settle_controls(&mut self) {
+        self.set_targets();
+        for s in [&mut self.mix, &mut self.live, &mut self.fb, &mut self.kd, &mut self.scan_s] {
+            s.settle();
+        }
+        self.set_cuts();
+        for c in &mut self.cuts {
+            c.reset();
+        }
+        self.moved = false;
+    }
+
+    /// Everything from rest on the current settings (the bypass and the wet's gate excepted).
+    fn restart(&mut self) {
+        self.dormant = false;
+        self.heard = false;
+        self.quiet = 0;
+        self.moved = false;
         self.now = 0;
         self.read_set();
         self.set_targets();
-        for s in [&mut self.mix, &mut self.live, &mut self.fb, &mut self.kd, &mut self.byp, &mut self.scan_s] {
+        for s in [&mut self.mix, &mut self.live, &mut self.fb, &mut self.kd, &mut self.scan_s] {
             s.settle();
         }
-        self.wet_on.settle();
         self.set_cuts();
         for c in &mut self.cuts {
             c.reset();
@@ -1738,7 +1837,7 @@ impl Effect for Grains {
         self.trace.clear();
     }
 
-    fn set_param(&mut self, id: &str, value: f32) {
+    fn set_param_(&mut self, id: &str, value: f32) {
         if let Some(i) = PARAMS.iter().position(|p| p.id == id) {
             let pi = &PARAMS[i];
             let value = if matches!(pi.kind, ParamKind::Int | ParamKind::Enum(_)) { value.round() } else { value };
@@ -1765,40 +1864,57 @@ impl Effect for Grains {
         }
     }
 
-    fn set_transport(&mut self, transport: TransportInfo) {
-        self.transport = transport;
-    }
-
-    fn meter(&self, id: &str) -> Option<f32> {
-        match id {
-            "active" => Some(self.active() as f32),
-            "state" => Some(self.state() as f32),
-            _ => None,
-        }
-    }
-
-    fn process(&mut self, buffers: &mut [&mut [f32]]) {
-        let nch = buffers.len().min(self.nch);
-        if nch == 0 {
-            return;
-        }
-        let n = buffers[0].len();
+    fn run(&mut self, buffers: &mut [&mut [f32]], nch: usize, n: usize) {
         self.read_set();
         let mono = self.nch == 1;
+        let tail_n = (TAIL_MS * 0.001 * self.sr) as u32;
         for i in 0..n {
             let mut x = [0.0f32; 2];
             for c in 0..nch {
                 x[c] = buffers[c][i];
             }
+            let loud = x[..nch].iter().any(|v| v.abs() >= QUIET);
+            let to_bypass = self.byp.target() == 1.0;
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once, and there is no trail
+                self.byp.settle();
+                self.virgin = !loud;
+                if to_bypass {
+                    self.wet_on.settle();
+                    self.quiet = tail_n;
+                    self.pool.clear();
+                    for li in 0..NL {
+                        self.layers[li].state = State::Free;
+                        self.layers[li].count = 0;
+                    }
+                    self.hold_owner = None;
+                    self.copy_wait = None;
+                    self.copy_layer = None;
+                }
+            }
+            // ---- bypassed and settled (with trails, the cloud gone): dormant from this sample on
+            if to_bypass && self.byp.is_settled() && self.wet_on.is_settled() && (self.wet_on.value() == 0.0 || self.quiet >= tail_n) {
+                self.dormant = true;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|v| v.abs() < QUIET));
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs land at once (a patch loading)
+                if self.moved {
+                    self.settle_controls();
+                }
+                self.heard = loud;
+            }
             let xd = if mono { x[0] } else { 0.5 * (x[0] + x[1]) };
-            // ---- smoothed controls
-            let mix = self.mix.next();
-            let live = self.live.next() as f64;
-            let fb = self.fb.next();
-            let kd = self.kd.next();
+            // ---- smoothed controls (frozen on the way to bypass: what moves lands on the wake)
+            let (mix, live, fb, kd) = if to_bypass {
+                (self.mix.value(), self.live.value() as f64, self.fb.value(), self.kd.value())
+            } else {
+                self.scan_s.next();
+                (self.mix.next(), self.live.next() as f64, self.fb.next(), self.kd.next())
+            };
             let byp = self.byp.next();
             let wet_on = self.wet_on.next();
-            self.scan_s.next();
             self.set.scan = self.scan_s.value() as f64;
 
             let detect = self.set.mode == STRUM || self.set.skip > 0.0;
@@ -1845,6 +1961,7 @@ impl Effect for Grains {
             let rec_g = if self.set.trails { 1.0 - byp } else { 1.0 };
             let cuts_off = self.cuts[0].low.bypassed() && self.cuts[0].high.bypassed() && self.cuts[1].low.bypassed() && self.cuts[1].high.bypassed();
             let fb_on = fb != 0.0;
+            let mut loud_wet = false;
             for c in 0..(if mono { 1 } else { 2 }) {
                 let w = if cuts_off { wet[c] } else { self.cuts[c].process(wet[c], clock) };
                 rec_in[c] = x[c] * rec_g;
@@ -1861,8 +1978,14 @@ impl Effect for Grains {
                     self.dc[c] = (0.0, 0.0);
                 }
                 if c < nch {
-                    buffers[c][i] = x[c] * dry_g + mix * w * wet_on;
+                    let wo = mix * w * wet_on;
+                    buffers[c][i] = x[c] * dry_g + wo;
+                    loud_wet |= wo.abs() >= TAIL_GONE;
                 }
+            }
+            if to_bypass {
+                let voices = !self.pool.is_empty() || self.layers.iter().any(|l| l.state != State::Free || l.count > 0);
+                self.quiet = if voices || loud_wet { 0 } else { self.quiet.saturating_add(1) };
             }
             if mono {
                 self.rec.push(&rec_in[..1]);

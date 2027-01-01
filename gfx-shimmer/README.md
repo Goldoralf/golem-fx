@@ -86,6 +86,24 @@ in ─┬───────────────────────�
   blocker, low cut, a slow transparent limiter in the loop.
 - **Freeze**: loop gain 1, input muted, shifter out of the loop.
 - **Trails**: `make_bypass`; the input is muted, the tank rings out.
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). Until 0.8.6 the
+  pedal was never its input bit for bit: the dry came back to unity through a 5 ms one-pole on the mix
+  law snapping at 1e-6 (69 ms after the switch, the tank running all along). Now the return is a 10 ms
+  linear ramp, and once bypassed and settled nothing runs and the buffers are left as they are: the
+  output is the input bit for bit, 0.2 – 1 ns per frame instead of 430 – 1,100. Trails off: at the
+  20 ms fade's end. Trails on: once the wet has stayed under −120 dBFS (`TAIL_GONE`, under any
+  converter's floor) for 1 s + the predelay, longer than any loop of the tank and its shifters;
+  cinematic fifths (Cathedral, 8 s): 16 s after the switch, Plate at 3 s: 8 s, Cloud at 20 s and full
+  shimmer: 40 s; frozen it never rings out, never dormant. Dormant, the lines are cleared one stage
+  per block (the FDN, then the plate / bloom / shifters / diffuser, then each predelay: ≤ 0.27 ms in a
+  bypassed block; 0.8.3 cleared the tank when the fade ended and again when the bypass ended). On the
+  way to bypass the knobs freeze and a new space or character does not dip the trail: they land on
+  the wake. Switched on: from rest on the current settings, the input fading in (5 ms), the tank's
+  input (20 ms). Held note: no step over the steady one, sub-20 Hz thump under the steady one's. While
+  only silence (peak < −50 dBFS) has come in since reset, the knobs, the space, the character and the
+  bypass land at once with no clear, and a trail of silence is no trail; under a floor that is heard a
+  new space takes its dip and clear as when playing. `tests`: `bypassed_*`, `trails_then_dormant`,
+  `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 - **Latency: reported 0.** The shifter sits in the wet path's loop: its delay lengthens the tail like
   extra predelay. Reporting it would delay the dry, which is wrong.
 - **Determinism**: per-voice fixed head phases, fixed-seed jitter.

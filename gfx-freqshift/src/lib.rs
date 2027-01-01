@@ -27,6 +27,8 @@
 pub mod plugin;
 
 #[cfg(test)]
+mod dormant_kit;
+#[cfg(test)]
 mod tests;
 
 use gfx_dsp::delay::{DelayLine, Interp};
@@ -100,6 +102,16 @@ pub const SHAPES: [&str; 7] = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square
 
 /// The line holds 2 s at any rate.
 const MAX_TIME_S: f64 = 2.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with trails, the loop is gone once its output has stayed under this (−120 dBFS: under any
+/// converter's floor) for the loop's length plus `TAIL_MS`: all it holds has passed the read head.
+const TAIL_GONE: f32 = 1e-6;
+const TAIL_MS: f64 = 10.0;
+/// Leaving the dormant bypass with `dry_match`, the engine runs unheard this long (ms) before the
+/// crossfade (thump below 20 Hz −54 dBFS instead of −50; the switch to bypass: −53).
+const WAKE_MS: f64 = 20.0;
 /// `time` glides as a 100 ms one-pole, at most one sample per sample (Doppler between a freeze and an
 /// octave up).
 const GLIDE_S: f64 = 0.1;
@@ -443,8 +455,25 @@ pub struct FreqShift {
     lock_left: u32,
     locked: bool,
     same: bool,
-    cleared: bool,
     clock: u64,
+    /// Bypassed and settled (trails: the loop rung out too): nothing runs, the buffers are left as
+    /// they are (output = input).
+    dormant: bool,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once (and a trail of silence is no trail).
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
+    /// Bypassed with trails: samples the loop's output has stayed under `TAIL_GONE`.
+    quiet: u32,
+    /// Leaving the dormant bypass: samples the engine runs unheard (the bypass held at 1) before the
+    /// crossfade, its filters charging on the signal.
+    wake_hold: u32,
+    /// Tests: the hold in ms.
+    #[doc(hidden)]
+    pub wake_ms: f64,
 }
 
 impl Default for FreqShift {
@@ -488,8 +517,14 @@ impl FreqShift {
             lock_left: 0,
             locked: true,
             same: true,
-            cleared: false,
             clock: 0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            moved: false,
+            quiet: 0,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
         }
     }
 
@@ -549,12 +584,74 @@ impl FreqShift {
         }
     }
 
+    /// Tests: bypassed and settled, nothing runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every smoother but the bypass onto its target.
+    fn settle_controls(&mut self) {
+        let v = self.v;
+        for (i, e) in [(p::SHIFT, &mut self.shift), (p::FBK, &mut self.fbk), (p::MIX, &mut self.mix), (p::SHIFT_R, &mut self.shift_r), (p::HIGH_CUT, &mut self.high_cut), (p::LFO_DEPTH, &mut self.lfo_depth), (p::RATE, &mut self.rate), (p::ENV_DEPTH, &mut self.env_depth)] {
+            e.settle(v[i]);
+            e.reset();
+        }
+        for (i, o) in [(p::SIDEBAND, &mut self.sideband), (p::LOW_CUT, &mut self.low_cut), (p::STEREO_PHASE, &mut self.stereo_phase)] {
+            o.set_target(v[i]);
+            o.settle();
+        }
+        self.loopx.set_immediate(idx(v[p::LOOP], 2) as f32);
+        self.cutx.set_immediate(self.bool_v(p::ZERO_CUT));
+        self.dmx.set_immediate(self.bool_v(p::DRY_MATCH));
+        self.moved = false;
+    }
+
+    /// Everything from rest on the current settings (the bypass and the clock excepted).
+    fn restart(&mut self) {
+        self.settle_controls();
+        self.merge.set_immediate(0.0);
+        let d = self.target_samples();
+        for c in self.ch.iter_mut() {
+            c.reset(d);
+        }
+        self.set_loop_filters();
+        for l in self.lfo.iter_mut() {
+            l.reset();
+        }
+        self.env.set_times(self.v[p::ENV_ATT], self.v[p::ENV_REL], self.sr);
+        self.env.reset();
+        self.env_out = 0.0;
+        let lw = self.lock_wanted();
+        self.locked = lw;
+        self.same = lw;
+        self.lock_left = (LOCK_S * self.sr as f64) as u32;
+        self.dormant = false;
+        self.heard = false;
+        self.quiet = 0;
+        self.wake_hold = 0;
+    }
+
     pub fn process_block(&mut self, buffers: &mut [&mut [f32]]) {
         let nch = buffers.len().min(self.nch).min(2);
         if nch == 0 {
             return;
         }
         let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs, the buffers are left as they are (output = input)
+        if self.dormant {
+            if self.byp.target() == 1.0 {
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|v| v.abs() < QUIET));
+                self.clock += n as u64;
+                return;
+            }
+            // switched on: from rest on the current settings (with `dry_match`, unheard for WAKE_MS:
+            // the matched dry's high-pass and all-passes charge on the signal), then the bypass glides
+            // from 1 to 0 (20 ms)
+            self.restart();
+            if self.v[p::DRY_MATCH] >= 0.5 {
+                self.wake_hold = (self.wake_ms * 0.001 * self.sr as f64) as u32;
+            }
+        }
         let sr = self.sr;
         let srd = sr as f64;
         let v = self.v;
@@ -575,11 +672,37 @@ impl FreqShift {
             self.merge.set_immediate(0.0);
         }
         let d_target = self.target_samples();
+        // trails: the loop is gone once its output stays under TAIL_GONE for the loop's length
+        let tail_n = (d_target + (TAIL_MS * 0.001 * srd)) as u32;
 
         for i in 0..n {
+            let loud = (0..nch).any(|c| buffers[c][i].abs() >= QUIET);
+            let to_bypass = self.byp.target() == 1.0;
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once, and there is no trail
+                self.byp.settle();
+                self.virgin = !loud;
+                if to_bypass {
+                    self.quiet = tail_n;
+                }
+            }
+            // ---- bypassed and settled (with trails, the loop rung out): dormant from this sample on
+            if to_bypass && self.byp.is_settled() && (!trails || self.quiet >= tail_n) {
+                self.dormant = true;
+                self.clock += (n - i) as u64;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|v| v.abs() < QUIET));
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs land at once (a patch loading), the loop restarted on them
+                if self.moved {
+                    self.restart();
+                }
+                self.heard = loud;
+            }
             self.clock += 1;
             // ---- modulation
-            let rate = self.rate.next() as f64;
+            let rate = if to_bypass { self.rate.value() } else { self.rate.next() } as f64;
             let prev = self.lfo_phase;
             self.lfo_phase = match beats.and_then(|b| self.transport.phase_at(i, b, 0.0, sr)) {
                 Some(ph) => ph,
@@ -591,7 +714,7 @@ impl FreqShift {
                     (prev + hz / srd).rem_euclid(1.0)
                 }
             };
-            let sp = self.stereo_phase.next() as f64 / 360.0;
+            let sp = if to_bypass { self.stereo_phase.value() } else { self.stereo_phase.next() } as f64 / 360.0;
             for (k, l) in self.lfo.iter_mut().enumerate() {
                 let off = if k == 0 { 0.0 } else { sp };
                 l.set_phase((self.lfo_phase + off).rem_euclid(1.0));
@@ -606,43 +729,49 @@ impl FreqShift {
             let floor = -20.0 - 40.0 * sens;
             self.env_out = ((20.0 * e.max(1e-6).log10() - floor) / 30.0).clamp(0.0, 1.0);
 
-            // ---- smoothed controls
-            let shift = self.shift.next() as f64;
-            let ld = self.lfo_depth.next() as f64;
-            let ed = self.env_depth.next() as f64 * self.env_out as f64;
-            let ratio = self.shift_r.next() as f64 * 0.01;
-            let balance = self.sideband.next() as f64 * 0.01;
-            let fb = self.fbk.next() * 0.01;
-            let mix = self.mix.next() * 0.01;
-            self.high_cut.next();
-            self.low_cut.next();
-            if self.clock.is_multiple_of(CTRL) && (!self.high_cut.is_settled() || !self.low_cut.is_settled()) {
-                self.set_loop_filters();
-            }
-            let byp = self.byp.next();
-            let ctl = Ctl {
-                feed: 1.0 - byp,
-                fb,
-                d_target,
-                glide_a,
-                glide_v,
-                loopx: self.loopx.next(),
-                cutx: self.cutx.next(),
-                dmx: self.dmx.next() * (1.0 - byp),
-                balance,
+            // ---- smoothed controls (frozen on the way to bypass: what moves lands on the wake)
+            let (shift, ld, ed, ratio, balance, fb, mix, loopx, cutx, dmx) = if to_bypass {
+                (
+                    self.shift.value() as f64,
+                    self.lfo_depth.value() as f64,
+                    self.env_depth.value() as f64 * self.env_out as f64,
+                    self.shift_r.value() as f64 * 0.01,
+                    self.sideband.value() as f64 * 0.01,
+                    self.fbk.value() * 0.01,
+                    self.mix.value() * 0.01,
+                    self.loopx.value(),
+                    self.cutx.value(),
+                    self.dmx.value(),
+                )
+            } else {
+                let r = (
+                    self.shift.next() as f64,
+                    self.lfo_depth.next() as f64,
+                    self.env_depth.next() as f64 * self.env_out as f64,
+                    self.shift_r.next() as f64 * 0.01,
+                    self.sideband.next() as f64 * 0.01,
+                    self.fbk.next() * 0.01,
+                    self.mix.next() * 0.01,
+                    self.loopx.next(),
+                    self.cutx.next(),
+                    self.dmx.next(),
+                );
+                self.high_cut.next();
+                self.low_cut.next();
+                if self.clock.is_multiple_of(CTRL) && (!self.high_cut.is_settled() || !self.low_cut.is_settled()) {
+                    self.set_loop_filters();
+                }
+                r
             };
+            let byp = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                self.byp.value()
+            } else {
+                self.byp.next()
+            };
+            let ctl = Ctl { feed: 1.0 - byp, fb, d_target, glide_a, glide_v, loopx, cutx, dmx: dmx * (1.0 - byp), balance };
             let wet_g = if trails { mix } else { mix * (1.0 - byp) };
             let dry_g = (1.0 - mix) + mix * byp;
-            if !trails && byp >= 1.0 && self.byp.is_settled() {
-                if !self.cleared {
-                    for c in self.ch.iter_mut() {
-                        c.reset(d_target);
-                    }
-                    self.cleared = true;
-                }
-            } else {
-                self.cleared = false;
-            }
 
             // ---- oscillators
             let s_l = shift + ld * self.lfo[0].out as f64 + ed;
@@ -668,6 +797,7 @@ impl FreqShift {
                 let x = buffers[0][i];
                 let (w, d) = self.ch[0].tick(x, &ctl, c, s, up(s_l), sr);
                 buffers[0][i] = d * dry_g + w * wet_g;
+                self.track_tail(to_bypass, w.abs());
                 continue;
             }
 
@@ -705,6 +835,7 @@ impl FreqShift {
                 let o = d * dry_g + w * wet_g;
                 buffers[0][i] = o;
                 buffers[1][i] = o;
+                self.track_tail(to_bypass, w.abs());
                 continue;
             }
             if self.same {
@@ -733,6 +864,15 @@ impl FreqShift {
             }
             buffers[0][i] = dl * dry_g + wl * wet_g;
             buffers[1][i] = dr * dry_g + wr * wet_g;
+            self.track_tail(to_bypass, wl.abs().max(wr.abs()));
+        }
+    }
+
+    /// Bypassed: how long the loop's output has stayed under TAIL_GONE.
+    #[inline]
+    fn track_tail(&mut self, to_bypass: bool, w: f32) {
+        if to_bypass {
+            self.quiet = if w < TAIL_GONE { self.quiet.saturating_add(1) } else { 0 };
         }
     }
 }
@@ -765,38 +905,11 @@ impl Effect for FreqShift {
     }
 
     fn reset(&mut self) {
-        let v = self.v;
-        for (i, e) in [(p::SHIFT, &mut self.shift), (p::FBK, &mut self.fbk), (p::MIX, &mut self.mix), (p::SHIFT_R, &mut self.shift_r), (p::HIGH_CUT, &mut self.high_cut), (p::LFO_DEPTH, &mut self.lfo_depth), (p::RATE, &mut self.rate), (p::ENV_DEPTH, &mut self.env_depth)] {
-            e.settle(v[i]);
-            e.reset();
-        }
-        for (i, o) in [(p::SIDEBAND, &mut self.sideband), (p::LOW_CUT, &mut self.low_cut), (p::STEREO_PHASE, &mut self.stereo_phase)] {
-            o.set_target(v[i]);
-            o.settle();
-        }
-        self.loopx.set_immediate(idx(v[p::LOOP], 2) as f32);
-        self.cutx.set_immediate(self.bool_v(p::ZERO_CUT));
-        self.dmx.set_immediate(self.bool_v(p::DRY_MATCH));
         self.byp.set_immediate(self.bool_v(p::BYPASS));
-        self.merge.set_immediate(0.0);
-        let d = self.target_samples();
-        for c in self.ch.iter_mut() {
-            c.reset(d);
-        }
-        self.set_loop_filters();
-        for l in self.lfo.iter_mut() {
-            l.reset();
-        }
+        self.restart();
         self.lfo_phase = 0.0;
-        self.env.set_times(v[p::ENV_ATT], v[p::ENV_REL], self.sr);
-        self.env.reset();
-        self.env_out = 0.0;
-        let lw = self.lock_wanted();
-        self.locked = lw;
-        self.same = lw;
-        self.lock_left = (LOCK_S * self.sr as f64) as u32;
-        self.cleared = false;
         self.clock = 0;
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -806,6 +919,7 @@ impl Effect for FreqShift {
             if v != self.v[i] {
                 self.v[i] = v;
                 self.apply(i);
+                self.moved = true;
             }
         }
     }

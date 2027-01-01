@@ -104,6 +104,22 @@ one degree of freedom per band.
 - **Structure**: a slot's key holds only what its mode depends on (law for Comb / Double, variant for
   Velvet / Allpass, `time` for Velvet), so an inert change never fades. A Velvet `time` sweep steps
   by 30 ms crossfades.
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). The bypass is a 20 ms
+  linear crossfade (until 0.8.6 a 20 ms one-pole snapping at 1e-6: the output was the input only
+  276 ms after the switch, with every generator running; bypassed cost what playing costs, 52 ns per
+  frame). Once at 1: dormant, nothing runs but the `corr` meter on the input (what it read bypassed;
+  `mono_err` sits at its floor, the fold being the dry's): 2 – 3 ns per frame, the buffers untouched,
+  so the output is the input bit for bit, `listen` included (the audition is crossfaded with the
+  rest). On the way to bypass the knobs freeze and no structural crossfade starts: what moves lands on
+  the wake. Switched on: every line, filter and shifter restarts from rest on the current settings
+  under the 20 ms crossfade; the transient detector does not read the wake as an onset (it waits
+  until it reads 0, ≈ 40 ms); with the Haas crossover (Comb, Classic) the generators run 10 ms unheard
+  first (`WAKE_MS`: thump below 20 Hz −54 dBFS instead of −48, under the switch to bypass's −53). On a
+  held note (−11 dBFS): no step over the steady one, width within 1 dB of on 17 – 26 ms after the
+  switch (Double's beating voices restart their phase: within 1 dB of a fresh start at once). While
+  only silence (peak < −50 dBFS) has come in since reset, structure, knobs and bypass land at once
+  (golem's arrival of a patch: dormant after one block; on, no crossfade and no glide). `tests`:
+  `bypassed_*`, `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 - **Not tested here**: the EXP sideband row (the smoother is gfx-dsp's `exp_smooth`, tested there) and
   the listening row (bench, by ear).
 

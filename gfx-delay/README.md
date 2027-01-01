@@ -94,8 +94,23 @@ Golem's on / off for this block goes through a parameter, not the host's bypass,
   by that parameter, as it already does for GoleM Freeze (`switch_param_of` in `golem_rig.lua`) —
   golem-side change, to agree.
 - `on` → off: the input into the line fades out in 5 ms; the dry stays; with `trails` on the repeats
-  decay naturally, with `trails` off they fade in 20 ms and the line is cleared.
+  decay naturally, with `trails` off they fade in 20 ms, then the pedal is dormant.
 - off → on: click-free.
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). Once bypassed and
+  settled nothing runs and the buffers are left as they are: the output is the input bit for bit,
+  0.1 – 0.5 ns per frame instead of 140 – 270. Trails off: at the 20 ms fade's end (`kill_dry`'s
+  return is now a 10 ms linear ramp; until 0.8.6 a 5 ms one-pole took 69 ms to snap). Trails on: once
+  the loops' output has stayed under −120 dBFS (`TAIL_GONE`, under any converter's floor) for twice
+  the longest head (reverse reads that far) + 10 ms; factory cascade (35 %): 5.0 s after the switch,
+  Tape at 60 %: 7.7 s; held or self-oscillating (110 %) it never rings out, never dormant. On the way
+  to bypass the knobs freeze and a structural change does not dip the trail: they land on the wake.
+  Switched on: from rest on the current settings, the lines not cleared (they read as silence until
+  written again: no 8 s memset on the audio thread; 0.8.3's clear once per bypass is gone), the input
+  fading in (5 ms), the first repeat a head later, as from a fresh start. Held note: no step over the
+  steady one; sub-20 Hz thump at most the switch to bypass's (`kill_dry`: 0.0012 vs 0.0013). While
+  only silence (peak < −50 dBFS) has come in since reset, the knobs, the structure and the bypass land
+  at once (no dip, no head glide), and a trail of silence is no trail. `tests`: `bypassed_*`,
+  `trails_then_dormant`, `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 
 ## 3. Parameters
 

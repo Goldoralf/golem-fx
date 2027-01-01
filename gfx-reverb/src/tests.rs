@@ -44,6 +44,7 @@ fn rt60(ir: &[f32]) -> f64 {
 
 #[test]
 fn decay_is_the_rt60() {
+    let _g = crate::dormant_kit::shared();
     for algo in [Algo::Hall, Algo::Room, Algo::Chamber, Algo::Cathedral, Algo::Plate, Algo::Cloud] {
         // the plate at golem's pinned size (15 m: Dattorro's own tank), from 1 s (one half-loop is 0.37 s)
         let rts: &[f32] = if algo == Algo::Plate { &[1.0, 2.0, 8.0] } else { &[0.5, 2.0, 8.0] };
@@ -60,6 +61,7 @@ fn decay_is_the_rt60() {
 
 #[test]
 fn bass_decay_ratio() {
+    let _g = crate::dormant_kit::shared();
     // bass_mult 2: lows ring twice as long (Hall)
     let low_rt = |bm: f32| {
         let mut r = rv(wet().with(p::DECAY, 1.0).with(p::BASS_MULT, bm).with(p::BASS_XOVER, 300.0));
@@ -75,6 +77,7 @@ fn bass_decay_ratio() {
 
 #[test]
 fn freeze_holds_and_shimmer_does_not_climb() {
+    let _g = crate::dormant_kit::shared();
     for shimmer in [0.0f32, 60.0] {
         let mut r = rv(wet().with(p::DECAY, 3.0).with(p::SHIMMER, shimmer));
         let n = 48000;
@@ -100,6 +103,7 @@ fn freeze_holds_and_shimmer_does_not_climb() {
 
 #[test]
 fn shimmer_stays_bounded() {
+    let _g = crate::dormant_kit::shared();
     let mut r = rv(wet().with(p::DECAY, 20.0).with(p::SHIMMER, 100.0).with(p::SHIMMER_PITCH, 12.0));
     let mut rng = Rng::new(4);
     let n = 48000 * 60;
@@ -114,6 +118,7 @@ fn shimmer_stays_bounded() {
 
 #[test]
 fn gated_burst_has_its_length() {
+    let _g = crate::dormant_kit::shared();
     // size 24 m → 0.05 + 0.55 · 19/55 s
     let want = (0.05 + 0.55 * 19.0 / 55.0) * SR as f64;
     let mut r = rv(wet().with(p::ALGO, 9.0).with(p::DIFFUSION, 0.0));
@@ -126,6 +131,7 @@ fn gated_burst_has_its_length() {
 
 #[test]
 fn every_algorithm_is_finite_and_stable() {
+    let _g = crate::dormant_kit::shared();
     for a in 0..11 {
         let mut r = rv(Settings::default().with(p::ALGO, a as f32).with(p::DECAY, 60.0).with(p::DRIVE, 100.0).with(p::SHIMMER, 50.0).with(p::MOD, 100.0).with(p::SIZE, 60.0).with(p::ERA, 2.0));
         let mut rng = Rng::new(9);
@@ -141,6 +147,7 @@ fn every_algorithm_is_finite_and_stable() {
 #[test]
 #[ignore]
 fn profile_blocks() {
+    let _g = crate::dormant_kit::shared();
     use gfx_dsp::reverb::{Diffuser, Fdn, Taps};
     use std::time::Instant;
     let n = 48000 * 10;
@@ -203,6 +210,7 @@ fn energy(y: &[f32]) -> f64 {
 
 #[test]
 fn every_tail_is_heard_at_a_comparable_level() {
+    let _g = crate::dormant_kit::shared();
     // the plate's input filter once let 1e-6 of the energy through: every algorithm within 10 dB of the hall
     let hall = energy(&ir(&mut rv(wet()), 2.0));
     for algo in Algo::ALL {
@@ -215,6 +223,7 @@ fn every_tail_is_heard_at_a_comparable_level() {
 
 #[test]
 fn era_keeps_the_decay_and_the_level() {
+    let _g = crate::dormant_kit::shared();
     for algo in [Algo::Hall, Algo::Plate, Algo::Spring, Algo::Bloom] {
         let modern = ir(&mut rv(wet().with(p::ALGO, algo as u8 as f32).with(p::DECAY, 2.0)), 3.5);
         for era in [1.0f32, 2.0] {
@@ -239,6 +248,7 @@ fn era_keeps_the_decay_and_the_level() {
 
 #[test]
 fn era_runs_the_tail_in_the_period_band() {
+    let _g = crate::dormant_kit::shared();
     // white noise in, the wet's share above the era's band: Modern keeps its air, 80s and 70s lose it
     let band = |era: f32| {
         let mut r = rv(wet().with(p::ERA, era));
@@ -271,6 +281,7 @@ fn era_runs_the_tail_in_the_period_band() {
 
 #[test]
 fn era_switch_is_clean() {
+    let _g = crate::dormant_kit::shared();
     // switching era mid-tail dips through the gate: no step, no NaN
     let mut r = rv(Settings::default().with(p::MIX, 50.0));
     let mut rng = Rng::new(3);
@@ -302,6 +313,7 @@ fn era_switch_is_clean() {
 #[test]
 #[ignore]
 fn profile_era() {
+    let _g = crate::dormant_kit::shared();
     use std::time::Instant;
     let n = 48000 * 10;
     let mut rng = Rng::new(1);
@@ -327,6 +339,7 @@ fn run(e: &mut Reverb, l: &mut [f32], r: &mut [f32]) {
 
 #[test]
 fn bypassed_it_is_its_input_whatever_the_dry() {
+    let _g = crate::dormant_kit::shared();
     // a scene that turns the block off must hear the guitar, even with `kill_dry` on (golem, 2026-12-14: silent scenes)
     for trails in [0.0, 1.0] {
         for (kill, mix) in [(1.0, 100.0), (0.0, 100.0), (0.0, 30.0)] {
@@ -364,6 +377,7 @@ fn bypassed_it_is_its_input_whatever_the_dry() {
 
 #[test]
 fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
+    let _t = crate::dormant_kit::timing();
     // until 0.8.3 the lines were cleared on every sample of such a bypass: 29× real time. Once is enough.
     let base = Settings::default().with(p::KILL_DRY, 1.0).with(p::MIX, 100.0).with(p::TRAILS, 0.0);
     let x: Vec<f32> = (0..48000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect();
@@ -391,4 +405,123 @@ fn trails_off_the_bypass_is_cheap_and_leaves_no_old_tail() {
     run(&mut e, &mut l, &mut r);
     let pk = l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(pk < 1e-4, "an old tail after the bypass: {pk}");
+}
+
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Lush clean hall (factory); trails off unless asked.
+const HALL: [(&str, f32); 9] = [("algo", 0.0), ("decay", 3.0), ("size", 32.0), ("predelay", 15.0), ("mix", 30.0), ("mod", 70.0), ("hicut", 6000.0), ("lowcut", 100.0), ("trails", 0.0)];
+/// Surf spring at 70s era, kill dry: a parallel lane.
+const SPRING: [(&str, f32); 8] = [("algo", 6.0), ("springs", 2.0), ("decay", 2.5), ("drive", 65.0), ("era", 2.0), ("mix", 100.0), ("kill_dry", 1.0), ("trails", 0.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> Reverb {
+    let mut e = Reverb::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e.reset();
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
+    let ev = [(4800, "algo", 8.0), (9600, "decay", 20.0), (12000, "era", 1.0), (12000, "dry", -20.0)];
+    dk::bit_for_bit(make, &HALL, &ev, 960, 0);
+    dk::bit_for_bit(make, &SPRING, &ev, 960, 0);
+    // trails on: dormant once the tail has rung out (3 s decay)
+    let mut t = HALL.to_vec();
+    t[8].1 = 1.0;
+    dk::bit_for_bit(make, &t, &[], 48000 * 8, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _t = dk::timing();
+    dk::cost(make, &HALL);
+    dk::cost(make, &SPRING);
+}
+
+#[test]
+fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
+    // trails on: the tail rings out on its own, then dormant; woken, nothing of before
+    for set in [&HALL[..], &SPRING[..], &[("algo", 8.0), ("decay", 30.0), ("size", 55.0), ("mix", 50.0)][..], &[("algo", 10.0), ("predelay", 250.0)][..]] {
+        let mut set = set.to_vec();
+        set.push(("trails", 1.0));
+        let mut e = make(&set, 128);
+        let x = dk::pink(48000, 0.2, 3);
+        dk::render2(&mut e, &x, &x, 128, &[]);
+        e.set_param("bypass", 1.0);
+        let z = vec![0.0f32; 48000 * 120];
+        let mut at = None;
+        for (k, c) in z.chunks(128).enumerate() {
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            e.process(&mut [&mut a, &mut b]);
+            if e.is_dormant() {
+                at = Some(k * 128);
+                break;
+            }
+        }
+        let ms = at.map(|k| k as f64 / 48.0);
+        eprintln!("{:?}: dormant {ms:?} ms after the bypass", &set[..2]);
+        assert!(ms.is_some(), "never dormant");
+        e.set_param("bypass", 0.0);
+        let (a, b, _) = dk::render2(&mut e, &z[..96000], &z[..96000], 128, &[]);
+        let pk = a.iter().chain(&b).fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(pk < 1e-6, "an old tail came back: {pk}");
+    }
+    // frozen: it never rings out, never dormant (by design)
+    let mut e = make(&[("freeze", 1.0), ("trails", 1.0)], 128);
+    let x = dk::pink(48000, 0.2, 3);
+    e.set_param("freeze", 0.0);
+    dk::render2(&mut e, &x, &x, 128, &[]);
+    e.set_param("freeze", 1.0);
+    dk::render2(&mut e, &x[..4800], &x[..4800], 128, &[]);
+    e.set_param("bypass", 1.0);
+    let z = vec![0.0f32; 48000 * 5];
+    dk::render2(&mut e, &z, &z, 128, &[]);
+    assert!(!e.is_dormant());
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
+    let x = dk::held_note(96000);
+    for set in [&HALL[..], &SPRING[..], &[("trails", 0.0)][..], &[("trails", 1.0)][..], &[("algo", 7.0), ("swell", 400.0), ("trails", 0.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            // from rest: the input fades in (5 ms), the tail's input 20 ms
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _t = dk::timing();
+    // a new algorithm and era: under a floor heard (−60 dBFS pink peaks over −50) it takes the
+    // structural dip and its clear (≈ 0.3 ms in the dip's block, as when playing): the floors that
+    // count as silence only
+    for (block, floor) in [(32, 3e-5), (128, 3e-4)] {
+        // best of five: a loaded machine's clock, the first touch of the lines' pages
+        let (w, s) = (0..5).map(|_| dk::arrival(make, &SPRING, floor, 0.0, false, block, Reverb::is_dormant)).map(|(w, s, _, _)| (w, s)).fold((f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+        eprintln!("spring, block {block}, floor {floor}: worst {w:.1} µs vs steady median {s:.1}");
+        assert!(w < 3.0 * s + 100.0);
+    }
+    let r = dk::arrival_check(make, &HALL, 20.0, 3.0, Reverb::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the preset set after prepare, before the guitar: at once, no structural dip, no glide
+    let mut e = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = SPRING.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(!e.pending && !e.pending_era && e.gate.value() == 1.0 && e.algo == Algo::Spring && e.era == 2, "a structural dip on arrival");
+    assert!(e.mix.value() == 100.0 && e.dry_g.value() == 0.0, "a glide on arrival");
 }
