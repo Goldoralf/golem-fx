@@ -170,6 +170,15 @@ const VOICE_FADE_MS: f32 = 5.0;
 const CAR_ATT_MS: f32 = 5.0;
 const CAR_REL_MS: f32 = 30.0;
 const CBAR_MS: f32 = 200.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Leaving the dormant bypass the vocoder runs this long unheard (ms) before its 10 ms crossfade.
+const WAKE_MS: f32 = 10.0;
+/// Woken with no carrier level to carry over (bypassed since reset), C̄ settles with this time
+/// constant (ms) for `CBAR_WAKE_TICKS` ticks instead of `CBAR_MS`.
+const CBAR_WAKE_MS: f32 = 2.0;
+const CBAR_WAKE_MS_LEN: f32 = 20.0;
 /// 1 / C̄ is clamped at +24 dB above a −18 dBFS carrier.
 const INV_MAX: f64 = 125.892_541_179_416_7;
 /// Flatten's floor under C̄ (−40 dB).
@@ -725,6 +734,25 @@ pub struct Vocoder {
     trim_lin: f64,
     // meters
     f0_meter: f32,
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the vocoder restarts from rest on the current
+    /// settings (a frozen vowel kept).
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no bank, source or wave crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter was set since the last rest.
+    dirty: bool,
+    /// Leaving the dormant bypass: samples the vocoder runs unheard (the dry out) before the crossfade,
+    /// its detectors settling on the signal.
+    wake_hold: u32,
+    /// Tests: the hold in ms.
+    #[doc(hidden)]
+    pub wake_ms: f32,
+    /// Control ticks left on which C̄ settles fast (`CBAR_WAKE_MS`): woken with no level to carry over.
+    cbar_fast: u32,
 }
 
 impl Vocoder {
@@ -793,6 +821,13 @@ impl Vocoder {
             trim_key: 0.0,
             trim_lin: 1.0,
             f0_meter: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
+            cbar_fast: 0,
         }
     }
 
@@ -945,9 +980,11 @@ impl Vocoder {
         // the gate's window: one period of the register's lowest note
         let reg = self.register();
         self.smax.set_window((sr / REGISTERS[reg].0).ceil() as usize);
+        // on the way to bypass nothing is re-designed and the notes hold: what moves lands on wake
+        let hold = self.bypass.target() == 0.0;
         // a setup change designs the other core and crossfades
         let s = self.setup();
-        if !self.fade.is_running() && s != self.cores[self.act].setup {
+        if !hold && !self.fade.is_running() && s != self.cores[self.act].setup {
             let other = 1 - self.act;
             let (cb, flat) = (self.cores[self.act].cbar, self.cores[self.act].flat);
             let c = &mut self.cores[other];
@@ -990,18 +1027,26 @@ impl Vocoder {
         let jump = self.jump;
         let drone = !tracked;
         let srd = sr as f64;
-        for (i, vo) in self.voices.iter_mut().enumerate() {
-            let target = root + iv[i] + oct;
-            vo.semi = if drone && !jump { target + (vo.semi - target) * vc } else { target };
-            vo.target = if i < nv { gscale } else { 0.0 };
-            let hz = hz_of(vo.semi).min(0.45 * srd);
-            vo.ss.set_freq(hz, detune, srd);
+        if !hold {
+            for (i, vo) in self.voices.iter_mut().enumerate() {
+                let target = root + iv[i] + oct;
+                vo.semi = if drone && !jump { target + (vo.semi - target) * vc } else { target };
+                vo.target = if i < nv { gscale } else { 0.0 };
+                let hz = hz_of(vo.semi).min(0.45 * srd);
+                vo.ss.set_freq(hz, detune, srd);
+            }
+            self.jump = false;
         }
-        self.jump = false;
         // cores
         let formant = self.formant.value().clamp(-12.0, 12.0);
         let tilt = self.tilt.value().clamp(-6.0, 6.0);
-        let cbar_c = one_pole_coef(CBAR_MS as f64 * 0.001 * sr as f64 / n);
+        let cbar_ms = if self.cbar_fast > 0 {
+            self.cbar_fast -= 1;
+            CBAR_WAKE_MS
+        } else {
+            CBAR_MS
+        };
+        let cbar_c = one_pole_coef(cbar_ms as f64 * 0.001 * sr as f64 / n);
         let ncar = if self.split { 2 } else { 1 };
         let act = self.act;
         let running = self.fade.is_running();
@@ -1082,6 +1127,32 @@ impl Vocoder {
         }
         let v = self.v;
         self.bypass.set_target(if v[p::BYPASS] >= 0.5 { 0.0 } else { 1.0 });
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.bypass.target() == 0.0 {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                return;
+            }
+            // switched on: from rest on the current settings, then the 10 ms crossfade
+            self.restart(true);
+            self.bypass.set_immediate(0.0);
+            self.bypass.set_target(1.0);
+            self.wake_hold = (self.wake_ms * 0.001 * self.sr) as u32;
+        }
+        // a new source or wave crossfades (not on the way to bypass: it lands on wake)
+        if self.bypass.target() != 0.0 {
+            let swap = |cur: &mut usize, prev: &mut usize, fade: &mut LinearRamp, new: usize| {
+                if new != *cur {
+                    *prev = if fade.is_settled() || fade.value() >= 0.5 { *cur } else { *prev };
+                    *cur = new;
+                    fade.set_immediate(0.0);
+                    fade.set_target(1.0);
+                }
+            };
+            swap(&mut self.src_cur, &mut self.src_prev, &mut self.source_fade, idx(v[p::SOURCE], 4));
+            swap(&mut self.wave_cur, &mut self.wave_prev, &mut self.wave_fade, idx(v[p::WAVE], 4));
+        }
         self.freeze.set_target(if v[p::FREEZE] >= 0.5 { 1.0 } else { 0.0 });
         // the carrier needs two sides: a stereo supersaw, or Self on a stereo main with L ≠ R
         if nch == 2 && !self.split {
@@ -1102,25 +1173,63 @@ impl Vocoder {
         let unv_on = v[p::UNVOICED] > 0.0 || v[p::NOISE] > 0.0;
 
         for i in 0..n {
+            let pk = buffers[..nch].iter().map(|b| b[i].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                self.bypass.settle();
+            }
+            // ---- the bypass settled: dormant from this sample on (block-size independent)
+            if self.bypass.target() == 0.0 && self.bypass.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, i);
+                self.f0_meter = 0.0;
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: what a patch sets lands at once
+                if self.dirty {
+                    self.restart(true);
+                }
+                self.heard = pk >= QUIET;
+            }
             if self.clock.is_multiple_of(self.ctl as u64) {
                 self.control();
             }
             self.clock += 1;
-            // smoothers
-            self.formant.next();
-            self.env_rel.next();
-            let flatten = (self.flatten.next() as f64 * 0.01).clamp(0.0, 1.0);
-            self.tilt.next();
-            let sib = self.sib.next() as f64 * 0.01;
-            let mix = self.mix.next();
-            let noise = self.noise.next() as f64 * 0.01;
-            self.env_att.next();
-            let thresh = self.thresh.next();
-            let unvoiced = self.unvoiced.next() as f64 * 0.01;
-            self.detune.next();
-            let spread = self.spread.next();
-            let out_db = self.output.next();
-            self.octave.next();
+            // smoothers (they hold on the way to bypass: what moves lands on wake)
+            let (flatten, sib, mix, noise, thresh, unvoiced, spread, out_db) = if self.bypass.target() == 0.0 {
+                (
+                    self.flatten.value(),
+                    self.sib.value(),
+                    self.mix.value(),
+                    self.noise.value(),
+                    self.thresh.value(),
+                    self.unvoiced.value(),
+                    self.spread.value(),
+                    self.output.value(),
+                )
+            } else {
+                self.formant.next();
+                self.env_rel.next();
+                self.tilt.next();
+                self.env_att.next();
+                self.detune.next();
+                self.octave.next();
+                (
+                    self.flatten.next(),
+                    self.sib.next(),
+                    self.mix.next(),
+                    self.noise.next(),
+                    self.thresh.next(),
+                    self.unvoiced.next(),
+                    self.spread.next(),
+                    self.output.next(),
+                )
+            };
+            let flatten = (flatten as f64 * 0.01).clamp(0.0, 1.0);
+            let sib = sib as f64 * 0.01;
+            let noise = noise as f64 * 0.01;
+            let unvoiced = unvoiced as f64 * 0.01;
             let fx = self.freeze.next() as f64;
 
             let mut x = [0.0f64; 2];
@@ -1272,7 +1381,13 @@ impl Vocoder {
             }
             let (cd, cw) = self.mix_cs;
             let og = if out_db == 0.0 { 1.0 } else { 10f64.powf(out_db as f64 / 20.0) };
-            let b = self.bypass.next() as f64;
+            let b = if self.wake_hold > 0 && self.bypass.target() == 1.0 {
+                self.wake_hold -= 1;
+                0.0
+            } else {
+                self.wake_hold = 0;
+                self.bypass.next() as f64
+            };
             for c in 0..nch {
                 let y = (x[c] * cd + wet[c] * cw) * og;
                 let y = if b >= 1.0 { y } else { x[c] + (y - x[c]) * b };
@@ -1331,6 +1446,84 @@ impl Effect for Vocoder {
     }
 
     fn reset(&mut self) {
+        self.restart(false);
+        self.virgin = true;
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        let Some(i) = PARAMS.iter().position(|pi| pi.id == id) else {
+            return;
+        };
+        let old = self.v[i];
+        self.v[i] = value;
+        self.dirty = true;
+        let pi = &PARAMS[i];
+        let x = value.clamp(pi.min, pi.max);
+        let now = self.clock;
+        match i {
+            p::FORMANT if value != old => self.formant.set_target(x, now),
+            p::ENV_REL if value != old => self.env_rel.set_target(x, now),
+            p::SIB if value != old => self.sib.set_target(x, now),
+            p::MIX if value != old => self.mix.set_target(x, now),
+            p::FLATTEN if value != old => self.flatten.set_target(x, now),
+            p::NOISE if value != old => self.noise.set_target(x, now),
+            p::TILT if value != old => self.tilt.set_target(x, now),
+            p::ENV_ATT => self.env_att.set_target(x),
+            p::THRESH => self.thresh.set_target(x),
+            p::UNVOICED => self.unvoiced.set_target(x),
+            p::DETUNE => self.detune.set_target(x),
+            p::SPREAD => self.spread.set_target(x),
+            p::OUTPUT => self.output.set_target(x),
+            p::OCTAVE => self.octave.set_target(x.round() * 12.0),
+            p::FREEZE => {
+                if value >= 0.5 && old < 0.5 {
+                    for c in self.cores.iter_mut() {
+                        c.capture();
+                    }
+                }
+            }
+            p::REGISTER => {
+                let reg = idx(value, 4);
+                if reg < 3 {
+                    let (lo, hi) = REGISTERS[reg];
+                    self.det[0].set_range(lo, hi);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn meter(&self, id: &str) -> Option<f32> {
+        match id {
+            "f0" => Some(self.f0_meter),
+            "state" => Some(if self.gate_open { 1.0 } else { 0.0 }),
+            _ => None,
+        }
+    }
+
+    fn process(&mut self, buffers: &mut [&mut [f32]]) {
+        self.process_block(buffers);
+    }
+}
+
+impl Vocoder {
+    /// Bypassed and settled: nothing runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Everything from rest on the current settings (reset, leaving the dormant bypass, a patch landing
+    /// before any signal). A frozen vowel stays frozen (it is the player's, not the pedal's state);
+    /// with `carry` the carrier's level statistics carry over (not on reset: a reset is a fresh start).
+    fn restart(&mut self, carry: bool) {
+        let frozen = self.v[p::FREEZE] >= 0.5;
+        let held_setup = self.cores[self.act].setup;
+        // the carrier's level statistics (C̄, 200 ms) carry over, as on a setup change: from zero they
+        // would take 200 ms to settle, the flattened bands' gain wobbling meanwhile
+        let (cbar, flat) = (self.cores[self.act].cbar, self.cores[self.act].flat);
+        let mut held = [0.0f64; MAX_BANDS];
+        let hn = self.cores[self.act].n.min(MAX_BANDS);
+        held[..hn].copy_from_slice(&self.cores[self.act].held[..hn]);
         let v = self.v;
         let cl = |i: usize| v[i].clamp(PARAMS[i].min, PARAMS[i].max);
         self.formant.settle(cl(p::FORMANT));
@@ -1405,69 +1598,19 @@ impl Effect for Vocoder {
         for vo in self.voices.iter_mut() {
             vo.gain = vo.target;
         }
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        let Some(i) = PARAMS.iter().position(|pi| pi.id == id) else {
-            return;
-        };
-        let old = self.v[i];
-        self.v[i] = value;
-        let pi = &PARAMS[i];
-        let x = value.clamp(pi.min, pi.max);
-        let swap = |cur: &mut usize, prev: &mut usize, fade: &mut LinearRamp, new: usize| {
-            if new != *cur {
-                *prev = if fade.is_settled() || fade.value() >= 0.5 { *cur } else { *prev };
-                *cur = new;
-                fade.set_immediate(0.0);
-                fade.set_target(1.0);
-            }
-        };
-        let now = self.clock;
-        match i {
-            p::FORMANT if value != old => self.formant.set_target(x, now),
-            p::ENV_REL if value != old => self.env_rel.set_target(x, now),
-            p::SIB if value != old => self.sib.set_target(x, now),
-            p::MIX if value != old => self.mix.set_target(x, now),
-            p::FLATTEN if value != old => self.flatten.set_target(x, now),
-            p::NOISE if value != old => self.noise.set_target(x, now),
-            p::TILT if value != old => self.tilt.set_target(x, now),
-            p::ENV_ATT => self.env_att.set_target(x),
-            p::THRESH => self.thresh.set_target(x),
-            p::UNVOICED => self.unvoiced.set_target(x),
-            p::DETUNE => self.detune.set_target(x),
-            p::SPREAD => self.spread.set_target(x),
-            p::OUTPUT => self.output.set_target(x),
-            p::OCTAVE => self.octave.set_target(x.round() * 12.0),
-            p::FREEZE => {
-                if value >= 0.5 && old < 0.5 {
-                    for c in self.cores.iter_mut() {
-                        c.capture();
-                    }
-                }
-            }
-            p::SOURCE => swap(&mut self.src_cur, &mut self.src_prev, &mut self.source_fade, idx(value, 4)),
-            p::WAVE => swap(&mut self.wave_cur, &mut self.wave_prev, &mut self.wave_fade, idx(value, 4)),
-            p::REGISTER => {
-                let reg = idx(value, 4);
-                if reg < 3 {
-                    let (lo, hi) = REGISTERS[reg];
-                    self.det[0].set_range(lo, hi);
-                }
-            }
-            _ => {}
+        self.cbar_fast = 0;
+        if carry && cbar[0] > 0.0 {
+            self.cores[0].cbar = [cbar[0]; 2];
+            self.cores[0].flat = [flat[0]; 2];
+        } else if carry {
+            self.cbar_fast = (CBAR_WAKE_MS_LEN * 0.001 * TICK_HZ) as u32;
         }
-    }
-
-    fn meter(&self, id: &str) -> Option<f32> {
-        match id {
-            "f0" => Some(self.f0_meter),
-            "state" => Some(if self.gate_open { 1.0 } else { 0.0 }),
-            _ => None,
+        if frozen && self.cores[0].setup == held_setup {
+            self.cores[0].held[..hn].copy_from_slice(&held[..hn]);
         }
-    }
-
-    fn process(&mut self, buffers: &mut [&mut [f32]]) {
-        self.process_block(buffers);
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.wake_hold = 0;
     }
 }

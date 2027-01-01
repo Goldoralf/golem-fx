@@ -123,6 +123,7 @@ fn level_settings(bands: f32) -> Vec<(&'static str, f32)> {
 
 #[test]
 fn level_matches_the_modulator() {
+    let _g = shared();
     // §5 Level: pink modulator, Saw carrier, flatten 100 %, default release: wet = modulator (low – high)
     let x = pink(4 * SR as usize, 0.1, 5);
     let reference = band_limited_rms(&x, 100.0, 7000.0);
@@ -137,6 +138,7 @@ fn level_matches_the_modulator() {
 
 #[test]
 fn level_against_flatten_per_wave() {
+    let _g = shared();
     // §5 Level vs flatten: reported; the per-wave trim is added only if a sweep moves it > 3 dB
     let x = pink(3 * SR as usize, 0.1, 6);
     let reference = band_limited_rms(&x, 100.0, 7000.0);
@@ -164,6 +166,7 @@ fn level_against_flatten_per_wave() {
 
 #[test]
 fn flatten_removes_the_carrier_tilt() {
+    let _g = shared();
     // §5 Flatten: saw (−6 dB / oct) and buzz (flat) carriers give the same spectrum at 100 %, differ by
     // the tilt at 0 %
     let x = pink(4 * SR as usize, 0.1, 7);
@@ -186,6 +189,7 @@ fn flatten_removes_the_carrier_tilt() {
 
 #[test]
 fn self_identity() {
+    let _g = shared();
     // §5 Self identity (pink noise in place of the voice DI): third-octave envelope within ±3 dB
     let x = pink(4 * SR as usize, 0.1, 8);
     let mut e = fresh(&[("source", 3.0), ("sib", 0.0), ("unvoiced", 0.0), ("thresh", -90.0)], 1);
@@ -200,6 +204,7 @@ fn self_identity() {
 
 #[test]
 fn carrier_purity_after_the_vocoder() {
+    let _g = shared();
     // §5 Carrier purity: a held B5 (988 Hz: Drone, key B, octave +2) under a steady envelope
     // (pink modulator, release 2 s): inharmonic residue against the strongest partial
     let x = pink(3 * SR as usize, 0.1, 9);
@@ -240,6 +245,7 @@ fn carrier_purity_after_the_vocoder() {
 
 #[test]
 fn formant_shift_moves_the_envelope_an_octave() {
+    let _g = shared();
     // §5 Formant: a two-formant vowel, `formant` +12: the peak moves up one octave ± 1 band
     let x = vowel(2 * SR as usize, |_| 110.0, (700.0, 1800.0), 1.0);
     let peak = |formant: f32| {
@@ -269,6 +275,7 @@ fn formant_shift_moves_the_envelope_an_octave() {
 
 #[test]
 fn lag_is_bounded_in_every_band() {
+    let _g = shared();
     // §5 Lag: a tone at a band centre, AM at 10 Hz: delay of the band envelope against the input's
     // modulation, attack 1 ms, release 20 ms: ≤ 4 / (2π b) + 1.5 ms, and ≤ 17.5 ms everywhere
     let k = Coefs::default();
@@ -326,6 +333,7 @@ fn lag_is_bounded_in_every_band() {
 
 #[test]
 fn unvoiced_detector_and_its_edges() {
+    let _g = shared();
     // §5 V/UV (synthetic): vowel → "s" (white noise above 3 kHz) → vowel; u ≥ 0.5 within 6 ms of the
     // fricative, u < 0.5 on the vowels; with `unvoiced` 100 % no 5 ms window more than 2 dB over the
     // louder steady level
@@ -374,6 +382,7 @@ fn unvoiced_detector_and_its_edges() {
 
 #[test]
 fn gate_bleed_and_sibilance_are_silent() {
+    let _g = shared();
     // §5 Gate and Sibilance: bleed at −70 dBFS (pink) under `thresh` −60: the wet ≤ −90 dBFS, the
     // sibilance path included; no chatter on a 70 Hz tone 3 dB over the threshold
     // −70 dBFS of pink bleed is a peak level near −58 dBFS: the gate reads peaks (one period's
@@ -406,6 +415,7 @@ fn gate_bleed_and_sibilance_are_silent() {
 
 #[test]
 fn tracking_pending_and_octave_guard() {
+    let _g = shared();
     // §5 Tracking (synthetic voice, Mid): silence, then a 196 Hz vowel: pending at −12 dB until the
     // first voiced frame, then on the note; the f0 meter within 10 cents; a single-frame octave error is
     // not believed
@@ -431,6 +441,7 @@ fn tracking_pending_and_octave_guard() {
 
 #[test]
 fn pending_carrier_is_twelve_db_down() {
+    let _g = shared();
     // A Drone-free check of the pending level: Tracked on an unpitched input stays pending, its carrier
     // band sum 12 dB under the same carrier once voiced (car_gain witness via the output level)
     let x = pink(2 * SR as usize, 0.1, 12);
@@ -446,6 +457,7 @@ fn pending_carrier_is_twelve_db_down() {
 
 #[test]
 fn quantize_does_not_trill_and_chords_stay_in_key() {
+    let _g = shared();
     // §5 Quantize: a 220 Hz note with a ±60 ¢ vibrato at 5.5 Hz, Chromatic: one note
     let n = 2 * SR as usize;
     let x = vowel(n, |t| 220.0 * 2f64.powf(0.6 * (TAU * 5.5 * t).sin() / 12.0), (700.0, 1200.0), 1.0);
@@ -492,6 +504,7 @@ fn quantize_does_not_trill_and_chords_stay_in_key() {
 
 #[test]
 fn freeze_holds_the_vowel() {
+    let _g = shared();
     // §2.4: freeze, then the singer stops: the vocoder keeps the vowel (the gate is bypassed for the
     // held envelopes)
     let n = SR as usize;
@@ -516,6 +529,7 @@ fn freeze_holds_the_vowel() {
 
 #[test]
 fn stereo_spread_keeps_the_mono_sum_and_supersaw_is_stereo() {
+    let _g = shared();
     let x = pink(SR as usize, 0.1, 13);
     let mut e = fresh(&[("source", 1.0), ("spread", 100.0), ("thresh", -90.0)], 2);
     let mut l = x.clone();
@@ -541,6 +555,7 @@ fn stereo_spread_keeps_the_mono_sum_and_supersaw_is_stereo() {
 
 #[test]
 fn every_source_wave_and_chord_is_finite() {
+    let _g = shared();
     let x = pink(SR as usize / 2, 0.3, 14);
     for src in 0..4 {
         for wave in 0..4 {
@@ -557,6 +572,7 @@ fn every_source_wave_and_chord_is_finite() {
 
 #[test]
 fn bank_change_crossfades_without_a_gap() {
+    let _g = shared();
     // `bands` 24 → 8 → 40 while a vowel plays: no 5 ms window falls more than 9 dB or rises 3 dB
     let n = SR as usize;
     let x = vowel(n, |_| 150.0, (700.0, 1200.0), 1.0);
@@ -588,6 +604,7 @@ fn bank_change_crossfades_without_a_gap() {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = shared();
     let n = 4 * SR as usize;
     let x = pink(n, 0.1, 3);
     let v = vowel(n, |t| 150.0 * (1.0 + 0.02 * (TAU * 5.0 * t).sin()), (700.0, 1200.0), 1.0);
@@ -608,5 +625,103 @@ fn cpu_report() {
             e.process(&mut sl);
         }
         println!("{name}: {:.0} ns / sample", t.elapsed().as_secs_f64() * 1e9 / n as f64);
+    }
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// "Song-key pad": the Drone, a seventh, the supersaw, 32 bands.
+    const PAD: [(&str, f32); 6] = [("source", 1.0), ("chord", 4.0), ("wave", 3.0), ("env_rel", 400.0), ("mix", 35.0), ("bands", 32.0)];
+    /// "Choir of one": tracked, a triad in key, the supersaw.
+    const CHOIR: [(&str, f32); 6] = [("source", 0.0), ("chord", 3.0), ("quantize", 2.0), ("wave", 3.0), ("env_rel", 120.0), ("bands", 20.0)];
+
+    fn maker(scene: &'static [(&'static str, f32)]) -> impl Fn(usize, &[(&str, f32)]) -> Vocoder {
+        move |block, extra| {
+            let mut e = Vocoder::new();
+            for &(k, v) in scene.iter().chain(extra) {
+                e.set_param(k, v);
+            }
+            e.prepare(kit::SR, block, 2);
+            e
+        }
+    }
+
+    fn mk_default(block: usize) -> Vocoder {
+        let mut e = Vocoder::new();
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        let ms = kit::assert_bit_for_bit(&maker(&PAD), &[("source", 3.0), ("bands", 12.0)], 10.5);
+        eprintln!("vocoder: the input bit for bit {ms} ms after the switch");
+        kit::assert_bit_for_bit(&maker(&CHOIR), &[("wave", 0.0), ("register", 3.0)], 10.5);
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("vocoder", &maker(&PAD));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        let x = kit::held_note(96000, 220.0);
+        for (name, scene) in [("pad", &PAD), ("choir", &CHOIR)] {
+            // the steady signal's own sub-20 Hz content (the pad's, on all along) is the floor of the
+            // thump figures
+            let own = kit::switches(&maker(scene), &x, 64).thump_steady;
+            let s = kit::assert_switches(name, &maker(scene), &x, 0.02, 1.25 * own);
+            eprintln!("vocoder {name} worst: {s}");
+        }
+    }
+
+    /// A frozen vowel is the player's: it is still there after a dormant bypass.
+    #[test]
+    fn a_frozen_vowel_survives_the_bypass() {
+        let _g = shared();
+        let mk = maker(&PAD);
+        let x = kit::held_note(48000, 220.0);
+        let mut e = mk(64, &[("mix", 100.0)]);
+        let sil = vec![0.0f32; 24000];
+        // sing, freeze, stop singing: the pad holds the vowel
+        let _ = kit::render2(&mut e, &x, &x, 64, &[(24000, "freeze", 1.0)]);
+        let (a, _, _) = kit::render2(&mut e, &sil, &sil, 64, &[]);
+        let before = a[12000..].iter().map(|v| v * v).sum::<f32>().sqrt();
+        let _ = kit::render2(&mut e, &sil, &sil, 64, &[(0, "bypass", 1.0)]);
+        assert!(e.is_dormant());
+        let (b, _, _) = kit::render2(&mut e, &sil, &sil, 64, &[(0, "bypass", 0.0)]);
+        let after = b[12000..].iter().map(|v| v * v).sum::<f32>().sqrt();
+        eprintln!("vocoder frozen: {before:.3} before, {after:.3} after the bypass");
+        assert!(before > 0.1 && (after / before - 1.0).abs() < 0.1, "{before} → {after}");
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 220.0);
+        for scene in [&PAD, &CHOIR] {
+            let r = kit::assert_arrival_best("vocoder", &mk_default, scene, &x, &|e: &Vocoder| e.is_dormant(), 10.0, 200.0);
+            eprintln!("vocoder arrival: {r:?}");
+        }
     }
 }
