@@ -870,3 +870,119 @@ fn cpu() {
     }
     assert!(mono <= 500.0, "{mono:.0} ns");
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's dynamic EQ: Amount 150, a static low lift, two dynamic cuts, a high shelf down.
+    const SCENE: [(&str, f32); 6] = [("amount", 150.0), ("b1_gain", 3.0), ("b2_thresh", -30.0), ("b2_range", 9.0), ("b3_thresh", -30.0), ("b4_gain", -2.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> DynEq {
+        let mut e = DynEq::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            e.set_param(k, v);
+        }
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    fn mk_default(block: usize) -> DynEq {
+        let mut e = DynEq::new();
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("b2_shape", 2.0), ("amount", 60.0)], 10.5);
+        eprintln!("dyneq: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("dyneq", &mk));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        let s = kit::assert_switches("dyneq", &mk, &x, 0.02, 0.0);
+        eprintln!("dyneq worst: {s}");
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("b3_shape", 2.0), ("b2_sc", 1.0)]).collect();
+        timed(|| {
+            kit::assert_arrival("dyneq", &mk_default, &scene, &x, &|e: &DynEq| e.is_dormant(), 10.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once (no glide, no shape crossfade): the render is
+    /// the one of the pedal loaded with it and fed the note from its reset, bit for bit (the readers
+    /// restart with the patch: the floor they heard is forgotten).
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(24000, 110.0);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let extra = [("b3_shape", 2.0)];
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(k, v) in SCENE.iter().chain(&extra) {
+            a.set_param(k, v);
+        }
+        let mut b = mk(64, &extra);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            b.process(&mut [cb]);
+        }
+        assert!(ya.iter().zip(&yb).all(|(p, q)| p.to_bits() == q.to_bits()), "the patch did not land at once");
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake's warm-up against the un-bypass transient"]
+fn wake_survey() {
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 110.0);
+    let scene = [("amount", 150.0), ("b1_gain", 3.0), ("b2_thresh", -30.0), ("b2_range", 9.0), ("b3_thresh", -30.0), ("b4_gain", -2.0)];
+    for ms in [0.0, 10.0, 15.0, 20.0, 30.0] {
+        let mk = |block: usize, extra: &[(&str, f32)]| {
+            let mut e = DynEq::new();
+            for &(k, v) in scene.iter().chain(extra) {
+                e.set_param(k, v);
+            }
+            e.wake_ms = ms;
+            e.prepare(kit::SR, block, 2);
+            e
+        };
+        eprintln!("wake {ms} ms: {}", kit::switches(&mk, &x, 64));
+    }
+}

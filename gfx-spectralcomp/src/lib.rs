@@ -20,7 +20,8 @@
 //!   family (two channels counted whatever the layout); above, its work is cut into units spread over
 //!   the hop (`stft::due`): +H of latency in Studio, +H of detection lag in Live.
 //! - **Output** (§2.8): static auto make-up (pink at −18 dBFS RMS, 0 dB under a key), linear `mix`
-//!   with the dry aligned, `delta` (wet − dry), `out` after the mix, `bypass` keeping the latency;
+//!   with the dry aligned, `delta` (wet − dry), `out` after the mix, `bypass` keeping the latency
+//!   (settled, only the rings run: README "Dormant bypass");
 //!   meters `gr`, `lift_gr` and eight signed octave curves `dyn_*`.
 //!
 //! `mode` (and `window` in Studio) are set-up switches: 10 ms out, switch, silence while the new
@@ -134,6 +135,15 @@ const MAX_PASSES: usize = 24;
 /// Bins (or samples) per unit of a per-bin pass, and design points per unit of the targets: small
 /// enough that the units spread over the hop keep every 64-sample block light (README §2.9).
 const PIECE: usize = 256;
+/// Below this peak the input and the key count as silence (−50 dBFS): the floor of what sits before the
+/// pedal (a NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// The wake's unheard warm-up (ms; Studio's is at least its latency, the overlap-add filling). Surveyed
+/// in Live (`wake_survey`, held 110 Hz note, 4 – 9 dB of compression): 0 ms overshoots the steady peak
+/// by 24 % and thumps 1.7 × the switch to bypass below 20 Hz (the third-octave bells restart from
+/// flat under the fade); 5 ms 1.9 ×, 10 ms 1.3 ×, 15 ms 0.5 ×, 20 ms 0.7 ×; heard within 1 dB after
+/// 8, 11, 17, 21, 26 ms.
+const WAKE_LIVE_MS: f32 = 15.0;
 const POINTS_PER_UNIT: usize = 14;
 
 /// Number of pieces of at most [`PIECE`] covering `len` items.
@@ -372,6 +382,19 @@ pub struct SpectralComp {
     m_lift: f32,
     m_lift_age: u32,
     hold_len: u32,
+    /// Bypassed and settled: only the rings run (Studio's dry delay, the history a wake analyses).
+    dormant: bool,
+    /// Something other than silence came in (main or key) since reset: until then what a patch sets
+    /// lands at once (knobs without their glides, `mode` and `window` without the set-up fades).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Samples the wake holds the bypass on the dry while the engine, restarted from rest, fills.
+    wake_hold: usize,
+    /// The wake's unheard warm-up (ms; Studio's is at least its latency). Public for the survey test.
+    #[doc(hidden)]
+    pub wake_live_ms: f32,
 }
 
 impl SpectralComp {
@@ -444,6 +467,12 @@ impl SpectralComp {
             m_lift: 0.0,
             m_lift_age: 0,
             hold_len: 2400,
+            dormant: false,
+            heard: false,
+            virgin: true,
+            dirty: false,
+            wake_hold: 0,
+            wake_live_ms: WAKE_LIVE_MS,
         };
         s.prepare(48000.0, 512, 1);
         s.reset();
@@ -596,6 +625,95 @@ impl SpectralComp {
         self.fr.pending = false;
         self.since = 0;
         self.xf = 1.0;
+    }
+
+    /// Bypassed and settled: only the rings run (test witness).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every knob at once on its target, a pending `mode` / `window` switch applied without its fades
+    /// (the arrival before any signal, the wake).
+    fn land(&mut self) {
+        let v = self.v;
+        let c = |i: usize| v[i].clamp(PARAMS[i].min, PARAMS[i].max);
+        self.thresh.settle(c(p::THRESH));
+        self.thresh.reset();
+        self.slope.settle(c(p::SLOPE));
+        self.slope.reset();
+        self.mix.settle(c(p::MIX));
+        self.mix.reset();
+        self.out.settle(c(p::OUT));
+        self.out.reset();
+        self.link.set_immediate(c(p::LINK));
+        self.delta_g.set_immediate(if v[p::DELTA] >= 0.5 { 1.0 } else { 0.0 });
+        if self.setup != Setup::Idle || self.want_mode() != self.mode || (self.mode == STUDIO && self.want_window() != self.window) {
+            // the engine switches at once; before any signal it keeps the frame phase and the
+            // follower's start it had (the pedal loaded with the patch would have the same)
+            let (since, instant) = (self.since, self.instant_frames);
+            self.apply_setup();
+            self.since = if since < self.lay.h { since } else { 0 };
+            self.instant_frames = instant;
+        }
+        self.setup = Setup::Idle;
+        self.setup_g.set_immediate(1.0);
+        if self.want_source() != self.source {
+            self.source = self.want_source();
+            self.xf = 1.0;
+        }
+        self.glide_step(true);
+        self.makeup_now();
+        self.makeup.set_immediate(self.makeup_want());
+        self.dirty = false;
+    }
+
+    /// The wake: what changed meanwhile lands at once, the engine restarts from rest on the rings'
+    /// history (kept while dormant), then holds the bypass on the dry until its output is whole:
+    /// [`WAKE_LIVE_MS`], and in Studio at least the latency (the overlap-add fills).
+    fn wake(&mut self) {
+        self.land();
+        self.clear_engine();
+        self.instant_frames = HOP_DIV;
+        let ms = (self.wake_live_ms * 0.001 * self.sr).round() as usize;
+        self.wake_hold = if self.mode == STUDIO { self.latency_now().max(ms) } else { ms };
+        self.dormant = false;
+    }
+
+    /// Dormant: the rings go on (the dry delay in Studio, the history for the wake); nothing else.
+    fn rings_only(&mut self, buffers: &mut [&mut [f32]], key: Option<&[&[f32]]>, nch: usize, from: usize, n: usize) {
+        if self.virgin {
+            // only silence so far? (a wake then switches at once)
+            self.virgin = buffers[..nch].iter().all(|b| b[from..n].iter().all(|v| v.abs() < QUIET))
+                && key.is_none_or(|k| k.iter().all(|b| b[from.min(b.len())..n.min(b.len())].iter().all(|v| v.abs() < QUIET)));
+        }
+        let mask = self.ring_mask;
+        let d = self.latency_now();
+        let c0 = self.clock;
+        for c in 0..nch {
+            let ring = &mut self.sig[c].ring;
+            let b = &mut buffers[c][from..n];
+            if d == 0 {
+                for (i, s) in b.iter().enumerate() {
+                    ring[(c0 as usize + i) & mask] = if s.is_finite() { *s } else { 0.0 };
+                }
+            } else {
+                for (i, s) in b.iter_mut().enumerate() {
+                    let now = c0 + i as u64;
+                    ring[now as usize & mask] = if s.is_finite() { *s } else { 0.0 };
+                    *s = ring[now.wrapping_sub(d as u64) as usize & mask];
+                }
+            }
+        }
+        if let Some(k) = key {
+            let nk = k.len().min(2);
+            let ring = &mut self.sig[KEY].ring;
+            for i in from..n {
+                let a = k[0].get(i).copied().unwrap_or(0.0);
+                let v = if nk == 2 { 0.5 * (a + k[1].get(i).copied().unwrap_or(0.0)) } else { a };
+                ring[(c0 as usize + i - from) & mask] = if v.is_finite() { v } else { 0.0 };
+            }
+        }
+        self.clock += (n - from) as u64;
     }
 
     /// Applies a `mode` / `window` switch at the silent point of a set-up fade.
@@ -1083,8 +1201,47 @@ impl SpectralComp {
         let n = buffers[0].len();
         let key = key.filter(|k| !k.is_empty());
         let nk = key.map_or(0, |k| k.len().min(2));
+        if self.dormant {
+            if self.bypass_g.target() == 0.0 {
+                // a `mode` / `window` switch while dormant lands at once (the dry delay moves with it)
+                if self.want_mode() != self.mode || (self.mode == STUDIO && self.want_window() != self.window) {
+                    self.apply_setup();
+                }
+                self.rings_only(buffers, key, nch, 0, n);
+                return;
+            }
+            // switched on: restart from rest, the bypass fades 0 → 1 (10 ms) after the warm-up
+            self.wake();
+        }
+        if !self.heard && self.dirty {
+            // nothing heard yet: a patch lands at once
+            self.land();
+        }
         let mask = self.ring_mask;
         for i in 0..n {
+            if !self.heard || self.virgin {
+                let mut pk = 0.0f32;
+                for c in 0..nch {
+                    pk = pk.max(buffers[c][i].abs());
+                }
+                if let Some(k) = key {
+                    for c in k.iter() {
+                        pk = pk.max(c.get(i).map_or(0.0, |v| v.abs()));
+                    }
+                }
+                self.heard = self.heard || pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+                if self.virgin {
+                    // only silence so far: the bypass switches at once
+                    self.bypass_g.settle();
+                }
+            }
+            if self.bypass_g.target() == 0.0 && self.bypass_g.is_settled() && self.setup == Setup::Idle {
+                // bypassed and settled: from here on only the rings
+                self.dormant = true;
+                self.rings_only(buffers, key, nch, i, n);
+                return;
+            }
             self.thresh.next();
             self.slope.next();
             let mix = (self.mix.next() * 0.01).clamp(0.0, 1.0);
@@ -1096,7 +1253,12 @@ impl SpectralComp {
             // smoothstep crossfades (no slope corners)
             let ss = |v: f32| v * v * (3.0 - 2.0 * v);
             let dl = ss(self.delta_g.next());
-            let byp = ss(self.bypass_g.next());
+            let byp = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                0.0
+            } else {
+                ss(self.bypass_g.next())
+            };
             // set-up switch: fade out, switch at silence, wait for the new engine (a full window
             // and four solver periods), fade in; smoothstep fades (no slope corners)
             let lin = self.setup_g.next();
@@ -1314,6 +1476,11 @@ impl Effect for SpectralComp {
         self.m_gr_age = 0;
         self.m_lift = 0.0;
         self.m_lift_age = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
+        self.wake_hold = 0;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -1322,6 +1489,9 @@ impl Effect for SpectralComp {
         };
         let old = self.v[i];
         self.v[i] = value;
+        if value != old {
+            self.dirty = true;
+        }
         let pi = &PARAMS[i];
         let x = value.clamp(pi.min, pi.max);
         match i {

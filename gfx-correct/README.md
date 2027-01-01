@@ -743,3 +743,32 @@ Still open:
 (envelope peaks in Studio), Breathy, Octave errors, Wide leap, Note under vibrato, Not a vibrato (the
 semitone trill), Scoop, Changes, Splices residue. The vibrato model's thresholds and the onset-phase end
 are the prototype's values (§2.3, §2.4), to set on sung DIs (Monday's session).
+
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent,
+62 ns / frame bypassed against 62 playing, the tracker and both engines running).
+- Once the 10 ms fade reaches the delayed input (and no set-up fade is under way), only the dry delay
+  lines run: the output is the input delayed by the reported latency, bit for bit, 10 ms after the
+  switch (Live 315 samples, Studio 1,259 at 48 kHz; `tests::dormant`, blocks 32 – 128, L = R and L ≠ R,
+  `corr`, `offset`, `vibrato` moved while bypassed). A `fastmode` / `register` change while dormant
+  lands at once: the latency moves and the delay with it. Bypassed 2.6 – 3.1 ns / frame against 127 –
+  133 on in Live, 1.3 – 1.8 against 100 – 157 in Studio (test); gfx-bench 2 vs 54 ns.
+- Switched on: what changed meanwhile lands at once, the tracker and the engines restart from rest; the
+  bypass stays on the delayed input while their history fills (the latency) and, in Studio, 20 ms
+  more, then fades (10 ms). Held note (110 + 220 Hz, −11 dBFS; A major, filter 0.05, vibrato 50 %, a
+  quarter-tone up): Live, step 0.0061 (steady 0.0060), below 20 Hz 0.00040 against 0.0030 for the
+  switch to bypass, peak 0.288 (steady 0.288); Studio, step 0.0059, below 20 Hz 0.0021 against 0.0020,
+  peak 0.293. Any switch crossfades two pitches there, and the low end is the beat's phase at the fade:
+  the bound is the running pedal's un-bypass (the bypass as it was) at the worst of sixteen instants.
+  Without Studio's 20 ms (`wake_survey`) its restarted grains thump 2.3 × (5 ms 2.3 ×, 10 ms 3.6 ×,
+  20 ms 1.1 ×, 30 ms 1.3 ×). **The correction is whole from the wake after 7 + 10 ms in Live, 26 + 20 +
+  10 ms in Studio** (at the level the kit reads, the dry and the corrected note are the same: within
+  1 dB at once).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once: the knobs without their glides, `fastmode` and `register` without
+  the set-up fades (the latency at once): the render is bit for bit the pedal's loaded with it
+  (`a_patch_before_any_signal_lands_at_once`). Golem's arrival (−90 … −60 dBFS floor or DC, the scene,
+  a note): bypassed, dormant within the first block; on, worst block ≤ 21 µs at 128 (steady 8 µs); a
+  −40 dBFS floor is heard: dormant after the fade (10.7 – 12 ms).
+- Goldens: every test above unchanged.

@@ -698,6 +698,33 @@ Each one was forced by a measured failure on the synthetic bench. Every constant
    exemptions (`lookahead`, `fire`) could be written.
 10. The dB curve's half-rise is −24.5 dB (§2.5 says "≈ −24 dB").
 
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent, but
+172 ns / frame bypassed against 169 playing).
+- Once the 5 ms linear engage fade reaches the dry, only the lookahead's delay runs (nothing at all at
+  `lookahead` 0): the output is the input, delayed by the reported latency, bit for bit 5.0 ms after the
+  switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `depth` and `legato` moved while bypassed;
+  at 10 ms lookahead, also across a lookahead change made while dormant). Decided per sample. Bypassed
+  0.3 – 1.3 ns / frame against 256 – 293 on (test); gfx-bench 0 vs 319 ns. At `lookahead` 0 the delay's
+  history is not kept while dormant: a lookahead set while dormant starts from silence (a setup change,
+  which the host re-aligns anyway).
+- The 5 ms fade out is the swell as it plays (no structural crossfade; the knobs' smoothers cost
+  nothing).
+- Engaged: the knobs and the lookahead land at once, the detectors start from rest (L, B, C; A keeps its
+  last state), then the engage as always: Closed + L, a ringing chord dips under `depth` and swells in.
+  A, B and C are deaf for the wake's first 20 ms (past the pick's slope and hold windows): a note held
+  through the engage is not a new pick, a new pick after it is heard (`a_pick_after_the_wake_is_heard`,
+  `never_silent`: L at +1 ms as before). Held note (110 + 220 Hz, −11 dBFS, rise 300 ms, depth 90):
+  within 0.00 dB of the engage of the pedal whose detectors ran bypassed (`never_dormant`, 50 – 800 ms);
+  step 0.0059 (steady 0.0074), below 20 Hz 0.0019, as before. "Within 1 dB of the pedal on all along"
+  is not asked: the engage swells in by design (§2.4).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once (knobs, lookahead without its crossfade). Golem's arrival (−90 …
+  −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on, worst block
+  ≤ 31 µs (steady ≤ 20 µs); a −40 dBFS floor is heard: dormant after the fade (5.3 – 6 ms).
+- Goldens: `renders_are_bit_identical_to_before_pitchjump_set_times` unchanged.
+
 ### Left for the owner
 
 - **Listening.**

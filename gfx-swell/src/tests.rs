@@ -947,6 +947,8 @@ fn fnv_into(h: &mut u64, y: &[f32]) {
 /// gfx-swell renders bit for bit as before (the constant was taken on the build before it).
 #[test]
 fn renders_are_bit_identical_to_before_pitchjump_set_times() {
+    // heavy: not beside a timing test
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = 0xcbf29ce484222325u64;
     let x = legato_line_for_null(SR as f64, 5.0);
     for (legato, source) in [(50.0, 0.0), (100.0, 0.0), (80.0, 1.0)] {
@@ -960,3 +962,175 @@ fn renders_are_bit_identical_to_before_pitchjump_set_times() {
 }
 
 const SET_TIMES_HASH: u64 = 0x56feff8064dbd283;
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        let last = k == 5;
+        if last {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's swell: a 300 ms rise, depth 90, some legato, no lookahead.
+    const SCENE: [(&str, f32); 5] = [("rise", 300.0), ("depth", 90.0), ("legato", 40.0), ("sens", 60.0), ("level", 2.0)];
+
+    fn mk_with(block: usize, extra: &[(&str, f32)], never: bool) -> Swell {
+        let mut s = Swell::new();
+        s.never_dormant = never;
+        for &(id, v) in SCENE.iter().chain(extra) {
+            s.set_param(id, v);
+        }
+        s.prepare(kit::SR, block, 2);
+        s.reset();
+        s
+    }
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Swell {
+        mk_with(block, extra, false)
+    }
+
+    fn mk_default(block: usize) -> Swell {
+        let mut s = Swell::new();
+        s.prepare(kit::SR, block, 2);
+        s.reset();
+        s
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("depth", 40.0), ("legato", 100.0)], 5.5);
+        eprintln!("swell: the input bit for bit {ms} ms after the switch");
+    }
+
+    /// With a lookahead the bypassed output is the input delayed by the reported latency, bit for bit,
+    /// also when the lookahead is changed while dormant (once its 20 ms crossfade is done).
+    #[test]
+    fn bypassed_with_lookahead_is_the_delayed_input() {
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 3);
+        let r = kit::pink(n, 0.1, 4);
+        for block in kit::BLOCKS {
+            let mut s = mk(block, &[("lookahead", 2.0)]);
+            let lat = s.latency();
+            let (l, rr, _) = kit::render2(&mut s, &x, &r, block, &[(4800, "bypass", 1.0)]);
+            let from = 4800 + 480 + block;
+            assert!((from..n).all(|k| l[k].to_bits() == x[k - lat].to_bits() && rr[k].to_bits() == r[k - lat].to_bits()), "block {block}");
+            assert!(s.is_dormant());
+            let mut s = mk(block, &[("lookahead", 2.0), ("bypass", 1.0)]);
+            let (l, _, _) = kit::render2(&mut s, &x, &r, block, &[(9600, "lookahead", 3.0)]);
+            let lat2 = s.latency();
+            assert!((0..9600).all(|k| k < lat || l[k].to_bits() == x[k - lat].to_bits()), "block {block}: before the change");
+            assert!((9600 + 960 + block..n).all(|k| l[k].to_bits() == x[k - lat2].to_bits()), "block {block}: after the change");
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("swell", &mk));
+    }
+
+    /// The engage is the swell's own gesture (README §2.4): Closed + L, a ringing chord dips under
+    /// `depth` in 5 ms and swells in over `rise`. Woken from the dormant bypass, it is that engage, the
+    /// detectors started from rest: bounded by the engage of the pedal whose detectors ran bypassed
+    /// (`never_dormant`, as before), and by the steady signal's steps.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        let legacy = |block: usize, extra: &[(&str, f32)]| mk_with(block, extra, true);
+        for block in kit::BLOCKS {
+            let s = kit::switches(&mk, &x, block);
+            let o = kit::switches(&legacy, &x, block);
+            eprintln!("swell block {block}: {s}");
+            eprintln!("swell block {block}, as before: {o}");
+            assert!(s.step_on <= 1.2 * s.step_steady.max(0.02), "block {block}: step {}", s.step_on);
+            assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "block {block}: bypass step {}", s.step_off);
+            assert!(s.thump_on <= 1.25 * o.thump_on.max(0.002), "block {block}: thump {} vs {}", s.thump_on, o.thump_on);
+            assert!(s.peak_on <= 1.2 * s.peak_steady, "block {block}: peak {} vs {}", s.peak_on, s.peak_steady);
+            // the same gesture: one onset, the same swell
+            let t0 = 48000 / block * block;
+            let mut a = mk(block, &[("bypass", 1.0)]);
+            let mut b = legacy(block, &[("bypass", 1.0)]);
+            let (ya, _, _) = kit::render2(&mut a, &x, &x, block, &[(t0, "bypass", 0.0)]);
+            let (yb, _, _) = kit::render2(&mut b, &x, &x, block, &[(t0, "bypass", 0.0)]);
+            let rms = |y: &[f32], k: usize| (y[k..k + 480].iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / 480.0).sqrt().max(1e-9);
+            let worst = (t0 + 2400..t0 + 38400).step_by(480).map(|k| (20.0 * (rms(&ya, k) / rms(&yb, k)).log10()).abs()).fold(0.0, f64::max);
+            eprintln!("swell block {block}: the woken swell within {worst:.2} dB of the engage as before (50 – 800 ms)");
+            assert!(worst < 1.0, "block {block}: {worst} dB off the engage as before");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("lookahead", 1.0)]).collect();
+        timed(|| {
+            kit::assert_arrival("swell", &mk_default, &scene, &x, &|s: &Swell| s.is_dormant(), 5.0, 200.0);
+        });
+    }
+
+    /// The knobs and the lookahead a patch sets before any signal land at once.
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(19200, 110.0);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("lookahead", 2.0)]).collect();
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(id, v) in &scene {
+            a.set_param(id, v);
+        }
+        let mut b = mk(64, &[("lookahead", 2.0)]);
+        let mut fb = floor.clone();
+        b.process(&mut [&mut fb]);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            b.process(&mut [cb]);
+        }
+        // the delay lines hold the same floor; the detectors heard the same floor
+        let d = ya[960..].iter().zip(&yb[960..]).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        assert!(d < 1e-4, "the patch glided: {d}");
+    }
+
+    /// Engaged on a ringing chord, the swell comes through L (README §2.4); a new pick after the wake's
+    /// 20 ms of deafness to A, B and C is heard as one.
+    #[test]
+    fn a_pick_after_the_wake_is_heard() {
+        let x = strings(1.5, &[(110.0, 2.0), (164.8, 2.0)], &[(0.05, 0, Act::Pluck(0.2)), (0.06, 1, Act::Pluck(0.2)), (0.8, 0, Act::Pluck(0.3))]);
+        let mut s = with(&[("bypass", 1.0)]);
+        let mut y = x.clone();
+        let mut ev = vec![];
+        for (k, c) in y.chunks_mut(64).enumerate() {
+            if k * 64 >= n_of(0.5) {
+                s.set_param("bypass", 0.0);
+            }
+            s.process(&mut [c]);
+            s.take_events(&mut ev);
+        }
+        print("engage, re-pick", &ev);
+        let on = accepted(&after(&ev, 0.49));
+        assert_eq!(on[0].src, Source::Level, "{on:?}");
+        assert!(on.iter().any(|e| e.src == Source::Pick && (ms_of(e.at) - 800.0).abs() < 2.0), "{on:?}");
+    }
+}

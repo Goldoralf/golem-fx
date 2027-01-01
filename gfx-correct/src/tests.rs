@@ -388,3 +388,202 @@ fn live_onset_and_level() {
         assert!(db.abs() < 0.5, "{db}");
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A vocal patch: A major, a quicker filter, half the vibrato kept, a quarter-tone up.
+    const SCENE: [(&str, f32); 6] = [("key", 9.0), ("scale", 1.0), ("filter", 0.05), ("vibrato", 50.0), ("offset", 0.25), ("hysteresis", 30.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Correct {
+        let mut c = Correct::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            c.set_param(k, v);
+        }
+        c.prepare(kit::SR, block, 2);
+        c
+    }
+
+    fn studio(block: usize, extra: &[(&str, f32)]) -> Correct {
+        let x: Vec<(&str, f32)> = [("fastmode", 0.0)].iter().chain(extra).copied().collect();
+        mk(block, &x)
+    }
+
+    fn mk_default(block: usize) -> Correct {
+        let mut c = Correct::new();
+        c.prepare(kit::SR, block, 2);
+        c
+    }
+
+    /// Bypassed: the input delayed by the latency (315 samples in Live, 1,152 in Studio at 48 kHz),
+    /// bit for bit, 10 ms after the switch; a `register` change while dormant moves the delay at once.
+    #[test]
+    fn bypassed_is_the_delayed_input() {
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 3);
+        let r = kit::pink(n, 0.1, 4);
+        for m in [&mk as &kit::Maker<'_, Correct>, &studio] {
+            for block in kit::BLOCKS {
+                let mut c = m(block, &[]);
+                let lat = c.latency();
+                let (l, rr, _) = kit::render2(&mut c, &x, &r, block, &[(9600, "corr", 0.5), (9600, "bypass", 1.0), (19200, "offset", -1.0), (28800, "vibrato", 120.0)]);
+                let from = 9600 + 480 + block;
+                assert!((from..n).all(|k| l[k].to_bits() == x[k - lat].to_bits() && rr[k].to_bits() == r[k - lat].to_bits()), "latency {lat}, block {block}");
+                assert!(c.is_dormant());
+                let mut c = m(block, &[("bypass", 1.0)]);
+                let (l, _, _) = kit::render2(&mut c, &x, &r, block, &[(9600, "register", 0.0)]);
+                let lat2 = c.latency();
+                assert!(lat2 > lat);
+                let at = 9600usize.div_ceil(block) * block;
+                assert!((lat + block..9600).all(|k| l[k].to_bits() == x[k - lat].to_bits()), "block {block}: before the change");
+                assert!((at + lat2..n).all(|k| l[k].to_bits() == x[k - lat2].to_bits()), "block {block}: after the change");
+                eprintln!("correct: bypassed, the input {lat} samples late bit for bit; register Low, {lat2}");
+            }
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("correct", &mk));
+        timed(|| kit::assert_cheap("correct, Studio", &studio));
+    }
+
+    /// The wake holds the delayed input while the tracker and the engines fill their history (the
+    /// latency; in Studio 20 ms more), then fades (10 ms). The patch transposes a quarter-tone:
+    /// any switch crossfades two pitches, and its low end is the beat's phase at the fade (the
+    /// restarted shifter's phase against the dry is as arbitrary as the running one's). The thump is
+    /// bounded by the un-bypass of the pedal that ran all along (the bypass as it was) at the worst of
+    /// sixteen instants over the 40 ms after the switch, or the switch to bypass.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        for (name, m) in [("Live", &mk as &kit::Maker<'_, Correct>), ("Studio", &studio)] {
+            for block in kit::BLOCKS {
+                let s = kit::switches(m, &x, block);
+                eprintln!("correct {name} block {block}: {s}");
+                let t0 = 48000 / block * block;
+                let mut on = m(block, &[]);
+                let lat = on.latency();
+                let (yo, _, _) = kit::render2(&mut on, &x, &x, block, &[]);
+                let old = (0..16).map(|k| ideal_thump(&x, &yo, lat, t0, k * 120)).fold(s.thump_off, f64::max);
+                eprintln!("correct {name} block {block}: the running pedal's un-bypass, worst {old:.5}");
+                assert!(s.step_on <= 1.2 * s.step_steady.max(0.02), "{name} block {block}: step {}", s.step_on);
+                assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "{name} block {block}: bypass step {}", s.step_off);
+                assert!(s.thump_on <= 1.25 * old, "{name} block {block}: thump {} vs {old}", s.thump_on);
+                assert!(s.peak_on <= 1.2 * s.peak_steady, "{name} block {block}: peak {} vs {}", s.peak_on, s.peak_steady);
+                assert!(s.heard_ms.is_some_and(|ms| ms <= 40.0), "{name} block {block}: heard after {:?} ms", s.heard_ms);
+            }
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        timed(|| {
+            kit::assert_arrival("correct", &mk_default, &SCENE, &x, &|c: &Correct| c.is_dormant(), 10.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once (`fastmode` and `register` without the
+    /// set-up fades, the latency at once; the knobs without their glides): the render is the pedal's
+    /// loaded with it. Without `offset` there: a transposition moves Live's head over the silence
+    /// before the note, state and not a setting; it lands at once too (checked on its own).
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(24000, 110.0);
+        let floor = vec![0.0f32; 1440];
+        let scene: Vec<(&str, f32)> = SCENE.iter().copied().filter(|&(k, _)| k != "offset").collect();
+        for extra in [&[][..], &[("fastmode", 0.0), ("register", 0.0)][..]] {
+            let mut a = mk_default(64);
+            let mut fa = floor.clone();
+            a.process(&mut [&mut fa]);
+            for &(k, v) in scene.iter().chain(extra) {
+                a.set_param(k, v);
+            }
+            let mut b = Correct::new();
+            for &(k, v) in scene.iter().chain(extra) {
+                b.set_param(k, v);
+            }
+            b.prepare(kit::SR, 64, 2);
+            if extra.is_empty() {
+                let mut fb = floor.clone();
+                b.process(&mut [&mut fb]);
+            }
+            // a setup change lands as the setup's reset, at the note: the pedal loaded with it and
+            // reset there (no silence before)
+            let (mut ya, mut yb) = (x.clone(), x.clone());
+            for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+                a.process(&mut [ca]);
+                b.process(&mut [cb]);
+                assert_eq!(a.latency(), b.latency());
+            }
+            let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+            eprintln!("correct {extra:?}: a patch before any signal, {d:e} off the pedal loaded with it");
+            assert!(d < 1e-6, "{extra:?}: the patch glided: {d}");
+        }
+        let mut a = mk_default(64);
+        a.process(&mut [&mut vec![0.0f32; 1440]]);
+        a.set_param("offset", 0.25);
+        a.process(&mut [&mut vec![0.0f32; 64]]);
+        assert_eq!(a.off_s, 0.25f32 as f64, "offset glided");
+    }
+
+    /// The thump of the un-bypass of a pedal that ran all along (the bypass as it was: the same 10 ms
+    /// linear crossfade from the delayed input to the steady render), started `hold` after `t0`.
+    fn ideal_thump(x: &[f32], yo: &[f32], lat: usize, t0: usize, hold: usize) -> f64 {
+        let t1 = t0 + hold;
+        let ideal: Vec<f32> = (0..x.len())
+            .map(|k| {
+                let dry = if k >= lat { x[k - lat] } else { 0.0 };
+                let v = ((k as f64 - t1 as f64) / 480.0).clamp(0.0, 1.0) as f32;
+                (1.0 - v) * dry + v * yo[k]
+            })
+            .collect();
+        kit::transition(&ideal, t0, kit::SR as f64).1
+    }
+
+    #[test]
+    #[ignore = "diagnostics: the wake's warm-up past the latency"]
+    fn wake_survey() {
+        let x = kit::held_note(96000, 110.0);
+        for st in [0.0] {
+            for ms in [0.0, 5.0, 10.0, 20.0, 30.0] {
+                let s = kit::switches(&|b: usize, e: &[(&str, f32)]| {
+                    let x: Vec<(&str, f32)> = [("fastmode", st)].iter().chain(e).copied().collect();
+                    let mut m = mk(b, &x);
+                    m.wake_ms = ms;
+                    m
+                }, &x, 64);
+                eprintln!("fastmode {st} wake +{ms} ms: {s}");
+                let mut on = mk(64, &[("fastmode", st)]);
+                let lat = on.latency();
+                let (yo, _, _) = kit::render2(&mut on, &x, &x, 64, &[]);
+                eprintln!("  the running pedal faded in there: {:.5}", ideal_thump(&x, &yo, lat, 48000 / 64 * 64, lat + (ms * 48.0) as usize));
+            }
+        }
+    }
+}

@@ -188,6 +188,15 @@ const SWITCH_FADE_MS: f32 = 10.0;
 const PHASE_FADE_MS: f32 = 10.0;
 const GLIDE_MS: f32 = 20.0;
 
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+
+/// The wake's unheard warm-up in Minimum (ms): see `MbComp::wake_ms`. Surveyed (`wake_survey`, held 82 Hz
+/// note, the scene at Amount 150): 0 ms thumps 4 × the switch to bypass below 20 Hz (the compressors
+/// attack from no reduction under the fade), 20 ms 1.8 ×, 30 ms 1.1 ×, heard within 1 dB after 35 ms.
+const WAKE_MS: f32 = 30.0;
+
 /// dB → gain, exactly 1.0 at 0 dB.
 #[inline]
 fn gain(db: f64) -> f64 {
@@ -357,6 +366,25 @@ impl Engine {
         }
     }
 
+    /// [`Engine::configure`], the linearizers' kernels rendered only in Linear (Minimum does not play
+    /// them; a `phase` switch renders them at its silent point).
+    fn configure_for(&mut self, cfg: Config, sr: f32, e: [f32; 3], linear: bool) {
+        if linear {
+            self.configure(cfg, sr, e);
+            return;
+        }
+        self.cfg = cfg;
+        let nb = cfg.map().len();
+        let (xs, n) = cfg.freqs(e);
+        for c in 0..2 {
+            self.tree[c] = Tree::new(cfg.order, nb);
+            self.tree[c].prepare(sr, GLIDE_MS);
+            for k in 0..n {
+                self.tree[c].set_freq_now(k, xs[k]);
+            }
+        }
+    }
+
     fn set_freqs(&mut self, e: [f32; 3], linear: bool) {
         let (xs, n) = self.cfg.freqs(e);
         for c in 0..2 {
@@ -365,6 +393,24 @@ impl Engine {
             }
             if linear {
                 self.lin[c].set_sections(self.cfg.order, &xs[..n]);
+            }
+        }
+    }
+
+    /// From rest on the crossovers `e` (the wake from the dormant bypass, a patch before any signal):
+    /// the trees at their frequencies without a glide, the linearizers' history silent (a kernel of
+    /// new crossovers rendered at once).
+    fn rest(&mut self, e: [f32; 3], linear: bool) {
+        let (xs, n) = self.cfg.freqs(e);
+        for c in 0..2 {
+            self.tree[c].reset();
+            for k in 0..n {
+                self.tree[c].set_freq_now(k, xs[k]);
+            }
+            // Minimum does not play the linearizers (a `phase` switch clears them at its silent point)
+            if linear {
+                self.lin[c].set_sections(self.cfg.order, &xs[..n]);
+                self.lin[c].reset();
             }
         }
     }
@@ -465,6 +511,24 @@ pub struct MbComp {
     meters: Meters,
     /// Each slot's last band gain per channel (linear, make-up and `<b>_gain` included).
     g_hold: [[f64; 2]; BANDS],
+    /// Bypassed and settled: nothing runs but, in Linear, the delay ring (output = the input delayed
+    /// by the reported latency, bit for bit). Left when the bypass is switched off: the compressor
+    /// restarts from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands at
+    /// once (no glide, no structural or phase switch).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// Skipped the delay ring while dormant in Minimum (its history is stale).
+    stale: bool,
+    /// Samples the wake holds the bypass on the delayed input, in Linear: the linearizer restarted from
+    /// silence and its output is complete L samples later.
+    wake_hold: usize,
+    /// The wake's unheard warm-up in Minimum (ms): the compressors, restarted from rest, attack before
+    /// the fade (Linear holds L anyway). Public for the survey test.
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl MbComp {
@@ -516,6 +580,12 @@ impl MbComp {
             dpos: 0,
             meters: Meters::default(),
             g_hold: [[1.0; 2]; BANDS],
+            dormant: false,
+            heard: false,
+            virgin: true,
+            stale: false,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
         };
         m.prepare(48000.0, 512, 1);
         m
@@ -661,9 +731,104 @@ impl MbComp {
         }
     }
 
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// From rest on the current settings, the delay ring kept (the wake from the dormant bypass with
+    /// `hold`, a patch landing before any signal without): every smoother on its target, the structure
+    /// and `phase` wanted at once (no switch), trees, linearizers, detection and compressors from rest.
+    fn restart(&mut self, hold: bool) {
+        let bv = self.bypass.value();
+        self.update();
+        let bt = self.bypass.target();
+        let want = self.want_cfg();
+        self.linear = self.v[p::PHASE] >= 0.5;
+        let e = self.xs;
+        let linear = self.linear;
+        self.sw = Switch::Idle;
+        self.phase_sw = PhaseSwitch::Idle;
+        self.phase_gain.set_immediate(1.0);
+        if self.eng[self.active].cfg != want {
+            self.active = 0;
+            self.eng[0].configure_for(want, self.sr, e, linear);
+        }
+        let a = self.active;
+        self.eng[a].rest(e, linear);
+        let (xs, n) = want.freqs(e);
+        for d in self.det.iter_mut() {
+            d.reset();
+            for k in 0..n {
+                d.set_freq_now(k, xs[k]);
+            }
+        }
+        for c in self.comp.iter_mut() {
+            c.reset();
+        }
+        self.settle();
+        // the bypass keeps its own fade
+        self.bypass.set_immediate(bv);
+        self.bypass.set_target(bt);
+        self.lift = [[0.0; 2]; BANDS];
+        if self.stale {
+            for d in self.delay.iter_mut() {
+                d.iter_mut().for_each(|v| *v = 0.0);
+            }
+            self.dpos = 0;
+            self.stale = false;
+        }
+        self.static_cache = [(f32::NAN, f32::NAN, 1.0); BANDS];
+        self.level_cache = (f32::NAN, 1.0);
+        self.meters = Meters::default();
+        self.g_hold = [[1.0; 2]; BANDS];
+        self.wake_hold = match (hold, linear) {
+            (false, _) => 0,
+            (true, true) => self.lat,
+            (true, false) => (self.wake_ms * 0.001 * self.sr).round() as usize,
+        };
+        self.dormant = false;
+        self.heard = false;
+    }
+
+    /// Dormant, from sample `from`: in Linear the input through the delay ring (as the bypassed
+    /// output), in Minimum nothing.
+    fn delay_only(&mut self, buffers: &mut [&mut [f32]], nch: usize, from: usize) {
+        // a `phase` change while dormant lands at once (its latency with it)
+        self.linear = self.v[p::PHASE] >= 0.5;
+        if !self.linear {
+            self.stale = true;
+            return;
+        }
+        if self.stale {
+            for d in self.delay.iter_mut() {
+                d.iter_mut().for_each(|v| *v = 0.0);
+            }
+            self.dpos = 0;
+            self.stale = false;
+        }
+        let dlen = self.delay[0].len();
+        let n = buffers[0].len();
+        let dpos = self.dpos;
+        for c in 0..nch {
+            let (line, mut w) = (&mut self.delay[c], dpos);
+            for y in buffers[c][from..n].iter_mut() {
+                let r = if w + 1 == dlen { 0 } else { w + 1 };
+                line[w] = *y;
+                *y = line[r];
+                w = r;
+            }
+        }
+        self.dpos = (dpos + (n - from)) % dlen;
+    }
+
     /// Starts a `bands` / `slope` switch or a `phase` switch when one is wanted and none is running.
     fn start_switches(&mut self) {
         if self.sw != Switch::Idle || self.phase_sw != PhaseSwitch::Idle {
+            return;
+        }
+        // on the way to bypass no switch starts (what is wanted lands on wake)
+        if self.bypass.target() == 1.0 {
             return;
         }
         let want = self.want_cfg();
@@ -805,6 +970,11 @@ impl Effect for MbComp {
         self.level_cache = (f32::NAN, 1.0);
         self.meters = Meters::default();
         self.g_hold = [[1.0; 2]; BANDS];
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.stale = false;
+        self.wake_hold = 0;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -831,13 +1001,50 @@ impl Effect for MbComp {
         if nch == 0 {
             return;
         }
-        if self.dirty {
-            self.update();
-        }
         let n = buffers[0].len();
+        let bypassed = self.v[p::BYPASS] >= 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|x| x.abs() < QUIET));
+        // ---- dormant bypass: nothing runs but Linear's delay ring
+        if self.dormant {
+            if bypassed {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.clock += n as u64;
+                self.delay_only(buffers, nch, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the compressor starts from rest; the
+            // bypass fades 1 → 0 (10 ms; in Linear after the linearizer's L samples)
+            self.restart(true);
+        }
+        if self.dirty {
+            if self.heard {
+                self.update();
+            } else {
+                // nothing heard yet: a patch lands at once (no glide, no switch)
+                self.restart(false);
+            }
+        }
         let mut meters = Meters::default();
         let dlen = self.delay[0].len();
         for i in 0..n {
+            let mut pk = 0.0f32;
+            for c in 0..nch {
+                pk = pk.max(buffers[c][i].abs());
+            }
+            if self.virgin {
+                self.bypass.settle();
+            }
+            // ---- the bypass settled: dormant from this sample on (block-size independent)
+            if self.bypass.target() == 1.0 && self.bypass.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, i);
+                self.clock += (n - i) as u64;
+                self.meters = meters;
+                self.delay_only(buffers, nch, i);
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            self.heard = self.heard || pk >= QUIET;
             self.clock += 1;
             self.start_switches();
             let (pg, pin) = self.phase_step();
@@ -854,7 +1061,12 @@ impl Effect for MbComp {
             let guard = self.guard.next();
             let link = self.link.next() * 0.01;
             let dl = ramp_shape(&mut self.delta);
-            let bp = ramp_shape(&mut self.bypass);
+            let bp = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                1.0
+            } else {
+                ramp_shape(&mut self.bypass)
+            };
             let mut s = [0.0f64; BANDS];
             for b in 0..BANDS {
                 s[b] = ramp_shape(&mut self.solo[b]);

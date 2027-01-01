@@ -121,6 +121,34 @@ the DIs; the Lift-transient law on the pick-attack DI; the Listening row; disper
 audibility (Minimum vs Linear); golem-rack's `mb-comp` catalogue entry, the "set before playing" note
 for `phase`, and the signed `<b>_dyn` meters in the UI.
 
+**Dormant bypass** (2027-01-01, asked by golem-rack after gfx-fuzz ran its circuit bypassed; gfx-bench
+before, 48 kHz: 952 ns / frame bypassed against 919 playing).
+- Once the 10 ms bypass fade reaches the input, nothing runs but, in Linear, the delay ring: the output
+  is the input (delayed by L in Linear) bit for bit 10.0 ms after the switch (`tests::dormant`, blocks
+  32 – 128, L = R and L ≠ R, `bands` and Amount moved while bypassed; Linear and a Minimum → Linear change
+  made while dormant, which lands at once with its latency). Decided per sample. Bypassed 0.1 – 1.0 ns /
+  frame against 1,193 – 2,380 on (Minimum), 1.5 – 1.8 against 1,279 – 1,330 (Linear); gfx-bench 0 vs
+  589 ns.
+- On the way to bypass no `bands` / `slope` / `phase` switch starts: what is wanted lands on wake.
+- Switched on: the knobs land at once, the structure and `phase` wanted are built at once (no preroll,
+  no second engine), trees, linearizers, detection and compressors restart from rest.
+  - Minimum: 30 ms unheard (the output stays the input while the compressors attack), then the 10 ms
+    fade. Held note (82 + 165 Hz, −11 dBFS; 4 bands LR8, Amount 150, tilt 30, Lift on the highs): within
+    1 dB of the pedal on all along after 35 ms; step 0.0044 (steady 0.0044); below 20 Hz 0.0057 against
+    0.0051 for the switch to bypass. Without the warm-up (`wake_survey`): heard after 2 ms but 0.0217
+    below 20 Hz, 4 × the switch (the compressors attack from no reduction under the fade); 20 ms: 1.8 ×.
+  - Linear: the bypass holds the delayed input for L (2,048 samples, 42.7 ms) while the linearizer,
+    restarted from silence, fills, then fades: within 1 dB after 49 ms, past golem's 40 ms scene budget.
+    Justified: in Linear everything is L late; the wet is complete only from the input at the wake on,
+    and feeding it the L samples it missed would cost L samples of convolution in one block (the
+    overrun golem-rack measured). Below 20 Hz 0.0033 against 0.0034 for the switch to bypass.
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once (knobs, the structure, `phase`; the restart costs ~10 µs). Golem's
+  arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on,
+  worst block ≤ 192 µs at 128 (steady 119 µs), ≤ 93 µs at 32 in Linear (steady 31 µs); a −40 dBFS floor
+  is heard: dormant after the fade (10.7 – 12 ms).
+- Goldens: every §5 row unchanged (`bypass_is_a_null` included).
+
 ## 1. State of the art
 
 Survey of 2026-11-14. **[V]** read in a manual or primary page · **[I]** secondary source or inference ·

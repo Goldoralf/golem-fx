@@ -338,3 +338,165 @@ fn sticky_slots_persist() {
     assert_eq!(s.meter("count"), Some(2.0));
 }
 
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A rehearsal patch: two Fixed notches (one on the note's second harmonic), six Live slots.
+    const SCENE: [(&str, f32); 7] = [
+        ("live_count", 6.0),
+        ("fix1_hz", 220.0),
+        ("fix1_cut", 9.0),
+        ("fix1_w", 80.0),
+        ("fix2_hz", 2500.0),
+        ("fix2_cut", 12.0),
+        ("depth", 9.0),
+    ];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Suppressor {
+        let mut s = Suppressor::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            s.set_param(k, v);
+        }
+        s.prepare(kit::SR, block, 2);
+        s
+    }
+
+    fn mk_default(block: usize) -> Suppressor {
+        let mut s = Suppressor::new();
+        s.prepare(kit::SR, block, 2);
+        s
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("fix1_cut", 15.0), ("polarity", 1.0), ("shift", 4.0)], 20.5);
+        eprintln!("suppressor: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("suppressor", &mk));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        let s = kit::assert_switches("suppressor", &mk, &x, 0.02, 0.0);
+        eprintln!("suppressor worst: {s}");
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        timed(|| {
+            kit::assert_arrival("suppressor", &mk_default, &SCENE, &x, &|s: &Suppressor| s.is_dormant(), 20.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once: the Fixed notches without their 20 ms glide.
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(24000, 110.0);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(k, v) in SCENE.iter() {
+            a.set_param(k, v);
+        }
+        // the pedal loaded with it, fed the same floor
+        let mut b = mk(64, &[]);
+        let mut fb = floor.clone();
+        b.process(&mut [&mut fb]);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            b.process(&mut [cb]);
+        }
+        assert_eq!(a.notches(), b.notches());
+        let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        eprintln!("suppressor: a patch before any signal, {d:e} off the pedal loaded with it");
+        assert!(d < 1e-4, "the patch glided: {d}");
+    }
+
+    /// A Live notch the policy set, and a learned (sticky) one, survive a bypass: bypassed for a second
+    /// and switched on, the same notches cut, from the wake.
+    #[test]
+    fn learned_and_live_notches_survive_a_bypass() {
+        let sr = 48000.0;
+        let mut s = sup(sr, 1, &[("content", 1.0)]);
+        let x = howl_like((sr * 1.5) as usize, sr as f64, 1234.0, 60.0, -60.0, -10.0, 4);
+        run(&mut s, &x, 128);
+        let before = s.notches();
+        assert!(!before.is_empty());
+        s.set_param("bypass", 1.0);
+        let y = pink(48000, 9);
+        let out = run(&mut s, &y, 128);
+        assert!(s.is_dormant());
+        assert!(out[960..].iter().zip(&y[960..]).all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert_eq!(s.notches(), before, "the notches moved while bypassed");
+        s.set_param("bypass", 0.0);
+        run(&mut s, &vec![0.0f32; 128], 128);
+        assert!(!s.is_dormant());
+        assert_eq!(s.notches(), before);
+        assert!(s.response_db(1234.0) < -3.0, "the Live notch does not cut: {}", s.response_db(1234.0));
+        // learn then bypass: the learned slot stays sticky across the bypass
+        let mut l = sup(sr, 1, &[("learn", 1.0), ("live_count", 0.0)]);
+        let x = howl_like((sr * 1.5) as usize, sr as f64, 2000.0, 60.0, -60.0, -20.0, 6);
+        run(&mut l, &x, 128);
+        l.set_param("learn", 0.0);
+        run(&mut l, &vec![0.0f32; 4800], 128);
+        let sticky = l.sticky();
+        assert!(sticky.iter().any(|q| q[0] > 0.0));
+        l.set_param("bypass", 1.0);
+        run(&mut l, &pink(48000, 10), 128);
+        l.set_param("bypass", 0.0);
+        run(&mut l, &pink(4800, 11), 128);
+        assert_eq!(l.sticky(), sticky, "the learned notch was lost on a bypass");
+    }
+
+    /// Clear, pressed while dormant, frees every slot: the gestures run bypassed.
+    #[test]
+    fn clear_works_while_bypassed() {
+        let sr = 48000.0;
+        let mut s = sup(sr, 1, &[("content", 1.0)]);
+        let x = howl_like((sr * 1.2) as usize, sr as f64, 900.0, 60.0, -60.0, -15.0, 7);
+        run(&mut s, &x, 128);
+        assert!(s.policy().slots.iter().any(|q| q.busy()));
+        s.set_param("bypass", 1.0);
+        run(&mut s, &vec![0.0f32; 4800], 128);
+        assert!(s.is_dormant());
+        s.set_param("clear", 1.0);
+        run(&mut s, &vec![0.0f32; 128], 128);
+        s.set_param("clear", 0.0);
+        assert!(s.policy().slots.iter().all(|q| !q.busy()));
+        s.set_param("bypass", 0.0);
+        run(&mut s, &vec![0.0f32; 2048], 128);
+        assert!(s.notches().is_empty());
+    }
+}
