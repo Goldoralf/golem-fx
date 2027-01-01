@@ -591,3 +591,52 @@ fn cpu_during_crossfades() {
     }
     eprintln!("during crossfades: {:.0} ns / sample", t.elapsed().as_secs_f64() * 1e9 / x.len() as f64);
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's DI: the second model, drive 60, comp, bass keep, some EQ.
+    const SCENE: [(&str, f32); 6] = [("model", 1.0), ("gain", 60.0), ("comp", 40.0), ("bass_keep", 80.0), ("lo_mid", -4.0), ("cab", 2.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> BassDi {
+        let mut d = BassDi::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            d.set_param(k, v);
+        }
+        d.prepare(kit::SR, block, 2);
+        d
+    }
+
+    fn mk_default(block: usize) -> BassDi {
+        let mut d = BassDi::new();
+        d.prepare(kit::SR, block, 2);
+        d
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("model", 2.0), ("gain", 90.0)], 10.5);
+        eprintln!("bassdi: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        kit::assert_cheap("bassdi", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        // a bass's open A (55 Hz) and its octave
+        let x = kit::held_note(96000, 55.0);
+        kit::assert_switches("bassdi", &mk, &x, 0.02, 0.0);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 55.0);
+        kit::assert_arrival("bassdi", &mk_default, &SCENE, &x, &|d: &BassDi| d.is_dormant(), 10.0, 200.0);
+    }
+}

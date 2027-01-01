@@ -77,6 +77,23 @@ loudness tables), `engine.rs` (models, voicings, the dirt and its clean twin, 8�
 - The EXP-sideband row is covered by gfx-dsp `exp_smooth`'s own tests (the EXP parameters use it); the
   naive-build diagnostic row is not re-run (the prototype's −0.9 / −4.2 dB stand).
 
+**Dormant bypass** (after v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed: gfx-bench
+measured 1,657 ns / frame bypassed against 1,655 playing).
+- Once the 10 ms linear crossfade reaches the dry, nothing runs (engines, compressor, cabs, splits, EQ):
+  the buffers are left as they are, the output is the input bit for bit 10.0 ms after the switch
+  (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, model and drive moved while bypassed). Decided per
+  sample. Bypassed 0.2 – 0.6 ns / frame against 1,760 – 1,775 on (gfx-bench: 0 vs 1,568 ns).
+- On the way to bypass the knobs hold, nothing is re-designed and no model or cab crossfade starts; what
+  moves lands on wake.
+- Switched on: the knobs land at once, engines, compressor, cabs, splits and EQ restart from rest, then
+  the 10 ms crossfade. Held note (55 + 110 Hz, −11 dBFS; the second model, drive 60, comp 40, bass keep
+  80 Hz): within 1 dB of the steady DI after 3 ms; step 0.0029 (steady 0.0031); below 20 Hz 0.0106
+  against 0.0192 for the switch to bypass (the note's own at 55 Hz: 0.0044).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once (no model or cab crossfade, no gliding knobs). Golem's arrival (−90 …
+  −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on, worst block
+  ≤ 257 µs at 128 (steady 218 µs); a −40 dBFS floor is heard: dormant after the crossfade (10.7 – 12 ms).
+
 **Open for the owner.** Every [A] voicing by ear once the bass DIs and the NAM references exist (model
 gains and corners, b, sag depths, the comp map, Classic's stage 2); cab targets from licensed IRs; the
 loudness tables refitted on real DIs; LR2 vs LR4 for the low pre section (A / B on a low B); golem-rack:
