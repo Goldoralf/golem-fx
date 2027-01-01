@@ -448,9 +448,28 @@ impl Suppressor {
         self.moved = false;
     }
 
+    /// Dormant: the main grid's window goes on (the mono input through the decimator), no frame.
+    fn feed_window(&mut self, buffers: &[&mut [f32]], nch: usize, from: usize) {
+        let n = buffers.first().map_or(0, |b| b.len());
+        if nch == 2 {
+            for i in from..n {
+                if let Some(a) = self.decim.push(0.5 * (buffers[0][i] + buffers[1][i])) {
+                    self.grids[0].feed(a);
+                }
+            }
+        } else {
+            for &x in &buffers[0][from..n] {
+                if let Some(a) = self.decim.push(x) {
+                    self.grids[0].feed(a);
+                }
+            }
+        }
+    }
+
     /// The wake: the notches (Fixed bank, Live and sticky slots: the policy is kept, learned notches
-    /// survive) land at once on their targets from rest; the analysis restarts from rest on the stream
-    /// (decimators, grids' windows and tracks, onset readers), the policy's clock where it stopped.
+    /// survive) land at once on their targets from rest; the analysis restarts on the stream: the main
+    /// grid from the window fed while dormant (tracks and spectra forgotten, a frame at once), the low
+    /// grid and the onset readers from rest; the policy's clock where it stopped.
     fn wake(&mut self) {
         self.land();
         for sec in self.sec.iter_mut() {
@@ -459,13 +478,13 @@ impl Suppressor {
         for s in self.ssb.iter_mut() {
             s.reset();
         }
-        self.decim.reset();
+        // the main grid's window was fed while dormant: its first frame reads it at once (a ring
+        // starting at the wake is caught as on a pedal never bypassed); the low grid starts again
+        self.grids[0].rewake();
         self.decim_low.reset();
-        for g in self.grids.iter_mut() {
-            let stats = g.stats;
-            g.reset();
-            g.stats = stats;
-        }
+        let stats = self.grids[1].stats;
+        self.grids[1].reset();
+        self.grids[1].stats = stats;
         self.level.reset();
         self.flux.reset();
         self.dormant = false;
@@ -747,6 +766,7 @@ impl Effect for Suppressor {
                 if self.virgin {
                     self.virgin = buffers[..nch].iter().all(|b| b.iter().all(|v| v.abs() < QUIET));
                 }
+                self.feed_window(buffers, nch, 0);
                 if n > 0 {
                     self.publish();
                 }
@@ -793,6 +813,7 @@ impl Effect for Suppressor {
             if !engaged && self.bypass_g == 0.0 && self.bypass_step == 0.0 {
                 // faded out: from here on the input, untouched, and nothing runs
                 self.dormant = true;
+                self.feed_window(buffers, nch, i);
                 break;
             }
             // analysis: the input before any notch

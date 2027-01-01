@@ -500,3 +500,58 @@ mod dormant {
         assert!(s.notches().is_empty());
     }
 }
+
+/// A ring after a long dormant bypass (golem-rack): 10 s bypassed over a bed, switched on, a ring
+/// starting `lag` after the wake (2.5 kHz, −40 dBFS, +60 dB / s, capped at −6 dBFS); the time from the
+/// ring's start until the path cuts it by 6 dB, against the same render on a pedal never bypassed.
+/// Returns (never bypassed, woken) in ms, per content mode and lag.
+fn ring_catch(speech: bool, lag_ms: f64, start_db: f64) -> (Option<f64>, Option<f64>) {
+    let sr = 48000.0f32;
+    let block = 32;
+    let pre = (10.0 * sr) as usize / block * block;
+    let lag = (lag_ms * 0.001 * sr as f64) as usize;
+    let n = pre + lag + 48000;
+    // the bed: pink at about −30 dBFS RMS (a voice / guitar bus with no ring)
+    let bed: Vec<f32> = pink(n, 21).iter().map(|v| v * 0.3).collect();
+    let ring = howl_like(48000, sr as f64, 2500.0, 60.0, start_db, -6.0, 22);
+    let mut x = bed.clone();
+    for (k, r) in ring.iter().enumerate() {
+        x[pre + lag + k] += r;
+    }
+    let catch = |bypass_first: bool| {
+        let mut s = sup(sr, 1, &[("content", if speech { 1.0 } else { 0.0 })]);
+        if bypass_first {
+            s.set_param("bypass", 1.0);
+        }
+        let mut y = x.clone();
+        let mut at = None;
+        for (b, c) in y.chunks_mut(block).enumerate() {
+            let t = b * block;
+            if bypass_first && t == pre {
+                assert!(s.is_dormant(), "not dormant before the wake");
+                s.set_param("bypass", 0.0);
+            }
+            s.process(&mut [c]);
+            if t >= pre + lag && at.is_none() && s.response_db(2500.0) <= -6.0 {
+                at = Some((t + block - pre - lag) as f64 / 48.0);
+            }
+        }
+        at
+    };
+    (catch(false), catch(true))
+}
+
+/// golem-rack's stage question: the woken pedal catches a ring no later than one never bypassed, plus
+/// one analysis frame (8 ms), in Speech and Music, the ring starting at the wake, 50 and 200 ms after
+/// (and from −20 dBFS, where the catch is quick enough for the wake's window refill to show).
+#[test]
+fn a_ring_after_a_long_dormant_bypass() {
+    for speech in [true, false] {
+        for (lag, start) in [(0.0, -40.0), (50.0, -40.0), (200.0, -40.0), (0.0, -20.0), (50.0, -20.0)] {
+            let (on, woken) = ring_catch(speech, lag, start);
+            eprintln!("{} ring from {start} dBFS {lag} ms after the wake: cut 6 dB after {on:?} ms never bypassed, {woken:?} ms woken", if speech { "Speech" } else { "Music" });
+            let (on, woken) = (on.expect("never caught"), woken.expect("never caught after the wake"));
+            assert!(woken <= on + 8.0, "lag {lag}: woken {woken} ms vs {on} ms");
+        }
+    }
+}
