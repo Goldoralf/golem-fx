@@ -1295,9 +1295,9 @@ mod dormant {
     fn arrival_in_a_chain() {
         let _g = timing();
         let x = kit::held_note(48000, 220.0);
-        let r = kit::assert_arrival("morph", &mk_default, &megaphone(), &x, &|d: &Morph| d.is_dormant(), 10.0, 200.0);
+        let r = kit::assert_arrival_best("morph", &mk_default, &megaphone(), &x, &|d: &Morph| d.is_dormant(), 10.0, 200.0);
         eprintln!("morph megaphone arrival: {r:?}");
-        let r = kit::assert_arrival("morph", &mk_default, &scream(), &x, &|d: &Morph| d.is_dormant(), 10.0, 200.0);
+        let r = kit::assert_arrival_best("morph", &mk_default, &scream(), &x, &|d: &Morph| d.is_dormant(), 10.0, 200.0);
         eprintln!("morph scream arrival: {r:?}");
     }
 }
