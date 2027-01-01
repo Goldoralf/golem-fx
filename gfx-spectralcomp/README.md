@@ -980,6 +980,39 @@ prototype's, §3.4's 1.45 – 1.66 dB stand), the listening rows.
 15. **Detector math**: a branch-free log2 / exp2 (errors 1e-5 / 1e-6) for the levels and gains; the
     make-up keeps libm.
 
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent,
+489 ns / frame bypassed against 483 playing).
+- Once the 10 ms fade reaches the dry (and no set-up switch is under way), only the rings run: the
+  input is written to them (the history a wake analyses) and, in Studio, the output is read back N − 1
+  late (the latency kept: 1,023 samples at the default window). Live: the input bit for bit 10.0 ms
+  after the switch; Studio: the input delayed by the latency, bit for bit (`tests::dormant`, blocks 32 –
+  128, L = R and L ≠ R, `thresh`, `window`, `source`, `delta` moved while bypassed). A `mode` / `window`
+  change while dormant lands at once (the dry's delay moves with it). Bypassed 1.6 – 3.9 ns / frame
+  against 577 – 1,057 on in Live, 1.9 – 3.0 against 288 – 300 in Studio (test); gfx-bench 2 vs 537 ns.
+- Switched on: what changed meanwhile lands at once, the engine restarts from rest on the rings'
+  history (follower instant for a window, Live's bells from flat), then an unheard warm-up: 15 ms in
+  Live, at least the latency in Studio (the overlap-add fills), then the 10 ms fade. Surveyed in Live
+  (`wake_survey`, held 110 + 220 Hz note at −11 dBFS, 4 – 9 dB of compression): 0 ms overshoots the
+  steady peak by 24 % and thumps 1.7 × the switch to bypass; 5 ms 1.9 ×, 10 ms 1.3 ×, 15 ms 0.5 ×,
+  20 ms 0.7 ×. Shipped: Live heard within 1 dB after 21 ms, step 0.0059 (steady 0.0059), below 20 Hz
+  0.0012 against 0.0024 for the switch to bypass, peak 0.288 (steady 0.288); Studio heard after 28 ms,
+  step 0.0059, below 20 Hz 0.0020 against 0.0020 for the pedal that ran all along faded in at the same
+  instant (the low end of a 10 ms gain step on a 110 Hz note depends on the phase it lands on; the
+  switch to bypass at the un-bypass instant is 0.0014). **Studio at the 2,048 and 4,096 windows holds
+  its latency (42.6 / 85.3 ms) before the fade: heard past golem's 40 ms, inherent to the mode.**
+- Arrival: while only silence (peak < −50 dBFS, main and key) came in since reset, the bypass switches
+  at once and what a patch sets lands at once: knobs without their glides, `mode` and `window` without
+  the set-up fades and wait (the engine switches at once, the frame phase kept): the render is bit for
+  bit the pedal's loaded with it, Live and Studio (`a_patch_before_any_signal_lands_at_once`, digital
+  silence before the note; under a floor the gains are state: a patch's upward lift raises it).
+  Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first
+  block; on, worst block ≤ 167 µs at 128 (steady 63 µs) in Live, ≤ 78 µs in Studio. A −40 dBFS floor
+  is heard: dormant after the fade (10.7 – 12 ms); with Studio in the patch, after the set-up switch
+  that moves the dry's delay (10 ms + N + four solver periods + 10 ms, 52.7 – 54 ms).
+- Goldens: every test of the table above unchanged.
+
 ### Left for the owner
 
 - Listening (§5's last row): the DIs through every preset, Live against Studio level-matched; Studio's
