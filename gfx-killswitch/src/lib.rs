@@ -187,7 +187,7 @@ impl Killswitch {
             clock: 0,
             dormant: false,
             heard: false,
-            virgin: false,
+            virgin: true,
             dirty: false,
             never_dormant: false,
         }

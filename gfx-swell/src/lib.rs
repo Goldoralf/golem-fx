@@ -30,6 +30,14 @@ use gfx_dsp::{Effect, ParamInfo};
 
 pub const NP: usize = 17;
 
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+
+/// After a wake from the dormant bypass, A, B and C are not heard for this long (ms): past the pick's
+/// slope and hold windows (3 + 13.4 ms) a held note no longer reads as a transient.
+const WAKE_DEAF_MS: f32 = 20.0;
+
 pub static PARAMS: [ParamInfo; NP] = [
     ParamInfo::float("rise", "Rise", 5.0, 4000.0, 300.0).with_exp(),
     ParamInfo::enumeration("sync", "Sync", 17, 0),
@@ -131,6 +139,26 @@ pub struct Swell {
     detected: [u64; 5],
     events: [Event; EVENTS],
     ev_n: usize,
+    /// Bypassed and settled: only the lookahead's delay line runs (output = the input delayed by the
+    /// reported latency, bit for bit). Left when the bypass is switched off: the engage starts the
+    /// detectors and the engine from rest on the current settings (Closed + L, as always).
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands at
+    /// once (no glide, no lookahead crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Samples left of the wake's deafness to A, B and C: their references start where the dormant
+    /// bypass left them, so a note held through the engage would read as a new pick. L (the engage's
+    /// own onset) is heard.
+    wake_deaf: u32,
+    /// Skipped the delay line while dormant at lookahead 0 (its history is stale).
+    stale: bool,
+    /// Tests only: never dormant, the engage as it was before the dormant bypass (the detectors kept
+    /// running bypassed), to compare the wake with it.
+    #[doc(hidden)]
+    pub never_dormant: bool,
 }
 
 impl Swell {
@@ -169,6 +197,13 @@ impl Swell {
             detected: [0; 5],
             events: [Event { src: Source::Level, at: 0, accepted: false }; EVENTS],
             ev_n: 0,
+            dormant: false,
+            heard: false,
+            virgin: true,
+            dirty: false,
+            wake_deaf: 0,
+            stale: false,
+            never_dormant: false,
         }
     }
 
@@ -205,6 +240,47 @@ impl Swell {
             out.push(self.events[k % EVENTS]);
         }
         self.ev_n = 0;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every knob onto its target and the lookahead onto its tap (a patch landing before any signal,
+    /// the wake).
+    fn settle_knobs(&mut self) {
+        let (d, l) = (self.depth.target(), self.out_level.target());
+        self.depth.settle(d);
+        self.depth_s.set_immediate(d);
+        self.out_level.settle(l);
+        self.out_level_s.set_immediate(l);
+        self.la_fade.settle();
+        self.la_prev = self.la_cur;
+        self.dirty = false;
+    }
+
+    /// Leaving the dormant bypass: the knobs land, the detectors start from rest (the engage then
+    /// resets the engine, arms the gate and the strum window, as before). The delay line ran.
+    fn wake(&mut self) {
+        self.settle_knobs();
+        self.level.reset();
+        self.gate.reset();
+        self.pick.reset();
+        self.flux.reset();
+        self.pitch.reset();
+        self.strum.reset();
+        self.body_db = DB_FLOOR;
+        self.since_onset = 0;
+        self.wake_deaf = (WAKE_DEAF_MS * 0.001 * self.sr) as u32;
+        if self.stale {
+            for d in self.delay.iter_mut() {
+                d.reset();
+            }
+            self.stale = false;
+        }
+        self.dormant = false;
+        self.heard = false;
     }
 
     fn la_samples(&self, i: usize) -> usize {
@@ -280,6 +356,20 @@ impl Swell {
             }
         }
         let bypassed = v[p::BYPASS] >= 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|x| x.abs() < QUIET));
+        // ---- dormant bypass: only the lookahead's delay runs
+        if self.dormant {
+            if bypassed {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.clock += n as u64;
+                self.was_fire = v[p::FIRE] >= 0.5;
+                self.delay_only(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the detectors start from rest; the
+            // engage below starts the engine Closed and fades in (5 ms)
+            self.wake();
+        }
         if bypassed != self.was_bypassed {
             if !bypassed {
                 // engage = Closed + L: a ringing chord swells in, silence stays closed
@@ -315,6 +405,31 @@ impl Swell {
         let msc = 1.0 / nch.max(1) as f32;
 
         for i in 0..n {
+            let mut pk = 0.0f32;
+            for c in 0..nch {
+                pk = pk.max(buffers[c][i].abs());
+            }
+            if self.virgin {
+                self.bypass_g.settle();
+            }
+            // ---- the bypass settled: dormant from this sample on (block-size independent)
+            if bypassed && self.bypass_g.is_settled() && !self.never_dormant {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, i);
+                self.clock += (n - i) as u64;
+                self.gain = 1.0;
+                self.gr_db = 0.0;
+                self.delay_only(buffers, i);
+                return;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: a patch's knobs and lookahead land at once
+                if self.dirty {
+                    self.settle_knobs();
+                }
+                self.heard = pk >= QUIET;
+            }
             self.clock += 1;
             self.strum.tick();
             // the detection signal: mean of the key's or the main's channels (undelayed)
@@ -331,16 +446,18 @@ impl Swell {
             if self.gate.next(e_db, floor, self.engine.is_closed()) {
                 self.onset(Source::Level, level_lag, true);
             }
-            if self.pick.next(xd, above) {
+            let deaf = self.wake_deaf > 0;
+            self.wake_deaf = self.wake_deaf.saturating_sub(1);
+            if self.pick.next(xd, above) && !deaf {
                 self.onset(Source::Pick, pick_lag, true);
             }
             if legato_on {
                 let phrase = self.level.phrase_db();
-                if self.flux.next(xd, phrase, delta) && above {
+                if self.flux.next(xd, phrase, delta) && above && !deaf {
                     self.onset(Source::Flux, flux_lag, true);
                 }
                 if let Some(j) = self.pitch.next(xd, clarity) {
-                    if above {
+                    if above && !deaf {
                         self.onset(Source::Pitch, j.lag as f64, j.cents > 0.0);
                     }
                 }
@@ -373,6 +490,34 @@ impl Swell {
             self.gain = g;
         }
         self.gr_db = (-20.0 * self.gain.max(1e-9).log10()).clamp(0.0, 90.0);
+    }
+
+    /// Dormant, from sample `from`: the input through the lookahead's delay (the taps as playing, so the
+    /// output is the input delayed by the latency bit for bit once the lookahead is settled).
+    fn delay_only(&mut self, buffers: &mut [&mut [f32]], from: usize) {
+        let nch = buffers.len().min(MAX_CH);
+        let n = buffers.first().map_or(0, |b| b.len());
+        if self.la_cur == 0 && self.la_fade.is_settled() {
+            // no latency: the output is the input as it is; the delay's history goes stale (cleared
+            // when it is read again: a lookahead set while dormant starts from silence, a setup change
+            // the host re-aligns anyway)
+            self.stale = true;
+            return;
+        }
+        if self.stale {
+            for d in self.delay.iter_mut() {
+                d.reset();
+            }
+            self.stale = false;
+        }
+        for i in from..n {
+            let xf = self.la_fade.next();
+            for c in 0..nch {
+                let d = &mut self.delay[c];
+                d.push(buffers[c][i]);
+                buffers[c][i] = if xf >= 1.0 { d.tap(self.la_cur) } else { d.tap(self.la_prev) + (d.tap(self.la_cur) - d.tap(self.la_prev)) * xf };
+            }
+        }
     }
 }
 
@@ -457,12 +602,21 @@ impl Effect for Swell {
         self.onsets = 0;
         self.detected = [0; 5];
         self.ev_n = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
+        self.wake_deaf = 0;
+        self.stale = false;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
         let Some(i) = PARAMS.iter().position(|pi| pi.id == id) else { return };
         let old = self.v[i];
         self.v[i] = value;
+        if value != old {
+            self.dirty = true;
+        }
         match i {
             p::DEPTH if value != old => self.depth.set_target(value.clamp(0.0, 100.0), self.clock),
             p::LEVEL if value != old => self.out_level.set_target(value.clamp(-24.0, 12.0), self.clock),

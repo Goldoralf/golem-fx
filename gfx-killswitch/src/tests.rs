@@ -8,6 +8,25 @@ const SR: f32 = 48000.0;
 /// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
 static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A timing test under [`TIMING`], retried (up to 4 runs, 200 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..4 {
+        let last = k == 3;
+        if last {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 fn ks(s: Settings, tempo: f64) -> Killswitch {
     let mut k = Killswitch::new();
     k.prepare(SR, 4800, 1);
@@ -260,8 +279,7 @@ mod dormant {
 
     #[test]
     fn bypassed_costs_nothing() {
-        let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
-        kit::assert_cheap("killswitch", &mk);
+        timed(|| kit::assert_cheap("killswitch", &mk));
     }
 
     #[test]
@@ -275,10 +293,11 @@ mod dormant {
 
     #[test]
     fn arrival_in_a_chain() {
-        let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
         let x = kit::held_note(48000, 110.0);
         let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("rate", 14.0), ("offset", 30.0)]).collect();
-        kit::assert_arrival("killswitch", &mk_default, &scene, &x, &|k: &Killswitch| k.is_dormant(), 5.0, 200.0);
+        timed(|| {
+            kit::assert_arrival("killswitch", &mk_default, &scene, &x, &|k: &Killswitch| k.is_dormant(), 5.0, 200.0);
+        });
     }
 
     /// The knobs a patch sets before any signal land at once: the first loud block renders as a pedal

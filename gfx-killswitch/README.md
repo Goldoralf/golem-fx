@@ -123,8 +123,8 @@ as block presets.
 
 ## As coded: dormant bypass (2027-01-01)
 
-Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before: transparent, but 73 ns
-/ frame bypassed against 75 playing).
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent, but 78 ns
+/ frame bypassed against 78 playing).
 - Once the 5 ms linear engage fade reaches the dry, nothing runs (pattern, pick detector, smoothers):
   the buffers are left as they are, the output is the input bit for bit 5.0 ms after the switch
   (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, depth and sync moved while bypassed). Decided per
