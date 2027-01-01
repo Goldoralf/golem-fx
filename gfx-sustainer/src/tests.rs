@@ -177,6 +177,7 @@ fn secs(n: usize) -> f32 {
 
 #[test]
 fn tuning_every_fixed_harmonic() {
+    let _g = shared();
     // README §5 Tuning: E2 … E6, every fixed `harmonic`; with B = 3·10⁻⁴ locked to the real partial
     let notes = [82.41, 329.63, 1318.5];
     for &f in &notes {
@@ -215,6 +216,7 @@ fn tuning_every_fixed_harmonic() {
 
 #[test]
 fn seamless_start_and_handover() {
+    let _g = shared();
     // README §5 Seamless start / handover: partial k of the output has no step when growth starts, the
     // other partials do not move, and partial k follows its commanded level a_k
     for &(f, k, bound) in &[(329.63, 2usize, 0.5), (329.63, 1, 0.5), (82.41, 2, 1.0), (82.41, 1, 1.0)] {
@@ -277,6 +279,7 @@ fn seamless_start_and_handover() {
 
 #[test]
 fn rise_time_closed_form() {
+    let _g = shared();
     // README §5 Rise: the winner at A − 1 dB at `delay` + `rise` ± 5 % (`rise` 50 ms and 6 s)
     for &rise in &[50.0f32, 1200.0, 6000.0] {
         let st = Str { t60: 30.0, ..Str::new(329.63) };
@@ -345,6 +348,7 @@ fn motion(f: f64, k: usize, pitch: impl Fn(usize) -> f64 + Copy, mode: f32) -> (
 
 #[test]
 fn bends_and_vibrato() {
+    let _g = shared();
     // README §5 Bends: 200 ¢ in 150 ms and back; vibrato ±30 and ±50 ¢ at 6 Hz. Generated partial within
     // 5 ¢ RMS of the string's (5 ms means); output ripple ≤ 0.5 dB at E4 (k ≤ 4), ≤ 1.5 dB at E2
     let vib = |c: f64| move |i: usize| c * (2.0 * PI * 6.0 * i as f64 / SR as f64).sin();
@@ -375,6 +379,7 @@ fn bends_and_vibrato() {
 
 #[test]
 fn lock_hold_under_hiss_and_vibrato_centre() {
+    let _g = shared();
     // README §5 Lock hold: a partial decaying through the floor under hiss; below `thresh` − 6 dB the
     // pitch is held (no glide), `lock` = 0; a vibrato stopped by the decay holds its centre ±10 ¢
     for &hiss_db in &[-70.0f32, -60.0] {
@@ -417,6 +422,7 @@ fn lock_hold_under_hiss_and_vibrato_centre() {
 
 #[test]
 fn no_chirp_in_release() {
+    let _g = shared();
     // README §5 No chirp: the generated tone's frequency is constant during the release
     let f = 329.63;
     let st = Str { t60: 20.0, ..Str::new(f) };
@@ -455,6 +461,7 @@ fn winner(a: &[f64; 7]) -> usize {
 
 #[test]
 fn natural_winner_is_argmax_from_equal_seeds() {
+    let _g = shared();
     // 20 notes × 5 distances: from equal seeds the mode with the largest loop gain wins
     let set = mode_set(7);
     let mut rng = gfx_dsp::lfo::Rng::new(77);
@@ -484,6 +491,7 @@ fn natural_winner_is_argmax_from_equal_seeds() {
 
 #[test]
 fn natural_hysteresis_and_jump_time() {
+    let _g = shared();
     // a holder keeps the voice until a challenger's G exceeds its own by c = 1.2 ± 0.05; at twice the
     // gain the jump takes 0.5 s ± 20 %, the total level dipping ≤ 6 dB
     let mut set = [false; 7];
@@ -528,6 +536,7 @@ fn natural_hysteresis_and_jump_time() {
 
 #[test]
 fn natural_distance_sweep_vibrato_and_low_limit() {
+    let _g = shared();
     // a `distance` sweep 0.5 → 3 m on E4 gives ≥ 3 distinct harmonics, deterministic; Natural Low never
     // sounds k ≥ 5; a ±30 ¢ vibrato alone never changes the winner
     let f = 329.63;
@@ -591,6 +600,7 @@ fn strum(notes: &[f64], n: usize) -> Vec<f32> {
 
 #[test]
 fn chords_name_the_note_and_never_the_sub_octave() {
+    let _g = shared();
     // README §5 Chords: Lowest / Highest / Strongest; a power chord never blooms on the sub-octave,
     // with `delay` 0 as well (Wait is extended, the bloom starts ≤ 400 ms after the strum)
     let chords: [(&[f64], f64, f64); 2] = [(&[82.41, 123.47, 164.81], 82.41, 164.81), (&[110.0, 164.81, 220.0, 277.18], 110.0, 277.18)];
@@ -630,6 +640,7 @@ fn chords_name_the_note_and_never_the_sub_octave() {
 
 #[test]
 fn chord_all_shares_partials_once() {
+    let _g = shared();
     // `chord` All: a voice per note; a partial shared with a lower note (E2 × 3 = B2 × 2) is the lower
     // note's only
     let n = (SR * 2.0) as usize;
@@ -668,6 +679,7 @@ fn gate_case(settings: &[(&str, f32)], amp: f64, env: impl Fn(usize) -> f32, sec
 
 #[test]
 fn gating_mutes_decays_touches() {
+    let _g = shared();
     let m0 = (SR * 2.0) as usize;
     // hand mute: −40 dB in 40 ms
     let ev = gate_case(&[], 0.3, |i| if i < m0 { 1.0 } else { 10f32.powf(-2.0 * ((i - m0) as f32 / (0.04 * SR)).min(1.0)) }, 3.0);
@@ -697,6 +709,7 @@ fn gating_mutes_decays_touches() {
 
 #[test]
 fn touch_after_the_floor_releases() {
+    let _g = shared();
     // the string decays under `thresh` (slowly: 30 dB / s, no mute), then the hand's noise (a short
     // click): Release
     let st = Str { t60: 2.0, amp: 0.05, ..Str::new(329.63) };
@@ -716,6 +729,7 @@ fn touch_after_the_floor_releases() {
 
 #[test]
 fn repick_restarts_and_hammer_on_carries() {
+    let _g = shared();
     // re-pick: the same note struck again 2 s later: the old voice releases, a new one starts
     let st = Str { t60: 6.0, ..Str::new(329.63) };
     let n = (SR * 3.5) as usize;
@@ -759,6 +773,7 @@ fn repick_restarts_and_hammer_on_carries() {
 
 #[test]
 fn sustain_holds_each_partial_without_pumping_or_hiss() {
+    let _g = shared();
     // README §5 Sustain: T60 3 s, `max_time` 60: each partial within ±1 dB of A_k for 30 s; once the
     // string is gone the held note has no AM (≤ −60 dBc); hiss at −60 dBFS: the output noise is the dry's
     let f = 110.0;
@@ -841,6 +856,7 @@ fn sustain_holds_each_partial_without_pumping_or_hiss() {
 
 #[test]
 fn sustain_inharmonic_handover() {
+    let _g = shared();
     // README §5 Sustain, inharmonic: E2 with B = 10⁻⁴ and 3·10⁻⁴: each held partial on the string's
     // own frequency ±2 ¢; ripple during the handover ≤ 1.5 dB
     for b in [1e-4, 3e-4] {
@@ -904,6 +920,7 @@ fn sustain_inharmonic_handover() {
 
 #[test]
 fn bank_stability_long_hold() {
+    let _g = shared();
     // README §5 Bank stability: a 60 s hold (bass E1 with `lowest` 35, and 1.2 kHz): level drift ≤ 0.1 dB,
     // pitch drift 0, nothing non-finite
     for &(f, lowest) in &[(41.2f64, 35.0f32), (1200.0, 70.0)] {
@@ -954,6 +971,7 @@ fn peak(x: &[f32]) -> f32 {
 
 #[test]
 fn harmonic_and_mode_changes_while_sounding_do_not_click() {
+    let _g = shared();
     let st = Str { t60: 20.0, ..Str::new(329.63) };
     let n = (SR * 6.0) as usize;
     let x = st.render(n, |_| 0.0);
@@ -984,6 +1002,7 @@ fn harmonic_and_mode_changes_while_sounding_do_not_click() {
 
 #[test]
 fn noise_and_hum_never_bloom() {
+    let _g = shared();
     // README §5 Noise immunity: pink noise, hum at −50 dBFS: no bloom
     let n = (SR * 6.0) as usize;
     let pink = noise(n, 0.05, 5);
@@ -998,6 +1017,7 @@ fn noise_and_hum_never_bloom() {
 
 #[test]
 fn bypass_with_and_without_trails() {
+    let _g = shared();
     let st = Str { t60: 20.0, ..Str::new(329.63) };
     let n = (SR * 3.0) as usize;
     let x = st.render(n, |_| 0.0);
@@ -1032,6 +1052,7 @@ fn bypass_with_and_without_trails() {
 
 #[test]
 fn switch_trigger_and_feed() {
+    let _g = shared();
     // `trigger` Switch: nothing blooms until `feed`; `feed` on with a note ringing starts Wait at once;
     // `feed` off releases
     let st = Str { t60: 20.0, ..Str::new(329.63) };
@@ -1060,6 +1081,7 @@ fn switch_trigger_and_feed() {
 
 #[test]
 fn key_source_detects_on_the_key() {
+    let _g = shared();
     // `source` Key: the note on the key blooms over a silent main input (gfx-swell's rule: a silent key
     // falls back to Main)
     let st = Str { t60: 20.0, ..Str::new(329.63) };
@@ -1076,6 +1098,7 @@ fn key_source_detects_on_the_key() {
 
 #[test]
 fn stereo_runs_one_voice_on_both_channels() {
+    let _g = shared();
     let st = Str { t60: 20.0, ..Str::new(329.63) };
     let n = (SR * 1.5) as usize;
     let x = st.render(n, |_| 0.0);
@@ -1134,6 +1157,7 @@ fn cpu_ns(settings: &[(&str, f32)], x: &[f32]) -> f64 {
 #[test]
 #[ignore]
 fn cpu_parts() {
+    let _g = shared();
     let n = (SR * 6.0) as usize;
     let x = noise(n, 0.1, 13);
     let time = |name: &str, f: &mut dyn FnMut(f32)| {
@@ -1184,6 +1208,7 @@ fn cpu_parts() {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = shared();
     let n = (SR * 6.0) as usize;
     let e2 = Str { t60: 12.0, ..Str::new(82.41) }.render(n, |_| 0.0);
     let e4 = Str { t60: 12.0, ..Str::new(329.63) }.render(n, |_| 0.0);
@@ -1251,6 +1276,7 @@ fn fnv_into(h: &mut u64, y: &[f32]) {
 /// gfx-sustainer renders bit for bit as before (the constant was taken on the build before it).
 #[test]
 fn renders_are_bit_identical_to_before_pitchjump_set_times() {
+    let _g = shared();
     let mut h = 0xcbf29ce484222325u64;
     let x = legato_line_for_null(SR as f64, 5.0);
     for set in [vec![], vec![("carry", 0.0)], vec![("mode", 1.0), ("source", 1.0)]] {
@@ -1263,3 +1289,171 @@ fn renders_are_bit_identical_to_before_pitchjump_set_times() {
 }
 
 const SET_TIMES_HASH: u64 = 0xe8eac744b4f89d90;
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A bloom at once: no onset delay, a 200 ms rise, the dry at −12 dB (the bypass test's scene).
+    const FAST: [(&str, f32); 3] = [("delay", 0.0), ("rise", 200.0), ("dry", -12.0)];
+    /// The defaults with the fundamental and `mode` Both.
+    const BOTH: [(&str, f32); 4] = [("delay", 0.0), ("rise", 400.0), ("harmonic", 1.0), ("mode", 2.0)];
+
+    fn maker(scene: &'static [(&'static str, f32)], trails: bool) -> impl Fn(usize, &[(&str, f32)]) -> Sustainer {
+        move |block, extra| {
+            let mut e = Sustainer::new();
+            for &(k, v) in scene.iter().chain(&[("trails", if trails { 1.0 } else { 0.0 })]).chain(extra) {
+                e.set_param(k, v);
+            }
+            e.prepare(kit::SR, block, 2);
+            e
+        }
+    }
+
+    fn mk_default(block: usize) -> Sustainer {
+        let mut e = Sustainer::new();
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        for trails in [false, true] {
+            let ms = kit::assert_bit_for_bit(&maker(&FAST, trails), &[("harmonic", 4.0), ("mode", 2.0), ("rise", 3000.0)], 10.5);
+            eprintln!("sustainer, trails {trails}: the input bit for bit {ms} ms after the switch (pink: nothing blooms)");
+        }
+    }
+
+    /// A blooming note switched to bypass: the dry at unity in 10 ms, the bloom released over `release`
+    /// (trails) or 10 ms, then dormant and the input bit for bit.
+    #[test]
+    fn the_bloom_releases_then_dormant() {
+        let _g = shared();
+        let x = Str { t60: 20.0, ..Str::new(329.63) }.render((SR * 3.0) as usize, |_| 0.0);
+        for (trails, release) in [(1.0f32, 150.0f32), (1.0, 600.0), (0.0, 150.0)] {
+            for blk in kit::BLOCKS {
+                let mut s = fresh(&[("delay", 0.0), ("rise", 200.0), ("dry", -12.0), ("trails", trails), ("release", release)]);
+                let t_b = (SR * 1.5) as usize / blk * blk;
+                let mut bloomed = false;
+                let mut dormant_at = None;
+                let y = run_b(&mut s, &x, blk, |s, at| {
+                    if at == t_b {
+                        bloomed = s.last_generated() != 0.0;
+                        s.set_param("bypass", 1.0);
+                    }
+                    if at > t_b && dormant_at.is_none() && s.is_dormant() {
+                        dormant_at = Some(at);
+                    }
+                });
+                assert!(bloomed, "trails {trails}: no bloom at the switch");
+                let d = dormant_at.expect("never dormant");
+                let ms = (d - t_b) as f64 / 48.0;
+                let bound = if trails > 0.5 { release as f64 } else { 10.0 } + 1.0 + 2.0 * blk as f64 / 48.0;
+                assert!(ms <= bound, "trails {trails} release {release} block {blk}: dormant after {ms} ms");
+                let k = kit::settled_at(&y, &x);
+                assert!(k <= d, "block {blk}: not the input bit for bit once dormant");
+                if blk == 128 {
+                    eprintln!("sustainer trails {trails} release {release} ms: the input bit for bit {:.1} ms, dormant {ms:.1} ms after the switch", (k - t_b) as f64 / 48.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("sustainer", &maker(&FAST, true));
+        kit::assert_cheap("sustainer both", &maker(&BOTH, true));
+    }
+
+    /// Woken on a string still ringing, the detection restarts from rest: the string is a new note to
+    /// it, picked (no pick needed: the level rises from the restarted detector's zero), so the wake's
+    /// timeline is a pick's to the sample (Wait 19 ms, Rise 81 ms at `delay` 0, `rise` 200 ms).
+    #[test]
+    fn a_ringing_string_blooms_again_after_the_bypass() {
+        let _g = shared();
+        let x = Str { t60: 20.0, ..Str::new(329.63) }.render((SR * 4.0) as usize, |_| 0.0);
+        for dly in [0.0f32, 300.0] {
+            let mut s = fresh(&[("delay", dly), ("rise", 200.0), ("dry", -12.0)]);
+            let (t_b, t_w) = ((SR * 1.5) as usize, (SR * 2.5) as usize);
+            let mut ev: Vec<(usize, State)> = Vec::new();
+            let mut was_dormant = false;
+            run_b(&mut s, &x, 16, |s, at| {
+                if at == t_b {
+                    s.set_param("bypass", 1.0);
+                }
+                if at == t_w {
+                    was_dormant = s.is_dormant();
+                    s.set_param("bypass", 0.0);
+                }
+                if ev.last().is_none_or(|e| e.1 != s.state()) {
+                    ev.push((at, s.state()));
+                }
+            });
+            assert!(was_dormant);
+            let pick: Vec<(usize, State)> = ev.iter().filter(|e| e.0 < t_b && e.1 != State::Idle).cloned().collect();
+            let wake: Vec<(usize, State)> = ev.iter().filter(|e| e.0 > t_w).map(|e| (e.0 - t_w, e.1)).collect();
+            eprintln!("sustainer delay {dly}: after the pick {pick:?}, after the wake {wake:?} (samples)");
+            assert_eq!(pick, wake[..pick.len()], "the wake is not a pick");
+        }
+    }
+
+    /// Un-bypass on a held note: steps, thumps and the peak as [`kit::assert_switches`]; "heard": the
+    /// dry at `dry` and the bloom as on a note from silence (the same samples from the switch, nothing
+    /// before), the 5 ms RMS within 1 dB of it.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        let x = kit::held_note(96000, 110.0);
+        for (name, scene) in [("fast", &FAST[..]), ("both", &BOTH[..])] {
+            let mk = maker(scene, false);
+            let (step, thump) = kit::onset(&mk, &x);
+            let mut worst: f64 = 0.0;
+            for block in kit::BLOCKS {
+                let s = kit::switches(&mk, &x, block);
+                let t0 = 48000 / block * block;
+                let xs: Vec<f32> = (0..x.len()).map(|i| if i < t0 { 0.0 } else { x[i] }).collect();
+                let mut e = mk(block, &[]);
+                let (yn, _, _) = kit::render2(&mut e, &xs, &xs, block, &[]);
+                let mut e = mk(block, &[("bypass", 1.0)]);
+                let (yu, _, _) = kit::render2(&mut e, &x, &x, block, &[(t0, "bypass", 0.0)]);
+                let rms = |y: &[f32], k: usize| (y[k..k + 240].iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / 240.0).sqrt().max(1e-12);
+                let heard = (0..9600).step_by(48).find(|&k| (k..9600).step_by(48).all(|k| (20.0 * (rms(&yu, t0 + k) / rms(&yn, t0 + k)).log10()).abs() < 1.0)).map(|k| k as f64 / 48.0);
+                eprintln!("sustainer {name} block {block}: {s}; as a note from silence after {heard:?} ms");
+                assert!(s.step_on <= 1.2 * s.step_steady.max(step).max(0.02), "{name} block {block}: un-bypass step");
+                assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "{name} block {block}: bypass step");
+                assert!(s.thump_on <= 1.25 * s.thump_off.max(s.thump_steady).max(thump), "{name} block {block}: un-bypass thump");
+                assert!(s.peak_on <= 1.2 * s.peak_steady, "{name} block {block}: peak");
+                let h = heard.expect("never as a note from silence");
+                assert!(h <= 40.0, "{name} block {block}: as a note from silence after {h} ms");
+                worst = worst.max(h);
+            }
+            eprintln!("sustainer {name}: a note from silence: step {step:.4}, thump {thump:.5}; heard within {worst} ms");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 110.0);
+        for scene in [&FAST[..], &BOTH[..]] {
+            let r = kit::assert_arrival_best("sustainer", &mk_default, scene, &x, &|e: &Sustainer| e.is_dormant(), 10.0, 200.0);
+            eprintln!("sustainer arrival: {r:?}");
+        }
+    }
+}
