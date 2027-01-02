@@ -98,6 +98,7 @@ fn thd(set: &[(&str, f32)], f: f64, amp: f64) -> f64 {
 /// speed (record EQ × playback EQ is the exact inverse; the band edges are the model's).
 #[test]
 fn small_signal_unity() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for m in 0..8 {
         let g = gain(&quiet(&[("model", m as f32), ("input", 0.0)]), 1000.0, REF * db_lin(-30.0), SR);
         eprintln!("{}: {g:+.2} dB at 1 kHz", models::MODEL_NAMES[m]);
@@ -119,6 +120,7 @@ fn db_lin(x: f64) -> f64 {
 /// at 100 %. MOL (3 % THD at 1 kHz) reported per model.
 #[test]
 fn saturation() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut prev = 0.0;
     for inp in [-12.0f32, -6.0, 0.0, 6.0, 12.0, 18.0, 24.0] {
         let d = thd(&quiet(&[("input", inp)]), 1000.0, REF);
@@ -155,6 +157,7 @@ fn saturation() {
 /// what the record boost moves).
 #[test]
 fn hf_saturates_first_at_low_speed() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the core's own gain: the output re the input, less the static makeup (a 1 kHz value)
     let core = |speed: f32, f: f64, inp: f64, amp: f64| {
         let mut t = tape(&quiet(&[("model", 2.0), ("speed", speed), ("input", inp as f32)]), SR, 1);
@@ -182,6 +185,7 @@ fn hf_saturates_first_at_low_speed() {
 /// README §5 Relaxation: a note at +12 dB cut dead; everything is gone (< −140 dBFS) within 1 s.
 #[test]
 fn silence_after_a_loud_note() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut t = tape(&[("input", 12.0)], SR, 1);
     let n = 24000;
     let mut x = sine(110.0, REF * 2.0, n, SR);
@@ -219,6 +223,7 @@ fn foreign_db(y: &[f32], f: f64, sr: f32) -> f64 {
 /// non-harmonic energy below 16 kHz ≤ −76 dB re the fundamental at 100 % bias (8×).
 #[test]
 fn aliasing() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut worst = f64::MIN;
     for m in [0.0f32, 2.0] {
         for inp in [12.0f32, 18.0] {
@@ -245,6 +250,7 @@ fn aliasing() {
 /// README §5 Head bump: 7½ / 15 / 30 ips on Studio Reel put the bump at f_b, 2 f_b, 4 f_b.
 #[test]
 fn head_bump_moves_with_speed() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut peaks = Vec::new();
     for speed in [3.0f32, 4.0, 5.0] {
         let mut best = (f64::MIN, 0.0);
@@ -276,6 +282,7 @@ fn head_bump_moves_with_speed() {
 /// independent at `spread` 100; `wf_out` reads the weighted RMS of a 4 Hz deviation.
 #[test]
 fn transport_deviation() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let fc = SR as f64 / CTL as f64;
     for m in [0usize, 2, 6] {
         let mut tr = Transport::new();
@@ -317,6 +324,7 @@ fn transport_deviation() {
 /// but the half-bands' group delay; and the defaults' D0 is what a parallel lane runs late by.
 #[test]
 fn zero_transport_and_d0() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let t = tape(&QUIET, SR, 1);
     assert_eq!(t.d0_samples(), 0.0);
     let t = tape(&[], SR, 1);
@@ -333,6 +341,7 @@ fn zero_transport_and_d0() {
 /// head never passes the write head; back to 0: D0 falls at 1 ms/s.
 #[test]
 fn d0_slews() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut t = tape(&quiet(&[("wow", 0.01)]), SR, 1);
     let x = sine(440.0, REF, 512, SR);
     let mut prev = t.d0_samples();
@@ -356,6 +365,7 @@ fn d0_slews() {
 /// README §5 Snags: delay excursion ≤ 6 ms and ∫ε = 0 over each event.
 #[test]
 fn snags_return_to_zero() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let fc = SR as f64 / CTL as f64;
     let mut tr = Transport::new();
     tr.prepare(fc);
@@ -389,6 +399,7 @@ fn snags_return_to_zero() {
 /// silence without a click, and plays again.
 #[test]
 fn stop_and_spin_up() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut t = tape(&quiet(&[("stop_time", 400.0)]), SR, 1);
     let x = sine(1000.0, REF, 48000 * 2, SR);
     let mut y = x.clone();
@@ -427,6 +438,7 @@ fn stop_and_spin_up() {
 /// not move it; Follow: exactly 0 within 750 ms of the input stopping; Duck −20 dB while playing.
 #[test]
 fn noise_levels_and_modes() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for m in 0..8 {
         let mut t = tape(&[("model", m as f32), ("noise_mode", 1.0), ("mech", -40.0), ("wow", 0.0), ("flutter", 0.0)], SR, 1);
         let y = run(&mut t, &vec![0.0; 48000]);
@@ -471,6 +483,7 @@ fn noise_levels_and_modes() {
 /// there is nothing in silence.
 #[test]
 fn modulation_noise() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for m in [0usize, 4] {
         let mut t = tape(&quiet(&[("model", m as f32), ("input", -12.0)]), SR, 1);
         let n = 48000;
@@ -507,6 +520,7 @@ fn modulation_noise() {
 /// down in the gaps.
 #[test]
 fn compander_on_tape() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for lvl in [-30.0, -10.0, 0.0] {
         let g = gain(&quiet(&[("nr", 1.0), ("model", 0.0), ("input", -12.0), ("speed", 5.0)]), 1000.0, REF * db_lin(lvl), SR);
         let g0 = gain(&quiet(&[("model", 0.0), ("input", -12.0), ("speed", 5.0)]), 1000.0, REF * db_lin(lvl), SR);
@@ -526,6 +540,7 @@ fn compander_on_tape() {
 /// 40 Hz to 16 kHz (the dry runs the same half-bands).
 #[test]
 fn mix_is_comb_free() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // (at 40 Hz the head bump's own phase, not the half-bands, sets the sum: reported, not bounded)
     for f in [40.0, 100.0, 1000.0, 5000.0, 10_000.0, 14_000.0, 16_000.0] {
         let w = gain(&quiet(&[("input", -12.0)]), f, REF * 0.3, SR);
@@ -542,6 +557,7 @@ fn mix_is_comb_free() {
 /// README §5 Level: `input` −12 → +24 dB on a −18 dBFS sine keeps the output within ± 0.5 dB.
 #[test]
 fn level_is_held() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for m in [0usize, 1, 2, 3, 5, 6, 7] {
         let mut gs = Vec::new();
         for inp in [-12.0f32, 0.0, 6.0, 12.0, 18.0, 24.0] {
@@ -558,6 +574,7 @@ fn level_is_held() {
 /// README §5 Rates: the small-signal response is the same at 44.1 / 48 / 96 / 192 kHz (± 0.5 dB).
 #[test]
 fn rate_independent() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for f in [100.0, 1000.0, 8000.0] {
         let g: Vec<f64> = [44100.0f32, 48000.0, 96000.0, 192000.0].iter().map(|sr| gain(&quiet(&[("input", 0.0), ("model", 2.0)]), f, REF * 0.1, *sr)).collect();
         let (lo, hi) = g.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
@@ -569,6 +586,7 @@ fn rate_independent() {
 /// event on each step.
 #[test]
 fn dropouts_rate_and_sync() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut l = medium::Lane::new(3);
     l.prepare(SR as f64);
     for _ in 0..(60.0 * SR) as usize {
@@ -588,6 +606,7 @@ fn dropouts_rate_and_sync() {
 /// The same dropout costs ≥ 15 dB less at 10 kHz at 15 ips than at 1⅞ (wavelength physics).
 #[test]
 fn dropouts_obey_wavelength() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let d = 3e-6;
     let at = |ips: f64| gfx_dsp::tape::SpacingFilter::target_db(d, ips * 0.0254, 10_000.0);
     assert!(at(15.0) - at(1.875) >= 15.0);
@@ -604,6 +623,7 @@ fn dropouts_obey_wavelength() {
 /// Vinyl's tracing term is even-order and rises with frequency and toward the inner groove.
 #[test]
 fn vinyl_tracing() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let h2 = |f: f64, wear: f32| {
         let mut t = tape(&quiet(&[("model", 6.0), ("input", 0.0), ("wear", wear)]), SR, 1);
         let n = 24000;
@@ -619,6 +639,7 @@ fn vinyl_tracing() {
 /// README §5 J-A row: average substeps on a played signal ≤ 1.3, no reset.
 #[test]
 fn substeps_on_a_played_signal() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut t = tape(&[("input", 12.0)], SR, 1);
     let mut r = gfx_dsp::lfo::Rng::new(4);
     let mut lp = 0.0f32;
@@ -638,6 +659,7 @@ fn substeps_on_a_played_signal() {
 /// computed once (bit-exact copies).
 #[test]
 fn stereo_links() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut t = tape(&[("wow", 1.0), ("crackle", 50.0), ("model", 6.0)], SR, 2);
     let x = sine(440.0, REF, 24000, SR);
     let (mut a, mut b) = (x.clone(), x.clone());
@@ -678,6 +700,7 @@ mod dormant {
 
     #[test]
     fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
         // until v0.1.0 never: the one-pole's `out + (x − out) · 1` is not x bit for bit
         let ms = kit::assert_bit_for_bit(&mk, &[("model", 0.0), ("wow", 2.0)], 10.5);
         eprintln!("tape: the input bit for bit {ms} ms after the switch");
@@ -685,11 +708,13 @@ mod dormant {
 
     #[test]
     fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
         kit::assert_cheap("tape", &mk);
     }
 
     #[test]
     fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let x = kit::held_note(96000, 110.0);
         // the machine restarts from rest (its 10 Hz DC block, the read head on an empty line): below
         // 20 Hz 0.0035 against the switch to bypass's 0.0023, under gfx-fuzz's −48 dBFS
@@ -698,7 +723,10 @@ mod dormant {
 
     #[test]
     fn arrival_in_a_chain() {
-        let x = kit::held_note(48000, 110.0);
-        kit::assert_arrival("tape", &mk_default, &SCENE, &x, &|t: &Tape| t.is_dormant(), 10.0, 300.0);
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 110.0);
+            kit::assert_arrival("tape", &mk_default, &SCENE, &x, &|t: &Tape| t.is_dormant(), 10.0, 300.0);
+        });
     }
 }

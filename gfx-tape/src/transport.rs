@@ -583,6 +583,7 @@ mod tests {
 
     #[test]
     fn weighting_fits_table() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let fc = 3000.0;
         for &(f, db) in WEIGHT_TABLE.iter() {
             let mut w = Weighting::new();
@@ -602,6 +603,7 @@ mod tests {
 
     #[test]
     fn stop_reaches_zero_on_time() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let mut s = Stop::default();
         let fs = 48000.0;
         let mut n = 0;

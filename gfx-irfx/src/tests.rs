@@ -86,6 +86,7 @@ fn render2(f: &mut IrFx, l: &[f32], r: &[f32], block: usize) -> (Vec<f32>, Vec<f
 
 #[test]
 fn defaults_pass_the_dry() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // slot 0 = none: the input at unity, exactly (no IR, no latency)
     let mut f = IrFx::new();
     f.prepare(48000.0, 512, 2);
@@ -99,6 +100,7 @@ fn defaults_pass_the_dry() {
 
 #[test]
 fn accuracy_up_to_the_class_limit() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     for (secs, seed) in [(0.2f32, 1u64), (2.0, 2), (20.0, 3)] {
         let len = (secs * sr) as usize;
@@ -118,6 +120,7 @@ fn accuracy_up_to_the_class_limit() {
 
 #[test]
 fn channel_mapping() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let hl = decaying(3000, 1, 400.0);
     let hr = decaying(3000, 2, 400.0);
@@ -151,6 +154,7 @@ fn channel_mapping() {
 
 #[test]
 fn predelay_reverse_width() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let h = decaying(4800, 5, 900.0);
     let x = noise(30000, 6, 0.3);
@@ -181,6 +185,7 @@ fn predelay_reverse_width() {
 
 #[test]
 fn trails_ring_out_on_bypass() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let h = decaying(48000, 7, 9600.0);
     let x = noise(48000, 8, 0.3);
@@ -211,6 +216,7 @@ fn assets() -> Option<PathBuf> {
 
 #[test]
 fn effect_irs_of_the_library() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // the tape echo / reverb captures (stereo, 1.5 – 9 s): raw levels, Loudness at 0 dB, and one of
     // them through the engine against its prepared IR
     let Some(dir) = assets() else { return };
@@ -252,6 +258,7 @@ fn effect_irs_of_the_library() {
 
 #[test]
 fn cpu_spring_and_long_ir() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // 4 s stereo spring at 48 kHz (budget 3 % of a core), and a 20 s stereo IR
     for secs in [4.0f32, 20.0] {
         let sr = 48000.0;
@@ -298,6 +305,7 @@ mod dormant {
 
     #[test]
     fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let ms = kit::assert_bit_for_bit(&with(0.0), &[("wet", 0.0), ("lowcut", 300.0)], 10.5);
         eprintln!("irfx, trails off: the input bit for bit {ms} ms after the switch");
         // trails: the tail of the 1 s IR rings out, then dormant (wet under −100 dBFS for 1,024 samples)
@@ -307,12 +315,14 @@ mod dormant {
 
     #[test]
     fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
         kit::assert_cheap("irfx trails off", &with(0.0));
         kit::assert_cheap("irfx trails on", &with(1.0));
     }
 
     #[test]
     fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let x = kit::held_note(96000, 110.0);
         kit::assert_switches("irfx", &with(0.0), &x, 0.02, 0.0);
         kit::assert_switches("irfx trails", &with(1.0), &x, 0.02, 0.0);
@@ -320,9 +330,12 @@ mod dormant {
 
     #[test]
     fn arrival_in_a_chain() {
-        let x = kit::held_note(48000, 110.0);
-        // trails off: a −40 dBFS floor is heard, dormant after the crossfade
-        let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("trails", 0.0)]).collect();
-        kit::assert_arrival("irfx", &mk_default, &scene, &x, &|f: &IrFx| f.is_dormant(), 10.0, 200.0);
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 110.0);
+            // trails off: a −40 dBFS floor is heard, dormant after the crossfade
+            let scene: Vec<(&str, f32)> = SCENE.iter().copied().chain([("trails", 0.0)]).collect();
+            kit::assert_arrival("irfx", &mk_default, &scene, &x, &|f: &IrFx| f.is_dormant(), 10.0, 200.0);
+        });
     }
 }

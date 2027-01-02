@@ -155,6 +155,7 @@ fn t60(x: &[f64], sr: f64, t1: f64, t2: f64) -> f64 {
 
 #[test]
 fn emf_inverse_matches_its_prototype() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the matched biquad at the host rate against the analog prototype (gfx-dsp `pickup`)
     for (pi, g) in GUITARS.iter().enumerate().take(3) {
         for sr in [44100.0, 48000.0, 96000.0] {
@@ -178,6 +179,7 @@ fn emf_inverse_matches_its_prototype() {
 
 #[test]
 fn position_shelf_bridge_minus_neck() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5: Bridge − Neck = +11.4 dB at 50 Hz, 0 ± 0.3 dB above 3 kHz (Active: no inverse)
     let sr = 48000.0;
     let gain = |pos: usize, hz: f64| {
@@ -196,6 +198,7 @@ fn position_shelf_bridge_minus_neck() {
 
 #[test]
 fn onset_at_sample_0_and_dry_at_mix_0() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut worst_pk = 0;
     for model in 0..6 {
         let sr = 48000.0;
@@ -228,6 +231,7 @@ fn onset_at_sample_0_and_dry_at_mix_0() {
 
 #[test]
 fn width_0_is_the_mono_output() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = di_proxy(48000.0);
     let mut m = acoustic(48000.0, 1, &[("width", 0.0), ("room", 30.0), ("comp", 40.0)]);
     let mut s = acoustic(48000.0, 2, &[("width", 0.0), ("room", 30.0), ("comp", 40.0)]);
@@ -240,6 +244,7 @@ fn width_0_is_the_mono_output() {
 
 #[test]
 fn width_spreads_two_mics_and_keeps_the_lows() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // width 80: the channels differ, the lows stay coherent (mono-safe)
     let sr = 48000.0;
     let x = di_proxy(sr as f64);
@@ -269,6 +274,7 @@ fn width_spreads_two_mics_and_keeps_the_lows() {
 
 #[test]
 fn mic_blend_is_a_blend_of_mics() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the modal part at 25 / 75 % is the 50 / 50 sum of the neighbours' (exactly: a blend)
     let sr = 48000.0;
     let k = body::kernels(sr);
@@ -291,6 +297,7 @@ fn mic_blend_is_a_blend_of_mics() {
 
 #[test]
 fn size_moves_every_mode() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // size 70 / 140: the bank's lowest mode at f · 100 / size within 0.5 % (its impulse response's
     // spectrum peak near the mode, model Round-back: few, separated modes)
     let sr = 48000.0;
@@ -326,6 +333,7 @@ fn size_moves_every_mode() {
 
 #[test]
 fn sample_rates_give_the_same_body() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5: body responses within 0.5 dB below 15 kHz at 44.1 / 96 / 192 kHz re 48 kHz
     // (decay off, sines through the whole chain)
     let resp = |model: usize, sr: f32, hz: f32| {
@@ -357,6 +365,7 @@ fn sample_rates_give_the_same_body() {
 
 #[test]
 fn decay_divides_t60_and_keeps_the_attack() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let k = model_k(0);
     for f0 in [82.41, 220.0] {
@@ -392,6 +401,7 @@ fn decay_divides_t60_and_keeps_the_attack() {
 
 #[test]
 fn decay_never_eats_a_new_note() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a note 12 dB softer, 0.6 s after a loud one: its first 20 ms within 8 dB of `decay` 0 in every
     // band; a note of equal level: within 0.5 dB
     let sr = 48000.0;
@@ -412,6 +422,7 @@ fn decay_never_eats_a_new_note() {
 
 #[test]
 fn decay_ignores_noise_and_steady_tones() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // pink-ish noise alone at −80 and −60 dBFS, a steady E2: the gain moves ≤ 1 dB (over 10 s)
     let sr = 48000.0;
     let n = (14.0 * sr) as usize;
@@ -462,6 +473,7 @@ fn decay_ignores_noise_and_steady_tones() {
 
 #[test]
 fn decay_0_is_bit_exact() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let x = pluck(110.0, 0.0, 0.5, 0.5, sr);
     let mut d = decay_stage(sr, [0.0; 4]);
@@ -477,6 +489,7 @@ fn decay_0_is_bit_exact() {
 
 #[test]
 fn twelve_courses_are_detuned_and_delayed() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a 1.5 kHz sine (the unison voice): the course comes out at +twelve_detune cents within 0.5 cent,
     // delayed by twelve_delay + the 3 ms centre. (gfx-detune's 1 ms splice search cannot skip a period
     // longer than 2 ms: on a pure steady tone below ≈ 500 Hz the long-term pitch stays; on playing the
@@ -517,6 +530,7 @@ fn twelve_courses_are_detuned_and_delayed() {
 
 #[test]
 fn level_is_unity_at_the_defaults() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let x = di_proxy(sr as f64);
     let lin = loudness(&x, sr as f64);
@@ -544,6 +558,7 @@ fn level_is_unity_at_the_defaults() {
 
 #[test]
 fn piezo_voice_is_level_matched() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // `piezo` 0 → 100 %: the loudness moves by less than 1.5 dB
     let sr = 48000.0;
     let x = di_proxy(sr as f64);
@@ -556,6 +571,7 @@ fn piezo_voice_is_level_matched() {
 
 #[test]
 fn comp_reduces_and_is_transparent_at_0() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let x: Vec<f32> = di_proxy(sr as f64).iter().map(|v| v * 1.6).collect();
     let mut a = acoustic(sr, 1, &[("comp", 0.0)]);
@@ -573,6 +589,7 @@ fn comp_reduces_and_is_transparent_at_0() {
 #[test]
 #[ignore = "timing: run alone, --release"]
 fn cpu_worst_case() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // README §2.11's worst case: 2 / 2, twelve, room, comp, during model crossfades with `mic` moving
     let sr = 48000.0;
     let x = di_proxy(sr as f64);
@@ -592,6 +609,7 @@ fn cpu_worst_case() {
 
 #[test]
 fn switching_is_finite_and_fades() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // model, pickup, position, twelve switched mid-note: bounded, no NaN, no step above the signal
     let sr = 48000.0;
     let x = di_proxy(sr as f64);
@@ -618,6 +636,7 @@ fn switching_is_finite_and_fades() {
 /// bit as before the move (FNV-1a of the f32 bits; the constant was taken on the build before it).
 #[test]
 fn renders_are_bit_identical_to_before_the_body_move() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut h = 0xcbf29ce484222325u64;
     let mut fnv = |y: &[f32]| {
         for v in y {
@@ -664,6 +683,7 @@ const BODY_MOVE_HASH: u64 = 0xa3e6255c024b3f78;
 #[test]
 #[ignore = "timing: run alone, --release"]
 fn cpu_defaults_mono() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // the body move's CPU condition (gfx-upright §2.7: within 3 %): defaults, mono, 48 kHz, best of 5
     let sr = 48000.0;
     let x: Vec<f32> = (0..8).flat_map(|_| di_proxy(sr as f64)).collect();
@@ -707,17 +727,20 @@ mod dormant {
 
     #[test]
     fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let ms = kit::assert_bit_for_bit(&mk, &[("model", 4.0), ("body", 80.0)], 10.5);
         eprintln!("acoustic: the input bit for bit {ms} ms after the switch");
     }
 
     #[test]
     fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
         kit::assert_cheap("acoustic", &mk);
     }
 
     #[test]
     fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
         // the body restarts from rest: a held note switched on re-excites its modes like a note's
         // attack, peaking up to +3 dB over the steady body for ≤ 100 ms (the modes ring up, then the
         // forced response settles); the pedal's own switch to bypass has none. Every other bound is
@@ -736,14 +759,18 @@ mod dormant {
 
     #[test]
     fn arrival_in_a_chain() {
-        let x = kit::held_note(48000, 110.0);
-        kit::assert_arrival("acoustic", &mk_default, &SCENE, &x, &|a: &Acoustic| a.is_dormant(), 10.0, 200.0);
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 110.0);
+            kit::assert_arrival("acoustic", &mk_default, &SCENE, &x, &|a: &Acoustic| a.is_dormant(), 10.0, 200.0);
+        });
     }
 }
 
 #[test]
 #[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
 fn wake_hold_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
     use gfx_dsp::bypass_kit as kit;
     let x = kit::held_note(96000, 110.0);
     for comp in [0.0, 30.0] {

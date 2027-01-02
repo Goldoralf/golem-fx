@@ -475,3 +475,37 @@ pub fn assert_switches_vs_onset<E: Effect>(name: &str, mk: &Maker<'_, E>, x: &[f
 pub fn arrival_baseline<E: Effect>(mk_default: &dyn Fn(usize) -> E, note: &[f32], block: usize) -> f64 {
     (0..3).map(|_| arrival(mk_default, &[], note, 1e-3, 0.0, false, block, &|_: &E| false).0).fold(f64::INFINITY, f64::min)
 }
+
+/// Timing tests (cost, arrival, CPU) run alone: every other test of a crate holds this shared, a
+/// timing test holds it exclusive, so the default parallel `cargo test` measures nothing but the
+/// pedal (a mutex between timing tests alone is not enough: heavy untimed tests skew the clock too).
+/// The kit's own measurements take nothing: the test that calls them holds the guard.
+pub static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// A timing test's guard: no other test of the crate runs while it is held.
+pub fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Every other test's guard: runs in parallel with the others, never with a timing test.
+pub fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A timing test's body, retried (up to 6 runs, 500 ms apart) when it fails: even alone, on a loaded
+/// machine a block can be preempted for 0.3 – 1.3 ms; what the timing tests catch (a second engine,
+/// gliding knobs, a bypass that runs) fails every run (gfx-ducker's precedent). Takes no guard: the
+/// test holds [`timing`].
+pub fn retried(f: impl Fn()) {
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}

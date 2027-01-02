@@ -347,6 +347,7 @@ mod tests {
 
     #[test]
     fn boost_table() {
+        let _g = gfx_dsp::bypass_kit::shared();
         assert!((drive_boost_db(1.875, false) - 12.0).abs() < 1e-9);
         assert!((drive_boost_db(1.875, true) - 10.0).abs() < 1e-9);
         assert!((drive_boost_db(15.0, false) - 3.5).abs() < 1e-9);
@@ -355,6 +356,7 @@ mod tests {
 
     #[test]
     fn head_bump_frequencies() {
+        let _g = gfx_dsp::bypass_kit::shared();
         // README §2.1: 38 Hz at 15 ips (Studio), 24 Hz at 7½ (Home), 12 Hz at 1⅞ (Cassette)
         let fb = |m: usize| MODELS[m].ips * 0.0254 / (MODELS[m].bump_mm.unwrap() * 1e-3);
         assert!((fb(STUDIO) - 38.1).abs() < 0.1 && (fb(HOME) - 23.8).abs() < 0.1 && (fb(CASSETTE) - 11.9).abs() < 0.1);

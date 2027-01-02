@@ -155,6 +155,7 @@ fn db_ratio(a: &[f32], b: &[f32]) -> f64 {
 
 #[test]
 fn identity_path_is_k_times_the_di() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // decay 0, growl 0, attack 0, a body-less model, slap 0: the output is K(model) × DI
     for m in [2usize, 3, 5] {
         let x = note(55.0, 1.0, SR as f64);
@@ -169,6 +170,7 @@ fn identity_path_is_k_times_the_di() {
 
 #[test]
 fn bypass_is_bit_exact_and_renders_are_deterministic() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = note(41.2, 1.0, SR as f64);
     let mut e = upright(SR, 1, &[("bypass", 1.0)]);
     assert_eq!(run(&mut e, &x), x);
@@ -190,6 +192,7 @@ fn bypass_is_bit_exact_and_renders_are_deterministic() {
 
 #[test]
 fn block_size_does_not_change_the_render() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = note(55.0, 0.8, SR as f64);
     let a = run(&mut upright(SR, 1, &[("slap", 50.0)]), &x);
     let mut e = upright(SR, 1, &[("slap", 50.0)]);
@@ -256,6 +259,7 @@ fn env_t60(env: &[f64]) -> f64 {
 
 #[test]
 fn decay_targets_per_band() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // held synthetic notes E1, A1, D2, G2, C3: the output T60 of every partial that sits inside a band
     // (half an octave or more from each crossover) within ±15 % of its band's target, fitted −5 … −35 dB,
     // `decay` 50, growl and attack off (the shaper alone); the shortening models. Measured per partial:
@@ -315,6 +319,7 @@ fn decay_targets_per_band() {
 
 #[test]
 fn hold_keeps_unity_then_the_law_starts() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = SR as f64;
     let x = note(55.0, 1.0, sr);
     let mut e = upright(SR, 1, &[("model", 0.0)]);
@@ -333,6 +338,7 @@ fn hold_keeps_unity_then_the_law_starts() {
 
 #[test]
 fn beats_are_not_deepened() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // two partials 2 Hz apart, a 1 dB beat, in the 500 – 1.6 kHz band (Upright at `decay` 20 %: 43 dB / s,
     // the 48 dB cap reached after 1.26 s): over whole beat periods before the cap the output's level,
     // its linear ramp removed, beats as deep as the input (±0.5 dB). gfx-acoustic's level law at k 4
@@ -371,6 +377,7 @@ fn beats_are_not_deepened() {
 
 #[test]
 fn players_mute_stays_a_mute() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a note muted at 300 ms (−80 dB / s on the DI): the output falls at least as fast, never rises
     let sr = SR as f64;
     let mut y = vec![0.0; (1.5 * sr) as usize];
@@ -415,6 +422,7 @@ fn repeated(f0: f64, period: f64, count: usize, sr: f64) -> (Vec<f32>, Vec<f64>)
 
 #[test]
 fn repeated_notes_re_arm_every_band() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // every shortening model, E1 and A2, every 125 / 250 / 500 ms: each pluck brings every band back
     // to 0 dB within 10 ms of the onset (README §9)
     let sr = SR as f64;
@@ -444,6 +452,7 @@ fn repeated_notes_re_arm_every_band() {
 
 #[test]
 fn false_picks_on_tails_and_a_quiet_click_train() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a decaying note and a click train 36 dB under it: no re-arm after the first pick
     let sr = SR as f64;
     let mut y = vec![0.0; (3.0 * sr) as usize];
@@ -493,6 +502,7 @@ fn legato_step(f0: f64, st: f64, gain: f64, sr: f64, seed: u64) -> Vec<f32> {
 
 #[test]
 fn legato_steps_re_arm_by_pitch() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // ±2 and +5 semitones with no level rise from E1, A1, E2, A2: re-armed by YIN (PitchJump with the
     // scaled times) in ≥ 95 % of trials, within 60 / 55 / 50 / 45 ms (README §9). Trials vary the
     // noise seed and the step's phase.
@@ -533,6 +543,7 @@ fn legato_steps_re_arm_by_pitch() {
 
 #[test]
 fn legato_off_and_vibrato_do_not_re_arm() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = SR as f64;
     // legato 0: no legato event on a step
     let x = legato_step(55.0, 2.0, 1.0, sr, 7);
@@ -565,6 +576,7 @@ fn legato_off_and_vibrato_do_not_re_arm() {
 
 #[test]
 fn louder_steps_re_arm_by_the_band_rule_or_flux() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the same steps 6 dB louder: every band re-opened within 15 ms (README §9)
     let sr = SR as f64;
     for f0 in [41.2, 55.0, 82.41, 110.0] {
@@ -583,6 +595,7 @@ fn louder_steps_re_arm_by_the_band_rule_or_flux() {
 
 #[test]
 fn lengthening_is_bounded() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = SR as f64;
     // hiss alone at −60 dBFS: no gain above 0 dB
     let mut y = vec![0.0; (2.0 * sr) as usize];
@@ -604,6 +617,7 @@ fn lengthening_is_bounded() {
 
 #[test]
 fn mix_is_coherent() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // Fretless, mix 50 %, every gain 0 dB (decay on but the note held under its hold, growl and
     // attack off): the output's magnitude flat within 0.1 dB (the dry through the tree's twin) at
     // (1 − m) + m · K, K the model's level
@@ -636,6 +650,7 @@ fn mix_is_coherent() {
 
 #[test]
 fn growl_tracks_the_pitch() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // Fretless, held notes: the centre at 100 / 300 ms within ±10 % of h(t) · f0, never outside
     // 200 Hz – 6 kHz
     let sr = SR as f64;
@@ -667,6 +682,7 @@ fn growl_tracks_the_pitch() {
 
 #[test]
 fn growl_is_level_independent() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = SR as f64;
     let peak = |amp: f64| {
         let mut y = vec![0.0; (0.8 * sr) as usize];
@@ -688,6 +704,7 @@ fn growl_is_level_independent() {
 
 #[test]
 fn attack_removes_the_clank() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // Fretless: 2 – 5 kHz energy in the first 20 ms of a pick −9 ± 1 dB re the DI (growl, decay off)
     let sr = SR as f64;
     let x = note(110.0, 0.5, sr);
@@ -713,6 +730,7 @@ fn attack_removes_the_clank() {
 
 #[test]
 fn slap_on_picks_only() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = SR as f64;
     let x = note(55.0, 1.0, sr);
     let a = run(&mut upright(SR, 1, &[("model", 5.0), ("slap", 0.0)]), &x);
@@ -730,6 +748,7 @@ fn slap_on_picks_only() {
 
 #[test]
 fn upright_body_rolls_off_the_fundamentals() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // neck pickup, held synthetic E1: its fundamental 8 – 13 dB under its 2nd harmonic (README §9),
     // reported for A2 against G♯2 and B♭2
     let sr = SR as f64;
@@ -765,6 +784,7 @@ fn upright_body_rolls_off_the_fundamentals() {
 
 #[test]
 fn model_switch_is_clickless() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = SR as f64;
     let x = note(55.0, 2.0, sr);
     let mut e = upright(SR, 1, &[]);
@@ -789,6 +809,7 @@ fn model_switch_is_clickless() {
 
 #[test]
 fn every_rate_and_layout_runs() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
         let x = note(55.0, 0.6, sr as f64);
         for m in 0..6 {
@@ -804,6 +825,7 @@ fn every_rate_and_layout_runs() {
 
 #[test]
 fn rates_give_the_same_decay() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // T60 of the 150 – 500 Hz band within 2 % across 44.1 – 192 kHz (Upright, shaper alone)
     let mut t = vec![];
     for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
@@ -820,6 +842,7 @@ fn rates_give_the_same_decay() {
 #[test]
 #[ignore = "timing: run alone, --release"]
 fn cpu_per_model() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let sr = 48000.0;
     let x: Vec<f32> = (0..8).flat_map(|_| note(55.0, 1.0, sr as f64)).collect();
     for m in 0..6 {
@@ -853,6 +876,7 @@ fn cpu_per_model() {
 #[test]
 #[ignore = "profile"]
 fn profile_parts() {
+    let _g = gfx_dsp::bypass_kit::timing();
     use std::time::Instant;
     let sr = SR as f64;
     let mut x = vec![0.0; (4.0 * sr) as usize];
@@ -910,17 +934,20 @@ mod dormant {
 
     #[test]
     fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let ms = kit::assert_bit_for_bit(&mk, &[("model", 4.0), ("body", 80.0)], 10.5);
         eprintln!("upright: the input bit for bit {ms} ms after the switch");
     }
 
     #[test]
     fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
         kit::assert_cheap("upright", &mk);
     }
 
     #[test]
     fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
         // unshaped (decay 0): the kit's bounds as they are
         let x = kit::held_note(96000, 55.0);
         let flat = |block: usize, extra: &[(&str, f32)]| {
@@ -946,14 +973,18 @@ mod dormant {
 
     #[test]
     fn arrival_in_a_chain() {
-        let x = kit::held_note(48000, 55.0);
-        kit::assert_arrival("upright", &mk_default, &SCENE, &x, &|a: &Upright| a.is_dormant(), 10.0, 200.0);
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 55.0);
+            kit::assert_arrival("upright", &mk_default, &SCENE, &x, &|a: &Upright| a.is_dormant(), 10.0, 200.0);
+        });
     }
 }
 
 #[test]
 #[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
 fn wake_hold_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
     use gfx_dsp::bypass_kit as kit;
     let x = kit::held_note(96000, 55.0);
     let offs: [&[(&str, f32)]; 3] = [&[], &[("decay", 0.0)], &[("slap", 0.0), ("growl", 0.0), ("attack", 0.0), ("decay", 0.0)]];
