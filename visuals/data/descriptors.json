@@ -87395,7 +87395,7 @@
      "gesture": false,
      "never_in_preset": false,
      "depends": null,
-     "help": "Bypass, with a 20 ms crossfade; the analysis keeps listening, the policy's clock stops"
+     "help": "Bypass, with a 20 ms crossfade; the policy's clock stops, the analysis sleeps once settled"
     }
    },
    "meters": [

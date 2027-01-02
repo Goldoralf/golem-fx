@@ -1899,7 +1899,7 @@
     }
    ],
    "cpu": "medium",
-   "cpu_note": "gfx-bench 48 kHz mono: 0.8 µs/sample (two STFT grids always on, bypass included; notches cost nothing when idle)",
+   "cpu_note": "gfx-bench 48 kHz mono: 0.8 µs/sample (two STFT grids always on while playing; ~0 bypassed; idle notches free)",
    "setup_only": [
     "content",
     "lowest",

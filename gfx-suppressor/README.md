@@ -11,7 +11,7 @@
 > - Row 2, Learn: within 1 dB of the oracle in 6 of 7 rooms (modal room: ASG 0 against 2.8). Speech: 4 of 7.
 > - Rows 0 / 1 on synthetic voice (20 min, `sens` 50 and 70): 1.5 trials / min, 0 confirmed. Pending Raph's takes.
 > - gfx-bench `check` 32 / 32 at 44.1 – 192 kHz, latency 0 measured = 0 reported; CPU ≈ 0.8 µs / sample mono at
->   48 kHz on a loaded machine (two STFT grids always on); presets −1.8 … 0 dB re bypass.
+>   48 kHz on a loaded machine (two STFT grids always on while playing; next to nothing bypassed); presets −1.8 … 0 dB re bypass.
 >
 > The design's original status follows.
 >
@@ -444,9 +444,11 @@ sits in phase with the PA [V/F, SOS]. It costs nothing, and golem has no polarit
 ### 2.8 Bypass, reset, determinism
 
 - `bypass` (nih-plug `make_bypass`): the notches fade out over 20 ms and the output is the input, bit for
-  bit. The detector keeps tracking, but no trial, set, release test or lift runs while bypassed (a
-  trial that cuts nothing proves nothing), and the lift timers hold. Un-bypassing fades the current notches
-  back in.
+  bit. No trial, set, release test or lift runs while bypassed (a trial that cuts nothing proves
+  nothing), and the lift timers hold. Since 0.8.7 the analysis stops too once the bypass is settled
+  (dormant): only the main grid's window keeps filling, so un-bypassed, the first frame reads a full
+  window and a ring is caught within 1 ms of a never-bypassed pedal (As coded, "Dormant bypass").
+  Un-bypassing fades the current notches back in.
 - No tail, no trails.
 - Reset: tracks and Live notches cleared. Fixed notches come from the parameters; sticky slots come back
   from the persisted state.
@@ -533,7 +535,7 @@ sample-at-192.
 | `fix1_hz` … `fix6_hz` | Fixed n Freq | f | 0 – 20,000 | 0 | Hz | 0 = empty. Written by golem after a ring-out, or by hand (a manual notch) |
 | `fix1_cut` … `fix6_cut` | Fixed n Cut | f | 0 – 30 | 0 | dB | |
 | `fix1_w` … `fix6_w` | Fixed n Width | f | 10 – 240 | 60 | ¢ | |
-| `bypass` | Bypass | b | off / on | off | — | Bypass, with a 20 ms crossfade; the analysis keeps listening, the policy's clock stops |
+| `bypass` | Bypass | b | off / on | off | — | Bypass, with a 20 ms crossfade; the policy's clock stops, the analysis sleeps once settled |
 
 Fixed notch parameters glide over 20 ms (frequency in log). They are not limited by `lowest` or `depth`.
 
