@@ -856,3 +856,200 @@ fn cpu_parts() {
     }
     println!("correct_lean (27 sections, 55 points): {:.2} µs", tm.elapsed().as_secs_f64() * 1e6 / 5000.0);
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A mix-bus patch: a lower threshold, more ratio, a tilt, some upward lift, a faster attack.
+    const SCENE: [(&str, f32); 6] = [("thresh", -40.0), ("down", 6.0), ("up", 1.5), ("slope", -3.0), ("attack", 40.0), ("range", 18.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> SpectralComp {
+        let mut e = SpectralComp::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            e.set_param(k, v);
+        }
+        e.prepare(kit::SR, block, 2);
+        e.reset();
+        e
+    }
+
+    fn studio(block: usize, extra: &[(&str, f32)]) -> SpectralComp {
+        let x: Vec<(&str, f32)> = [("mode", 1.0)].iter().chain(extra).copied().collect();
+        mk(block, &x)
+    }
+
+    fn mk_default(block: usize) -> SpectralComp {
+        let mut e = SpectralComp::new();
+        e.prepare(kit::SR, block, 2);
+        e.reset();
+        e
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("thresh", -20.0), ("window", 1.0), ("source", 1.0), ("delta", 1.0)], 10.5);
+        eprintln!("spectralcomp: the input bit for bit {ms} ms after the switch");
+    }
+
+    /// Studio: bypassed, the input delayed by the latency (N − 1), bit for bit; a `window` change while
+    /// dormant moves the delay at once.
+    #[test]
+    fn bypassed_studio_is_the_delayed_input() {
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 3);
+        let r = kit::pink(n, 0.1, 4);
+        for block in kit::BLOCKS {
+            let mut m = studio(block, &[]);
+            let lat = m.latency();
+            assert_eq!(lat, 1023);
+            let (l, rr, _) = kit::render2(&mut m, &x, &r, block, &[(9600, "bypass", 1.0)]);
+            let from = 9600 + 480 + block;
+            assert!((from..n).all(|k| l[k].to_bits() == x[k - lat].to_bits() && rr[k].to_bits() == r[k - lat].to_bits()), "block {block}");
+            assert!(m.is_dormant());
+            let mut m = studio(block, &[("bypass", 1.0)]);
+            let (l, _, _) = kit::render2(&mut m, &x, &r, block, &[(9600, "window", 1.0)]);
+            assert_eq!(m.latency(), 2047);
+            let at = 9600usize.div_ceil(block) * block;
+            assert!((1023 + block..9600).all(|k| l[k].to_bits() == x[k - 1023].to_bits()), "block {block}: before the change");
+            assert!((at + 2047..n).all(|k| l[k].to_bits() == x[k - 2047].to_bits()), "block {block}: after the change");
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("spectralcomp", &mk));
+        timed(|| kit::assert_cheap("spectralcomp, Studio", &studio));
+    }
+
+    /// The wake holds the dry for 15 ms (Studio: at least its latency, 21.3 ms at the default window),
+    /// then fades in (10 ms). Steps, peak and heard as golem bounds them. The thump against the
+    /// un-bypass of a pedal that ran all along (the bypass as it was before: the same 10 ms smoothstep
+    /// from the dry to the steady render) started where the wake's fade starts: on this scene the pedal
+    /// takes 4 – 9 dB off the note, and the low end of a 10 ms gain step on a 110 Hz sine depends on the
+    /// phase it lands on (0.0014 – 0.009 over the survey's instants).
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 110.0);
+        for (name, m) in [("Live", &mk as &kit::Maker<'_, SpectralComp>), ("Studio", &studio)] {
+            for block in kit::BLOCKS {
+                let s = kit::switches(m, &x, block);
+                eprintln!("spectralcomp {name} block {block}: {s}");
+                assert!(s.step_on <= 1.2 * s.step_steady.max(0.02), "{name} block {block}: step {}", s.step_on);
+                assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "{name} block {block}: bypass step {}", s.step_off);
+                assert!(s.peak_on <= 1.2 * s.peak_steady, "{name} block {block}: peak {} vs {}", s.peak_on, s.peak_steady);
+                assert!(s.heard_ms.is_some_and(|ms| ms <= 40.0), "{name} block {block}: heard after {:?} ms", s.heard_ms);
+                // the pedal that ran all along, faded in where the wake fades in
+                let t0 = 48000 / block * block;
+                let mut on = m(block, &[]);
+                let lat = on.latency();
+                let t1 = t0 + lat.max(720);
+                let (yo, _, _) = kit::render2(&mut on, &x, &x, block, &[]);
+                let ideal: Vec<f32> = (0..x.len())
+                    .map(|k| {
+                        let dry = if k >= lat { x[k - lat] } else { 0.0 };
+                        let v = ((k as f64 - t1 as f64) / 480.0).clamp(0.0, 1.0) as f32;
+                        dry + v * v * (3.0 - 2.0 * v) * (yo[k] - dry)
+                    })
+                    .collect();
+                let (_, ideal_thump) = kit::transition(&ideal, t0, kit::SR as f64);
+                eprintln!("spectralcomp {name} block {block}: the running pedal faded in at {:.1} ms thumps {ideal_thump:.5}", (t1 - t0) as f64 / 48.0);
+                assert!(s.thump_on <= 1.25 * ideal_thump.max(s.thump_off), "{name} block {block}: un-bypass thump {} vs {ideal_thump}", s.thump_on);
+            }
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 110.0);
+        timed(|| {
+            kit::assert_arrival("spectralcomp", &mk_default, &SCENE, &x, &|e: &SpectralComp| e.is_dormant(), 10.0, 200.0);
+        });
+        // Live → Studio under a heard floor (−40 dBFS) is the set-up switch, bypassed too (the dry's
+        // delay moves from 0 to N − 1 under its fades): dormant after it, 10 + N + 4 solver periods + 10
+        // ms (52.7 ms at 48 kHz)
+        let st: Vec<(&str, f32)> = SCENE.iter().copied().chain([("mode", 1.0)]).collect();
+        timed(|| {
+            kit::assert_arrival("spectralcomp, Studio", &mk_default, &st, &x, &|e: &SpectralComp| e.is_dormant(), 53.0, 200.0);
+        });
+    }
+
+    /// What a patch sets before any signal lands at once (`mode` without its set-up fades and wait,
+    /// knobs without their glides): the render is the pedal's loaded with it. Digital silence before
+    /// the note: under a floor the gains are state, not settings (the patch's upward lift raises a
+    /// −70 dBFS floor where the defaults do not), and the arrival's timing is `arrival_in_a_chain`'s.
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(24000, 110.0);
+        let floor = vec![0.0f32; 1440];
+        for extra in [&[][..], &[("mode", 1.0)][..]] {
+            let mut a = mk_default(64);
+            let mut fa = floor.clone();
+            a.process(&mut [&mut fa]);
+            for &(k, v) in SCENE.iter().chain(extra) {
+                a.set_param(k, v);
+            }
+            let mut b = mk(64, extra);
+            let mut fb = floor.clone();
+            b.process(&mut [&mut fb]);
+            let (mut ya, mut yb) = (x.clone(), x.clone());
+            for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+                a.process(&mut [ca]);
+                b.process(&mut [cb]);
+                assert_eq!(a.latency(), b.latency());
+            }
+            let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+            eprintln!("spectralcomp {extra:?}: a patch before any signal, {d:e} off the pedal loaded with it");
+            assert!(d < 1e-6, "{extra:?}: the patch glided: {d}");
+        }
+    }
+
+    #[test]
+    #[ignore = "diagnostics: Live's wake warm-up against the un-bypass transient"]
+    fn wake_survey() {
+        let x = kit::held_note(96000, 110.0);
+        for (st, ms) in [(0.0, 0.0), (0.0, 5.0), (0.0, 10.0), (0.0, 15.0), (0.0, 20.0), (1.0, 0.0), (1.0, 20.0)] {
+            let s = kit::switches(&|b: usize, e: &[(&str, f32)]| {
+                let x: Vec<(&str, f32)> = [("mode", st)].iter().chain(e).copied().collect();
+                let mut m = mk(b, &x);
+                m.wake_live_ms = ms;
+                m
+            }, &x, 64);
+            eprintln!("mode {st} wake {ms} ms: {s}");
+            let t0 = 48000;
+            let mut on = mk(64, &[("mode", st)]);
+            let (yo, _, _) = kit::render2(&mut on, &x, &x, 64, &[]);
+            let mut w = mk(64, &[("mode", st), ("bypass", 1.0)]);
+            w.wake_live_ms = ms;
+            let (yw, _, _) = kit::render2(&mut w, &x, &x, 64, &[(t0, "bypass", 0.0)]);
+            let rms = |y: &[f32], k: usize| (y[k..k + 240].iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / 240.0).sqrt().max(1e-12);
+            let line: Vec<String> = (0..40).map(|k| format!("{:.2}", 20.0 * (rms(&yw, t0 + k * 480) / rms(&yo, t0 + k * 480)).log10())).collect();
+            eprintln!("  dB vs on every 10 ms: {}", line.join(" "));
+            let line: Vec<String> = (0..40).map(|k| format!("{:.2}", 20.0 * (rms(&yo, t0 + k * 480) / rms(&x, t0 + k * 480)).log10())).collect();
+            eprintln!("  on vs dry every 10 ms: {}", line.join(" "));
+        }
+    }
+}

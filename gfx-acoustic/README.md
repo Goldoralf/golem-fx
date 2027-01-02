@@ -147,6 +147,26 @@ bound assumed a larger high band).
 0 → 100), K glided over 10 ms on a model change (a 1 dB step of K was the first failure). Silence floor
 −240 dBFS.
 
+**Dormant bypass** (after v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed).
+- Once the 10 ms linear crossfade reaches the dry, nothing runs (source, decay, twelve, bodies,
+  compressor, room): the buffers are left as they are, the output is the input bit for bit 10.0 ms after
+  the switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, model and body moved while bypassed).
+  Bypassed 0.7 – 0.8 ns / frame against 685 – 720 on (gfx-bench: 0 vs 293 ns, defaults).
+- On the way to bypass the knobs hold and no body or source crossfade starts; what moves lands on wake.
+- Switched on: the knobs land at once, every stage restarts from rest and runs 10 ms unheard (`WAKE_MS`:
+  the compressor's detector starts on the signal), then the 10 ms crossfade. Held note (110 + 220 Hz,
+  −11 dBFS; the third body, twelve, room 30, comp 30): within 1 dB of the steady guitar after 4 ms;
+  step 0.0059 (steady 0.0088); below 20 Hz 0.0021 (the switch to bypass 0.0021). The body restarted from
+  rest takes the held note as a new attack: its modes ring up to +2.9 dB over the steady body for
+  ≤ 100 ms (no hold within golem's 40 ms shortens it, `wake_hold_survey`); the test bounds it at +3.2 dB.
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and what
+  a patch sets lands at once (no body or source crossfade, no gliding knobs). Golem's arrival (−90 … −60
+  dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on, worst block ≤ 109
+  µs at 128 (steady 84 µs); a −40 dBFS floor is heard: dormant after the crossfade (10.7 – 12 ms).
+- `BODY_MOVE_HASH` recorded again: its last render sets model, mic and size after reset on a signal
+  whose first sample is 0, so they land at once; with the landing disabled it is the old hash (the other
+  renders did not move).
+
 **Not done (for the owner).** Listening rows (§5): the decay fallback against the rule as written on
 real arpeggios and melodies; the paired electric / acoustic phrases and the measurement campaign (the
 four steel-string bodies stay parametric); the wrong-guess / `top` trim row; the chord rows of the

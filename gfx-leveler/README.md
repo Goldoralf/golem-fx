@@ -1206,6 +1206,28 @@ one instrument's presets; DIs that are not WAV go through ffmpeg). Last pass's �
 
 `level_db` 0 is therefore true in §6's sense. The Voice rows are to be run again on Raph's take 1.
 
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent,
+33 ns / frame bypassed against 33 playing). **Exempted: the analysis runs on while bypassed**, by design
+(§2.7): the detector, VAD and ride keep levelling so the gain is right the moment the pedal is engaged,
+and golem's learn reads `loud`; the learned V and g are never lost on a bypass. gfx-bench `bypass_runs`
+says so. What is done:
+- Once the 10 ms fade reaches the input, the audio path is idle: the output is the input bit for bit
+  10.0 ms after the switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `target` and `output`
+  moved while bypassed). Bypassed 14 – 18 ns / frame against 16 – 17 on (Level, test); gfx-bench Voice
+  32 vs 49 ns, Level 15 vs 18 ns. The analysis is the pedal's whole cost (K-weighting, `hpf`, YIN in
+  Voice); the multiply it saves is nothing.
+- Switched on: the gain the ride holds applies through the 10 ms fade. Held note (110 + 220 Hz,
+  −11 dBFS; target −16 LUFS, Level, +2 dB output): within 1 dB after 4 ms; step 0.0095 (steady 0.0095);
+  below 20 Hz 0.0012 against 0.0010 for the switch to bypass.
+- Arrival: while only silence (peak < −50 dBFS, main and key) came in since reset, the bypass switches
+  at once and what a patch sets lands at once: `output` without its glide, V on the new `target` (what
+  reset gives; nothing was learned yet). The render is bit for bit the pedal's loaded with it. Golem's
+  arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, the audio path idle within the
+  first block; on, worst block ≤ 8 µs (steady ≤ 2 µs).
+- Goldens: every §9 row unchanged (`bypass_keeps_riding_and_crossfades` included).
+
 ### Deviations from the design, and why
 
 - **Voiced test: the chosen lag's refined frequency** (`candidates()[0]`, in the open interval

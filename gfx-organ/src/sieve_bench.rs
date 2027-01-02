@@ -297,6 +297,7 @@ pub(crate) fn covered(f: f64, others: &[f64]) -> bool {
 #[test]
 #[ignore]
 fn sieve_report() {
+    let _g = crate::tests::shared();
     println!("== Single notes (88 8000 000, −100 dBFS noise floor, 4 seeds): ghost-root output (dB re the organ, worst) at 70–200 / 200–450 / 450–1400 ms; root after the pick; max roots");
     for (nm, g, bl, nr) in single_notes() {
         println!("  {nm:4} {:>6} / {:>6} / {:>6} | root {:.0} – {:.0} ms | max roots {nr}", fmt_db(g[0]), fmt_db(g[1]), fmt_db(g[2]), bl.0, bl.1);
@@ -595,6 +596,7 @@ fn annotated_report() {
 
 #[test]
 fn notes_format() {
+    let _g = crate::tests::shared();
     let ev = read_notes("# a comment\n0.050 E2 6\n0.30 G#3 3 # third\n1.2 64\n");
     assert_eq!(ev.len(), 3);
     assert!((ev[0].1 - 82.407).abs() < 0.01 && ev[0].2 == 6);
@@ -607,6 +609,7 @@ fn notes_format() {
 /// output ≤ −40 dB from 70 ms on, one root, the fundamental a root within 200 ms.
 #[test]
 fn sieve_single_notes() {
+    let _g = crate::tests::shared();
     for (nm, g, bl, nr) in single_notes() {
         println!("{nm}: ghost {:?} dB, root {:.0} – {:.0} ms, max roots {nr}", g.map(|v| (v * 10.0).round() / 10.0), bl.0, bl.1);
         assert!(g.iter().all(|&v| v <= -40.0), "{nm}: ghost {g:?}");

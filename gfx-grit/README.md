@@ -152,6 +152,25 @@ What golem's engine table needs to load golem's `grit` presets and saved chains 
 - Fallback if a type-keyed conversion is impossible: §3.2's (Prisma's laws kept under the same %), not
   implemented in the plugin.
 
+**Dormant bypass** (after v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed).
+- Once the 10 ms linear crossfade reaches the dry, nothing runs (engines, smoothers): the buffers are left
+  as they are, the output is the input bit for bit 10.0 ms after the switch (`tests::dormant`, blocks
+  32 – 128, L = R and L ≠ R, knobs and `quality` moved while bypassed). Decided per sample. Bypassed
+  0.1 – 0.5 ns / frame against 720 – 780 ns on (gfx-bench: 0 vs 279 ns at 48 kHz, defaults).
+- On the way to bypass the knobs and modules hold and no second engine starts; what moves lands on wake.
+- Switched on: the knobs, modules and `quality` / `slope` land at once, the engine restarts from rest and
+  runs 20 ms unheard (`WAKE_MS`, its input faded in by a raised cosine over the first 10 ms), then the
+  10 ms crossfade: fully wet 30 ms after the switch. Held note (110 + 220 Hz, −11 dBFS; soft clip, hard
+  clip, fold, drive 30, quality on): largest step 0.0059 (steady 0.025); below 20 Hz 0.0066 (−44 dBFS),
+  against 0.0020 for the switch to bypass: the 5 Hz DC blocks and crossovers starting from rest leave
+  that residue, and no hold within golem's 40 ms lowers it further (`wake_hold_survey`: 0.006 – 0.013
+  from 0 to 30 ms, phase-dependent; a pure sine 0.003). Bounded at 0.008 in the test.
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once on a restarted engine (no module fade, no pre-rolled second engine).
+  Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first
+  block; on, worst block ≤ 193 µs at 96 (steady 145 µs); a −40 dBFS floor is heard: dormant after the
+  crossfade (10.7 – 12 ms).
+
 ## 1. State of the art
 
 Survey of 2026-11-14. **[V]** read in source code, a manual or a primary page · **[I]** inference, or a

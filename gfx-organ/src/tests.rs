@@ -50,6 +50,7 @@ fn db(x: f64) -> f64 {
 
 #[test]
 fn latency_dry_at_sample_zero() {
+    let _g = shared();
     for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
         let mut o = make(sr, 1, &[("dry", 0.0)]);
         assert_eq!(o.latency(), 0);
@@ -64,6 +65,7 @@ fn latency_dry_at_sample_zero() {
 /// drawbar within ±1 dB of its target after one gain.
 #[test]
 fn drawbar_accuracy() {
+    let _g = shared();
     let sr = SR as f64;
     let mut worst: f64 = 0.0;
     for reg in ["888000000", "888800000", "838000000", "808808008", "888888888", "668848588"] {
@@ -97,6 +99,7 @@ fn drawbar_accuracy() {
 /// README §5 "Drawbar step": 16' at 8 against the 8' stepped 8 → 1, −3 dB per step ±0.3 dB.
 #[test]
 fn drawbar_step() {
+    let _g = shared();
     let sr = SR as f64;
     let f0 = note_hz("A3") * (1.0f64 + 1e-4).sqrt();
     let x = play(&[(0.05, note_hz("A3"), 0)], 1.4, 5, sr, false);
@@ -123,6 +126,7 @@ fn drawbar_step() {
 /// drawbars 4.4 dB.
 #[test]
 fn percussion() {
+    let _g = shared();
     let sr = SR as f64;
     let f0 = note_hz("A3") * (1.0f64 + 1e-4).sqrt();
     let x = play(&[(0.05, note_hz("A3"), 0)], 2.0, 2, sr, false);
@@ -154,6 +158,7 @@ fn percussion() {
 
 #[test]
 fn foldback_low_e() {
+    let _g = shared();
     // E2 with 16' only: it plays at 82.4 Hz (folded), nothing at 41 Hz
     let sr = SR as f64;
     let f0 = note_hz("E2");
@@ -181,6 +186,7 @@ fn strum(sr: f64, dur: f64) -> Vec<f32> {
 
 #[test]
 fn level_bound_and_determinism() {
+    let _g = shared();
     // −6 dBFS strum, 88 8888 888, percussion Normal, drive 100 %, organ +12: never over 0 dBFS
     let x = strum(SR as f64, 3.0);
     let set = [("register", 9.0f32), ("db4", 8.0), ("db223", 8.0), ("db2", 8.0), ("db135", 8.0), ("db113", 8.0), ("db1", 8.0), ("perc", 1.0), ("drive", 100.0), ("organ", 12.0), ("dry", 0.0)];
@@ -201,6 +207,7 @@ fn level_bound_and_determinism() {
 
 #[test]
 fn every_register_plays_stereo_and_mono() {
+    let _g = shared();
     let x = strum(SR as f64, 2.0);
     for r in 0..10 {
         for ch in [1usize, 2] {
@@ -226,6 +233,7 @@ fn every_register_plays_stereo_and_mono() {
 
 #[test]
 fn spacing_zero_is_mono() {
+    let _g = shared();
     let x = strum(SR as f64, 1.5);
     let mut o = make(SR, 2, &[("register", 1.0), ("spacing", 0.0)]);
     let mut l = x.clone();
@@ -241,6 +249,7 @@ fn spacing_zero_is_mono() {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = shared();
     // README §2.6: ≤ 10 % of a core at 44.1 / 48 kHz worst case (Dual, a strum, 88 8888 888 with
     // percussion, scanner and Leslie); reported per rate and per register
     let worst: Vec<(&str, f32)> = vec![("register", 9.0), ("db4", 8.0), ("db223", 8.0), ("db2", 8.0), ("db135", 8.0), ("db113", 8.0), ("db1", 8.0), ("perc", 1.0), ("vibrato", 6.0), ("speaker", 1.0), ("leslie", 2.0), ("drive", 30.0)];
@@ -267,5 +276,90 @@ fn cpu_report() {
         }
         let ns = best * 1e9 / x.len() as f64;
         println!("{:8} at 48 kHz: {ns:.0} ns / sample, {:.1} %", REGISTERS[r], ns * 48000.0 / 1e7);
+    }
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// "Organ trio comping": Trio, the slow rotor (trails on, `release` 60 ms).
+    const TRIO: [(&str, f32); 4] = [("register", 1.0), ("leslie", 1.0), ("mod", 50.0), ("click", 30.0)];
+    /// "Driven rock organ": Bark, drive, the fast rotor.
+    const BARK: [(&str, f32); 4] = [("register", 3.0), ("drive", 20.0), ("leslie", 2.0), ("organ", 3.0)];
+
+    fn maker(scene: &'static [(&'static str, f32)], trails: bool) -> impl Fn(usize, &[(&str, f32)]) -> Organ {
+        move |block, extra| {
+            let mut e = Organ::new();
+            for &(k, v) in scene.iter().chain(&[("trails", if trails { 1.0 } else { 0.0 })]).chain(extra) {
+                e.set_param(k, v);
+            }
+            e.prepare(kit::SR, block, 2);
+            e
+        }
+    }
+
+    fn mk_default(block: usize) -> Organ {
+        let mut e = Organ::new();
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        let ms = kit::assert_bit_for_bit(&maker(&TRIO, false), &[("register", 4.0), ("leslie", 2.0), ("bank", 1.0)], 10.5);
+        eprintln!("organ, trails off: the input bit for bit {ms} ms after the switch");
+        let ms = kit::assert_bit_for_bit(&maker(&TRIO, true), &[("speaker", 0.0), ("vibrato", 3.0)], 60.5);
+        eprintln!("organ, trails on: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("organ", &maker(&TRIO, true));
+        kit::assert_cheap("organ bark", &maker(&BARK, true));
+    }
+
+    /// Woken, the organ restarts from rest: its analysis recognises the held note as a new one (a note
+    /// from silence is silent ~40 ms too, then its attack), which bounds the figures.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        let x = kit::held_note(96000, 110.0);
+        for (name, scene) in [("trio", &TRIO), ("bark", &BARK)] {
+            let s = kit::assert_switches_vs_onset(name, &maker(scene, false), &x, 50.0);
+            eprintln!("organ {name} worst: {s}");
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 110.0);
+        // the organ's own dearest blocks on a new note (its analysis), with no scene at all: 400 –
+        // 660 µs at block 32 against a 30 µs median
+        let slack = kit::arrival_baseline(&mk_default, &x, 32).max(200.0) * 1.25;
+        eprintln!("organ: a note with no scene, worst block {:.0} µs at 32", slack / 1.25);
+        for scene in [&TRIO, &BARK] {
+            // the defaults' trails: a −40 dBFS floor is heard, the organ releases over `release`
+            // (60 ms) when bypassed
+            let r = kit::assert_arrival_best("organ", &mk_default, scene, &x, &|e: &Organ| e.is_dormant(), 60.0, slack);
+            eprintln!("organ arrival: {r:?}");
+        }
     }
 }

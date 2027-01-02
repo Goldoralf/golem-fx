@@ -800,3 +800,182 @@ fn cpu() {
         eprintln!("{name}: {:.0} ns / sample mono", t.elapsed().as_secs_f64() * 1e9 / n as f64);
     }
 }
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+/// The timing tests (cost, arrival) run one at a time: in parallel they measure each other.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A timing test under [`TIMING`], retried (up to 6 runs, 500 ms apart) when it fails: beside the
+/// crate's other tests, on a loaded machine, a block can be preempted for milliseconds; what the
+/// timing tests catch (a second engine, gliding knobs, a bypass that runs) fails every run.
+fn timed(f: impl Fn()) {
+    let _t = TIMING.lock().unwrap_or_else(|e| e.into_inner());
+    for k in 0..6 {
+        if k == 5 {
+            f();
+            return;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&f)).is_ok() {
+            return;
+        }
+        eprintln!("timing test failed (run {}): again", k + 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's multiband: 4 bands LR8, Amount 150, some tilt, lift on the highs.
+    const SCENE: [(&str, f32); 6] = [("bands", 1.0), ("slope", 1.0), ("amount", 150.0), ("tilt", 30.0), ("hi_lift", 50.0), ("character", 2.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> MbComp {
+        let mut m = MbComp::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            m.set_param(k, v);
+        }
+        m.prepare(kit::SR, block, 2);
+        m
+    }
+
+    fn mk_default(block: usize) -> MbComp {
+        let mut m = MbComp::new();
+        m.prepare(kit::SR, block, 2);
+        m
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let ms = kit::assert_bit_for_bit(&mk, &[("bands", 0.0), ("amount", 60.0)], 10.5);
+        eprintln!("mbcomp: the input bit for bit {ms} ms after the switch");
+    }
+
+    /// Linear: the bypassed output is the input delayed by L bit for bit, from the end of the fade;
+    /// a `phase` change while dormant lands at once with its latency.
+    #[test]
+    fn bypassed_linear_is_the_delayed_input() {
+        let n = 48000;
+        let x = kit::pink(n, 0.1, 3);
+        let r = kit::pink(n, 0.1, 4);
+        for block in kit::BLOCKS {
+            let mut m = mk(block, &[("phase", 1.0)]);
+            let lat = m.latency();
+            assert_eq!(lat, 2048);
+            let (l, rr, _) = kit::render2(&mut m, &x, &r, block, &[(9600, "bypass", 1.0)]);
+            let from = 9600 + 480 + block;
+            assert!((from..n).all(|k| l[k].to_bits() == x[k - lat].to_bits() && rr[k].to_bits() == r[k - lat].to_bits()), "block {block}");
+            assert!(m.is_dormant());
+            // Minimum → Linear while dormant
+            let mut m = mk(block, &[("bypass", 1.0)]);
+            let (l, _, _) = kit::render2(&mut m, &x, &r, block, &[(9600, "phase", 1.0)]);
+            assert_eq!(m.latency(), 2048);
+            assert!(l[..9600].iter().zip(&x).all(|(a, b)| a.to_bits() == b.to_bits()), "block {block}: before the change");
+            let at = 9600usize.div_ceil(block) * block;
+            assert!((at + 2048..n).all(|k| l[k].to_bits() == x[k - 2048].to_bits()), "block {block}: after the change");
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        timed(|| kit::assert_cheap("mbcomp", &mk));
+        timed(|| kit::assert_cheap("mbcomp, Linear", &|b: usize, e: &[(&str, f32)]| {
+            let x: Vec<(&str, f32)> = [("phase", 1.0)].iter().chain(e).copied().collect();
+            mk(b, &x)
+        }));
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let x = kit::held_note(96000, 82.4);
+        let s = kit::assert_switches("mbcomp", &mk, &x, 0.02, 0.0);
+        eprintln!("mbcomp worst: {s}");
+    }
+
+    /// Linear: the wake holds the delayed input while the linearizer, restarted from silence, fills
+    /// (L = 2048 samples, 42.7 ms), then fades (10 ms). Everything is delayed by L there: the effect
+    /// then plays on the input from the wake on. Heard within 1 dB ≤ L + 12 ms after the wake; steps and
+    /// thumps as the switch to bypass.
+    #[test]
+    fn unbypass_and_bypass_in_linear() {
+        let x = kit::held_note(96000, 82.4);
+        let lin = |b: usize, e: &[(&str, f32)]| {
+            let x: Vec<(&str, f32)> = [("phase", 1.0)].iter().chain(e).copied().collect();
+            mk(b, &x)
+        };
+        for block in kit::BLOCKS {
+            let s = kit::switches(&lin, &x, block);
+            eprintln!("mbcomp Linear block {block}: {s}");
+            assert!(s.step_on <= 1.2 * s.step_steady.max(0.02), "block {block}: step {}", s.step_on);
+            assert!(s.step_off <= 1.2 * s.step_steady.max(0.02), "block {block}: bypass step {}", s.step_off);
+            assert!(s.thump_on <= (1.25 * s.thump_off).max(0.002), "block {block}: thump {} vs {}", s.thump_on, s.thump_off);
+            assert!(s.peak_on <= 1.2 * s.peak_steady, "block {block}: peak {} vs {}", s.peak_on, s.peak_steady);
+            assert!(s.heard_ms.is_some_and(|ms| ms <= 2048.0 / 48.0 + 12.0), "block {block}: heard after {:?} ms", s.heard_ms);
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let x = kit::held_note(48000, 82.4);
+        timed(|| {
+            kit::assert_arrival("mbcomp", &mk_default, &SCENE, &x, &|m: &MbComp| m.is_dormant(), 10.0, 200.0);
+        });
+        let lin: Vec<(&str, f32)> = SCENE.iter().copied().chain([("phase", 1.0)]).collect();
+        timed(|| {
+            kit::assert_arrival("mbcomp, Linear", &mk_default, &lin, &x, &|m: &MbComp| m.is_dormant(), 10.0, 200.0);
+        });
+    }
+
+    /// The structure, `phase` and knobs a patch sets before any signal land at once: no engine
+    /// switch runs, and the render is the pedal's loaded with them.
+    #[test]
+    fn a_patch_before_any_signal_lands_at_once() {
+        let x = kit::held_note(24000, 82.4);
+        let floor = kit::pink(1440, 3e-4, 5);
+        let mut a = mk_default(64);
+        let mut fa = floor.clone();
+        a.process(&mut [&mut fa]);
+        for &(k, v) in SCENE.iter() {
+            a.set_param(k, v);
+        }
+        let mut b = mk(64, &[]);
+        let mut fb = floor.clone();
+        b.process(&mut [&mut fb]);
+        let (mut ya, mut yb) = (x.clone(), x.clone());
+        for (ca, cb) in ya.chunks_mut(64).zip(yb.chunks_mut(64)) {
+            a.process(&mut [ca]);
+            assert_eq!(a.sw, Switch::Idle, "an engine switch ran");
+            b.process(&mut [cb]);
+        }
+        assert_eq!(a.config(), b.config());
+        let d = ya.iter().zip(&yb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        eprintln!("mbcomp: a patch before any signal, {d:e} off the pedal loaded with it");
+        assert!(d < 1e-3, "the patch glided: {d}");
+    }
+
+    #[test]
+    #[ignore = "diagnostics: the woken compressor against the one on all along"]
+    fn wake_survey() {
+        let x = kit::held_note(96000 + 48000, 82.4);
+        for (extra, wake) in [(&[][..], 0.0), (&[][..], 10.0), (&[][..], 20.0), (&[][..], 30.0), (&[("phase", 1.0)][..], 0.0)] {
+            let t0 = 48000;
+            let mut on = mk(64, extra);
+            let (yo, _, _) = kit::render2(&mut on, &x, &x, 64, &[]);
+            let e: Vec<(&str, f32)> = extra.iter().copied().chain([("bypass", 1.0)]).collect();
+            let mut w = mk(64, &e);
+            w.wake_ms = wake;
+            let s = kit::switches(&|b: usize, e: &[(&str, f32)]| {
+                let mut m = mk(b, &extra.iter().copied().chain(e.iter().copied()).collect::<Vec<_>>());
+                m.wake_ms = wake;
+                m
+            }, &x, 64);
+            eprintln!("{extra:?} wake {wake} ms: {s}");
+            let (yw, _, _) = kit::render2(&mut w, &x, &x, 64, &[(t0, "bypass", 0.0)]);
+            let rms = |y: &[f32], k: usize| (y[k..k + 240].iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / 240.0).sqrt().max(1e-12);
+            let line: Vec<String> = (0..60).map(|k| format!("{:.1}", 20.0 * (rms(&yw, t0 + k * 480) / rms(&yo, t0 + k * 480)).log10())).collect();
+            eprintln!("{extra:?} wake {wake} ms: dB every 10 ms: {}", line.join(" "));
+        }
+    }
+}
+

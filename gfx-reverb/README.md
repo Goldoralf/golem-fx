@@ -135,6 +135,26 @@ What the shared controls mean per algorithm:
 - **Freeze**: input muted, attenuation 1, **shimmer out of the loop** (otherwise the frozen tail would
   climb forever). **Infinite**: new notes still enter, the tail never decays.
 - **Trails**: `on` is the bypass parameter (`make_bypass`): the tail rings out.
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). Once bypassed and
+  settled nothing runs and the buffers are left as they are: the output is the input bit for bit,
+  0.2 – 0.8 ns per frame instead of 245 – 495. Trails off: at the 20 ms fade's end (the dry's return to
+  unity under `kill_dry` or a lowered `dry` is a 10 ms linear ramp; until 0.8.6 a 5 ms one-pole took
+  69 ms to snap). Trails on: once the wet has stayed under −120 dBFS (`TAIL_GONE`, under any
+  converter's floor) for 1 s + the predelay (+ 2 s of burst on Gated and Reverse), longer than any
+  loop of the tails and than what the input lines hold; factory hall (3 s): 6.6 s after the switch,
+  Cloud at 30 s: 57 s; frozen it never rings out, never dormant. Dormant, the lines are cleared one
+  stage per block (the FDN, the plate / springs / bloom / shifter, the input lines, each predelay:
+  ≤ 0.1 ms in a bypassed block, the ≈ 0.4 ms of a full clear never at once; 0.8.3 cleared everything
+  when the fade ended and again when the bypass ended). On the way to bypass the knobs freeze and a
+  structural change does not dip the trail: they land on the wake. Switched on: from rest on the
+  current settings (the algorithm and era at once), the input fading in (5 ms), the tail's input
+  (20 ms). Held note: no step over the steady one, sub-20 Hz thump at most the switch to bypass's.
+  While only silence (peak < −50 dBFS) has come in since reset, the knobs, the algorithm, the era and
+  the bypass land at once, with no clear (the lines hold only silence), and a trail of silence is no
+  trail; under a floor that is heard, a new algorithm takes its dip and clear as when playing
+  (≈ 0.3 ms in one block). A new algorithm and era together clear the tails once (until 0.8.6 twice,
+  ≈ 0.6 ms in one block). `tests`: `bypassed_*`, `trails_then_dormant`,
+  `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 - **Determinism** (golem compares REAPER and Ardour renders by null test): every random source from a fixed
   seed, reset on `reset()`; coefficients recomputed on a fixed 16-sample grid counted from reset, smoothing
   per sample — so the output does not depend on the host's block size.

@@ -25,11 +25,13 @@ pub mod memory;
 pub mod plugin;
 
 #[cfg(test)]
+mod dormant_kit;
+#[cfg(test)]
 mod tests;
 
 use engine::{Engine, FrameSet, HeadSnap, HEADS};
 use gfx_dsp::exp_smooth::ExpSmoother;
-use gfx_dsp::smooth::OnePole;
+use gfx_dsp::smooth::{LinearRamp, OnePole};
 use gfx_dsp::stft::{self, Phasors, SizeFade, Tables};
 use gfx_dsp::svf::{Svf, SvfMode};
 use gfx_dsp::{Effect, ParamInfo};
@@ -255,7 +257,9 @@ pub struct StretchCore<S: Sample> {
     gate_target: f32,
     gate_step: f32,
     thru: OnePole,
-    byp: OnePole,
+    /// The dry's bypass ramp (with `thru` off), 20 ms linear (until 0.8.6 a 20 ms one-pole snapping at
+    /// 1e-5: 230 ms).
+    byp: LinearRamp,
     hpf: OnePole,
     vol: ExpSmoother,
     lpf: ExpSmoother,
@@ -265,10 +269,25 @@ pub struct StretchCore<S: Sample> {
     guard: f32,
     now: u64,
     state: f32,
+    /// Bypassed, the wet faded out (trails: after its fade), no take being sealed: nothing runs but
+    /// the clearing of the engines' rings; the buffers are left as they are (output = input). The
+    /// memory (Rolling's ring and heads, Capture's takes) is kept for the wake.
+    dormant: bool,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs, the window size and the mode land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once.
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
     /// tests: the engines' output alone (no filters, `vol`, limiter or dry)
     #[cfg(test)]
     pub(crate) raw_wet: bool,
 }
+
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
 
 /// The shipped processor: f16 takes.
 pub type Stretch = StretchCore<half::f16>;
@@ -320,7 +339,7 @@ impl<S: Sample> StretchCore<S> {
             gate_target: 1.0,
             gate_step: 0.0,
             thru: OnePole::new(20.0, 1.0, 1e-5),
-            byp: OnePole::new(20.0, 0.0, 1e-5),
+            byp: LinearRamp::new(20.0, 0.0),
             hpf: OnePole::new(30.0, 20.0, 0.01),
             vol: ExpSmoother::new(-24.0, 12.0, -3.0),
             lpf: ExpSmoother::new(1000.0, 20000.0, 20000.0),
@@ -330,6 +349,10 @@ impl<S: Sample> StretchCore<S> {
             guard: 1.0,
             now: 0,
             state: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            moved: false,
             #[cfg(test)]
             raw_wet: false,
         }
@@ -576,6 +599,58 @@ impl<S: Sample> StretchCore<S> {
         self.eng[e].tick(&self.pool, t, &self.phasors, y);
     }
 
+    /// Tests: bypassed and settled, nothing runs.
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// The knobs onto their targets (not the bypass), the filters on them from rest.
+    fn settle_controls(&mut self) {
+        let v = self.v;
+        self.thru.set_target(if v[p::THRU] > 0.5 { 1.0 } else { 0.0 });
+        self.hpf.set_target(v[p::HPF]);
+        self.thru.settle();
+        self.hpf.settle();
+        self.vol.settle(v[p::VOL]);
+        self.vol.reset();
+        self.lpf.settle(v[p::LPF]);
+        self.lpf.reset();
+        for c in 0..2 {
+            for f in self.hp[c].iter_mut().chain(self.lp[c].iter_mut()) {
+                f.reset();
+            }
+        }
+        self.set_filters();
+        self.filt_count = 0;
+        self.moved = false;
+    }
+
+    /// Leaving the dormant bypass: the engines start again from clean rings on the current window
+    /// size, the knobs and a new mode land at once; the memory (ring, heads, takes) is as it was.
+    fn wake(&mut self) {
+        let t = self.tables.as_deref().expect("prepared");
+        for e in &mut self.eng {
+            while !e.is_clean() {
+                e.clear_step();
+            }
+        }
+        let si = self.target_si();
+        self.eng[0].configure(si, t);
+        self.cur = 0;
+        self.sfade = SizeFade::default();
+        self.settle_controls();
+        let want = self.v[p::MODE].round().clamp(0.0, 1.0) as usize;
+        if want != self.mode {
+            self.mode_target = want;
+            self.switch_mode();
+        }
+        self.mode_phase = ModePhase::Idle;
+        self.mode_gain = 1.0;
+        self.guard = 1.0;
+        self.dormant = false;
+        self.heard = false;
+    }
+
     fn reset_heads_and_memory(&mut self) {
         self.heads = [Head::default(); HEADS];
         self.takes = [Take::default(); 2];
@@ -610,9 +685,10 @@ impl<S: Sample> Effect for StretchCore<S> {
         self.pre_len = 2 * self.pre_roll;
         self.pre = (0..self.nch).map(|_| memory::touched(self.pre_len, 0.0)).collect();
         self.seam = (0..self.nch).map(|_| memory::touched(self.pre_roll, 0.0)).collect();
-        for s in [&mut self.thru, &mut self.byp, &mut self.hpf] {
+        for s in [&mut self.thru, &mut self.hpf] {
             s.prepare(sample_rate);
         }
+        self.byp.prepare(sample_rate);
         self.vol.prepare(sample_rate);
         self.lpf.prepare(sample_rate);
         self.reset();
@@ -621,11 +697,15 @@ impl<S: Sample> Effect for StretchCore<S> {
     fn reset(&mut self) {
         let v = self.v;
         self.thru.set_target(if v[p::THRU] > 0.5 { 1.0 } else { 0.0 });
-        self.byp.set_target(if v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 });
+        self.byp.set_immediate(if v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 });
         self.hpf.set_target(v[p::HPF]);
-        for s in [&mut self.thru, &mut self.byp, &mut self.hpf] {
+        for s in [&mut self.thru, &mut self.hpf] {
             s.settle();
         }
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.moved = false;
         self.vol.settle(v[p::VOL]);
         self.vol.reset();
         self.lpf.settle(v[p::LPF]);
@@ -672,6 +752,7 @@ impl<S: Sample> Effect for StretchCore<S> {
             let pi = &PARAMS[i];
             let v = value.clamp(pi.min, pi.max);
             self.v[i] = v;
+            self.moved = true;
             match i {
                 p::VOL => self.vol.set_target(v, self.now),
                 p::LPF => self.lpf.set_target(v, self.now),
@@ -696,6 +777,21 @@ impl<S: Sample> Effect for StretchCore<S> {
             return;
         }
         let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs but the clearing of the engines' rings (32 samples a
+        // unit, as an idle engine's); the buffers are left as they are (output = input)
+        if self.dormant {
+            if self.v[p::BYPASS] > 0.5 {
+                for _ in 0..n.div_ceil(32) {
+                    for e in &mut self.eng {
+                        e.clear_step();
+                    }
+                }
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|v| v.abs() < QUIET));
+                self.now += n as u64;
+                return;
+            }
+            self.wake();
+        }
         let sr = self.sr;
         let v = self.v;
         let inc = 1.0 / v[p::AMOUNT].max(0.1) as f64;
@@ -705,7 +801,12 @@ impl<S: Sample> Effect for StretchCore<S> {
 
         // ---- block-level events: mode, bypass, capture
         let want_mode = v[p::MODE].round().clamp(0.0, 1.0) as usize;
-        if want_mode != self.mode && self.mode_phase == ModePhase::Idle {
+        if want_mode != self.mode && self.mode_phase == ModePhase::Idle && !self.heard {
+            // nothing heard yet (a patch loading): the new mode at once, no fade
+            self.mode_target = want_mode;
+            self.switch_mode();
+        } else if want_mode != self.mode && self.mode_phase == ModePhase::Idle && !self.bypassed {
+            // (bypassed, a mode change waits for the wake)
             self.mode_target = want_mode;
             self.mode_phase = ModePhase::Out((0.05 * sr) as u32);
         }
@@ -755,6 +856,44 @@ impl<S: Sample> Effect for StretchCore<S> {
         };
 
         for i in 0..n {
+            let loud = (0..nch).any(|c| buffers[c][i].abs() >= QUIET);
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once
+                self.byp.settle();
+                self.gate = self.gate_target;
+                self.virgin = !loud;
+            }
+            // ---- bypassed, the wet gone, nothing being sealed: dormant from this sample on
+            if self.bypassed
+                && self.gate == 0.0
+                && self.gate_target == 0.0
+                && self.byp.is_settled()
+                && self.seal.is_none()
+                && self.rec.is_none()
+                && self.mode_phase == ModePhase::Idle
+            {
+                for e in &mut self.eng {
+                    e.deactivate();
+                }
+                self.sfade = SizeFade::default();
+                self.dormant = true;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|v| v.abs() < QUIET));
+                self.now += (n - i) as u64;
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs and the window size land at once (a patch loading)
+                if self.moved {
+                    self.settle_controls();
+                    let ts = self.target_si();
+                    if ts != self.eng[self.cur].si {
+                        let t = self.tables.as_deref().expect("prepared");
+                        self.eng[self.cur].configure(ts, t);
+                        self.sfade = SizeFade::default();
+                    }
+                }
+                self.heard = loud;
+            }
             self.now += 1;
             let mut x = [0.0f32; 2];
             for c in 0..nch {
@@ -861,7 +1000,7 @@ impl<S: Sample> Effect for StretchCore<S> {
                     self.eng[cur].deactivate();
                     self.cur = o;
                 }
-            } else if target_si != self.eng[cur].si && self.eng[1 - cur].is_clean() {
+            } else if target_si != self.eng[cur].si && self.eng[1 - cur].is_clean() && !self.bypassed {
                 // a size change: a second engine on the same heads, crossfaded once its frames overlap
                 let o = 1 - cur;
                 let t = self.tables.as_deref().expect("prepared");
@@ -902,21 +1041,25 @@ impl<S: Sample> Effect for StretchCore<S> {
                 }
             }
 
-            // ---- wet chain and dry
-            let vol_db = self.vol.next();
-            self.lpf.next();
-            self.hpf.next();
+            // ---- wet chain and dry (the knobs frozen on the way to bypass: they land on the wake)
+            let vol_db = if self.bypassed {
+                self.vol.value()
+            } else {
+                self.lpf.next();
+                self.hpf.next();
+                self.vol.next()
+            };
             self.filt_count += 1;
             if self.filt_count >= 16 {
                 self.filt_count = 0;
-                if !self.lpf.is_settled() || !self.hpf.is_settled() {
+                if !self.bypassed && (!self.lpf.is_settled() || !self.hpf.is_settled()) {
                     self.set_filters();
                 }
             }
             if self.gate != self.gate_target {
                 self.gate = if self.gate < self.gate_target { (self.gate + self.gate_step).min(self.gate_target) } else { (self.gate - self.gate_step).max(self.gate_target) };
             }
-            let thru = self.thru.next();
+            let thru = if self.bypassed { self.thru.value() } else { self.thru.next() };
             let b = self.byp.next();
             let dry_g = thru + (1.0 - thru) * b;
             let wg = self.gate * self.mode_gain * self.guard;

@@ -180,6 +180,9 @@ const CLIMB_G1: f64 = 0.6;
 const COLOR_K: f64 = 0.031_622_776;
 /// Bypass without trails: the fade (ms).
 const BYPASS_MS: f32 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 /// Key: silent this long (s) = not connected.
 const KEY_SILENT_S: f64 = 1.0;
 
@@ -474,6 +477,17 @@ pub struct Sustainer {
     m_lock: f32,
     /// generated output of the last sample (tests)
     last_gen: f32,
+    /// Bypassed and settled (the dry at unity, every voice idle: the trail's release ended): nothing
+    /// runs, the buffers are left as they are. Left when the bypass is switched off: the detection
+    /// restarts from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter was set since the last rest.
+    dirty: bool,
 }
 
 impl Default for Sustainer {
@@ -548,6 +562,10 @@ impl Sustainer {
             m_harm: 0.0,
             m_lock: 0.0,
             last_gen: 0.0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
         }
     }
 
@@ -878,21 +896,10 @@ impl Sustainer {
         let all = slot_all(v[p::CHORD]);
         let auto = idx(v[p::TRIGGER], 2) == 0;
         let feed = self.b(p::FEED);
-        let bypassed = self.b(p::BYPASS);
+        // the bypass switches at the block start (`switch_bypass`)
+        let bypassed = self.was_bypassed;
         let release_s = v[p::RELEASE].clamp(20.0, 2000.0) as f64 * 1e-3;
         let since_onset = self.onset_at.map_or(f64::INFINITY, |t| (now - t) as f64 / sr);
-
-        // ---- bypass: trails = a release of every voice, else a 10 ms fade; the dry goes to unity
-        if bypassed != self.was_bypassed {
-            self.was_bypassed = bypassed;
-            self.byp_x.set_target(if bypassed { 1.0 } else { 0.0 });
-            if bypassed {
-                let len = if self.b(p::TRAILS) { release_s } else { BYPASS_MS as f64 * 1e-3 };
-                self.release_all(len);
-            } else {
-                self.spent = false;
-            }
-        }
         // ---- the footswitch gesture (Switch)
         if feed != self.was_feed {
             self.was_feed = feed;
@@ -1425,12 +1432,68 @@ impl Sustainer {
         y
     }
 
+    /// The bypass switched: trails = a release of every voice over `release`, else a 10 ms fade; the
+    /// dry goes to unity in 10 ms. At the block start (until 0.1.0 on the 1 ms control tick).
+    fn switch_bypass(&mut self) {
+        let bypassed = self.b(p::BYPASS);
+        if bypassed != self.was_bypassed {
+            self.was_bypassed = bypassed;
+            self.byp_x.set_target(if bypassed { 1.0 } else { 0.0 });
+            if self.virgin {
+                // only silence so far: the bypass switches at once
+                self.byp_x.settle();
+            }
+            if bypassed {
+                let release_s = self.v[p::RELEASE].clamp(20.0, 2000.0) as f64 * 1e-3;
+                let len = if self.b(p::TRAILS) { release_s } else { BYPASS_MS as f64 * 1e-3 };
+                self.release_all(len);
+            } else {
+                self.spent = false;
+            }
+        }
+    }
+
+    /// Bypassed and settled: nothing runs (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
     pub fn process_with_key(&mut self, buffers: &mut [&mut [f32]], key: Option<&[&[f32]]>) {
         let nch = buffers.len().min(self.nch).min(2);
         if nch == 0 {
             return;
         }
         let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.b(p::BYPASS) {
+                if self.virgin {
+                    self.virgin = buffers[..nch].iter().all(|b| b.iter().all(|v| v.abs() < QUIET));
+                }
+                return;
+            }
+            // switched on: the detection from rest on the current settings (the string that rings
+            // now is a note to it, as after a silence), the dry from unity to `dry` in 10 ms
+            self.restart();
+            self.was_bypassed = true;
+            self.byp_x.set_immediate(1.0);
+        }
+        self.switch_bypass();
+        let pk = buffers[..nch].iter().map(|b| b.iter().fold(0.0f32, |m, v| m.max(v.abs()))).fold(0.0f32, f32::max);
+        if !self.heard {
+            // nothing heard yet: what a patch sets lands at once (a block ahead of the signal at most)
+            if self.dirty {
+                let (byp, x, t) = (self.was_bypassed, self.byp_x.value(), self.byp_x.target());
+                self.restart();
+                if !self.virgin {
+                    self.was_bypassed = byp;
+                    self.byp_x.set_immediate(x);
+                    self.byp_x.set_target(t);
+                }
+            }
+            self.heard = pk >= QUIET;
+        }
+        let hold = self.was_bypassed;
         let sr = self.sr;
         // the key: Main unless `source` Key and a key that has not been silent for 1 s
         let mut key = if idx(self.v[p::SOURCE], 2) == 1 { key.filter(|k| !k.is_empty()) } else { None };
@@ -1454,15 +1517,20 @@ impl Sustainer {
                 None => (0..nch).map(|c| buffers[c][i]).sum::<f32>() * msc,
             };
             self.detect(xd);
-            // smoothed controls (every sample: block-size independent)
-            self.rise.next();
-            self.bloom.next();
-            self.duck.next();
-            self.distance.next();
-            self.color.next();
-            self.tone.next();
-            self.drift.next();
-            let dry_db = self.dry.next();
+            // smoothed controls (every sample: block-size independent); on the way to bypass they
+            // hold (what moves lands on wake)
+            let dry_db = if hold {
+                self.dry.value()
+            } else {
+                self.rise.next();
+                self.bloom.next();
+                self.duck.next();
+                self.distance.next();
+                self.color.next();
+                self.tone.next();
+                self.drift.next();
+                self.dry.next()
+            };
             let byp = self.byp_x.next() as f64;
             if self.clock.is_multiple_of(self.ctrl_n) {
                 self.control();
@@ -1475,7 +1543,7 @@ impl Sustainer {
             let duck = (self.duck.value() as f64 * 0.01).clamp(0.0, 1.0);
             let gamma = self.dry_lin * (1.0 - duck * self.prog);
             self.gamma_dry = gamma;
-            let g_out = gamma + (1.0 - gamma) * byp;
+            let g_out = if byp >= 1.0 { 1.0 } else { gamma + (1.0 - gamma) * byp };
             let kappa = COLOR_K * (self.color.value() as f64 / 50.0).clamp(0.0, 2.0);
             // the hold level glides (30 ms): a `thresh` step moves no subtraction at once
             self.hold_s += self.hold_a * (self.hold_lin - self.hold_s);
@@ -1492,6 +1560,23 @@ impl Sustainer {
                 buffers[c][i] = buffers[c][i] * g_out as f32 + gen;
             }
         }
+        self.virgin = self.virgin && pk < QUIET;
+        // ---- the bypass settled: the dry at unity, every voice idle (from then on the output is
+        // x · 1 + 0, the input bit for bit): dormant from the next block
+        if self.was_bypassed && self.byp_x.is_settled() && self.byp_x.value() >= 1.0 && self.voices.iter().all(|x| x.st == State::Idle) {
+            self.dormant = true;
+            self.m_state = State::Idle;
+            self.m_lock = 0.0;
+        }
+    }
+
+    /// Everything from rest on the current settings (reset, leaving the dormant bypass, a patch landing
+    /// before any signal).
+    fn restart(&mut self) {
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.rest();
     }
 }
 
@@ -1587,6 +1672,37 @@ impl Effect for Sustainer {
     }
 
     fn reset(&mut self) {
+        self.restart();
+        self.virgin = true;
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        self.dirty = true;
+        self.set_value(id, value);
+    }
+
+    fn meter(&self, id: &str) -> Option<f32> {
+        match id {
+            "state" => Some(self.m_state as u8 as f32),
+            "note" => Some(self.m_note),
+            "harm" => Some(self.m_harm),
+            "lock" => Some(self.m_lock),
+            _ => None,
+        }
+    }
+
+    fn process(&mut self, buffers: &mut [&mut [f32]]) {
+        self.process_with_key(buffers, None);
+    }
+
+    fn process_with_key(&mut self, buffers: &mut [&mut [f32]], key: Option<&[&[f32]]>) {
+        Sustainer::process_with_key(self, buffers, key);
+    }
+}
+
+impl Sustainer {
+    /// From rest on the current settings (everything but the flags of `restart`).
+    fn rest(&mut self) {
         let v = self.v;
         for (i, e) in [(p::RISE, &mut self.rise), (p::BLOOM, &mut self.bloom), (p::DRY, &mut self.dry), (p::DUCK, &mut self.duck), (p::DISTANCE, &mut self.distance)] {
             e.settle(v[i]);
@@ -1652,7 +1768,7 @@ impl Effect for Sustainer {
         self.last_gen = 0.0;
     }
 
-    fn set_param(&mut self, id: &str, value: f32) {
+    fn set_value(&mut self, id: &str, value: f32) {
         if let Some(i) = PARAMS.iter().position(|pi| pi.id == id) {
             let pi = &PARAMS[i];
             let v = value.clamp(pi.min, pi.max);
@@ -1661,23 +1777,5 @@ impl Effect for Sustainer {
                 self.apply(i);
             }
         }
-    }
-
-    fn meter(&self, id: &str) -> Option<f32> {
-        match id {
-            "state" => Some(self.m_state as u8 as f32),
-            "note" => Some(self.m_note),
-            "harm" => Some(self.m_harm),
-            "lock" => Some(self.m_lock),
-            _ => None,
-        }
-    }
-
-    fn process(&mut self, buffers: &mut [&mut [f32]]) {
-        self.process_with_key(buffers, None);
-    }
-
-    fn process_with_key(&mut self, buffers: &mut [&mut [f32]], key: Option<&[&[f32]]>) {
-        Sustainer::process_with_key(self, buffers, key);
     }
 }

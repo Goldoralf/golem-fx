@@ -29,6 +29,7 @@ fn face_with(q: [BjtModel; 2], r3: f64) -> Circuit {
 
 #[test]
 fn trimmers_give_4v5() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the hard-coded trimmers put Q2's collector at 4.5 V at 25 °C, 9 V; recomputed by bisection
     for (name, q, r3) in [
         ("Ge", [GE_Q1, GE_Q2], R3_GE),
@@ -55,6 +56,7 @@ fn trimmers_give_4v5() {
 
 #[test]
 fn operating_points_follow_the_design() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let ge = face_with([GE_Q1, GE_Q2], R3_GE);
     let si = face_with([SI_BC108, SI_BC108], R3_SI);
     // temperature: Ge 15 → 25 → 35 °C: 3.3 → 4.5 → 6.7 V ± 0.3 V; Si moves < 0.4 V
@@ -188,6 +190,7 @@ fn alias_at(m: usize, stages: Option<usize>, f: f64) -> (f64, Stats) {
 #[test]
 #[ignore = "survey: cargo test --release -p gfx-fuzz --no-default-features alias_survey -- --ignored --nocapture"]
 fn alias_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for m in 0..N_MODELS {
         for st in [2usize, 3, 4] {
             let (a, s) = alias_at(m, Some(st), 1201.0);
@@ -207,6 +210,7 @@ fn alias_survey() {
 
 #[test]
 fn aliasing_meets_the_policy() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 / contract: −12 dBFS 1.2 kHz, `fuzz` 100 %, `buffer` on, each model at its factor:
     // worst alias ≤ −65 dB (target −70); and no unsolved sample
     for m in 0..N_MODELS {
@@ -219,6 +223,7 @@ fn aliasing_meets_the_policy() {
 
 #[test]
 fn polarity_is_normalised() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // every model, 1 mV, `mix` 100 %: the output in phase with the dry path (±90°), at 300 Hz:
     // at the README's 1 kHz the muff's own stack and coupling network turn the phase by ≈ 90 – 110°
     // (small_signal_phase_per_model), whatever the sign
@@ -250,6 +255,7 @@ fn polarity_is_normalised() {
 
 #[test]
 fn small_signal_phase_per_model() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the linearized circuit's phase (buffered, `fuzz` 70 %) over the band: the sign POLARITY fixes
     for &k in &SHIPPED {
         let def = build(Config {
@@ -282,6 +288,7 @@ fn small_signal_phase_per_model() {
 
 #[test]
 fn bass_keep_has_no_notch() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // `bass_keep` 120 Hz, `mix` 100 %, small signal: no notch deeper than 3 dB at the crossover
     let sr = 48000.0;
     for m in 0..N_MODELS {
@@ -338,6 +345,7 @@ fn loudness(x: &[f32], sr: f64) -> f64 {
 
 #[test]
 fn level_is_unity_at_the_defaults() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // K(model): at the defaults the DI proxy comes out at the bypass loudness ± 1 dB; the table
     // (with "the hardware volume pot fully up" = −K) printed
     let sr = 48000.0;
@@ -376,6 +384,7 @@ fn thd(y: &[f32], sr: f64) -> (f64, f64) {
 
 #[test]
 fn cleanup_with_the_guitar_volume() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // `fuzz` 100 %, 200 Hz at an EMF of 50 mV, `guitar_vol` 100 → 50 → 30 %: on the germanium face
     // THD falls while the level moves little; at each position the buffered pedal is dirtier
     // (README §5: −7 → −12 → −17 dB, buffered −2 / −7 / −10 dB [P]). The EMF is fed as the DI that
@@ -418,6 +427,7 @@ fn cleanup_with_the_guitar_volume() {
 
 #[test]
 fn starved_supply_gates_and_sag_droops() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // `voltage` 4 V, `bias` −40 %, `sag` 40 % on the muff and the face: no unsolved sample; `sag`
     // 100 % pulls `supply_v` down on a hard note and it recovers
     let sr = 48000.0;
@@ -459,6 +469,7 @@ fn starved_supply_gates_and_sag_droops() {
 
 #[test]
 fn newton_solves_the_hard_inputs() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // +24 dB, DC, full-scale noise, the extremes of `voltage` and `temp`: no NaN, no unsolved sample
     let sr = 44100.0;
     let n = 22050;
@@ -487,6 +498,7 @@ fn newton_solves_the_hard_inputs() {
 
 #[test]
 fn muff_stack_matches_the_laplace_network() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // each variant, `tone` −100 / 0 / +100 %, `mids` 0 / 100 %: the netlist's small-signal response
     // from the third collector's node is the stack's own (checked through the circuit's
     // linearization: the stack's scoop at noon is 3 – 12 dB below its 100 Hz level, smaller with mids)
@@ -521,6 +533,7 @@ fn muff_stack_matches_the_laplace_network() {
 
 #[test]
 fn deterministic() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = sine(220.0, 0.4, 9600, 48000.0);
     for m in 0..N_MODELS {
         let r = || {
@@ -533,6 +546,7 @@ fn deterministic() {
 
 #[test]
 fn switches_converge_and_stay_finite() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a model, pickup, buffer and stack change under a sine: the fade completes, no NaN, no unsolved
     let sr = 48000.0;
     let mut e = fuzz(sr as f32, &[]);
@@ -590,6 +604,7 @@ fn best_ns(n: usize, mut f: impl FnMut()) -> f64 {
 #[test]
 #[ignore = "diagnostics: the solver alone"]
 fn cpu_solver() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let _ftz = gfx_dsp::util::FtzGuard::new();
     for cfg in [
         Config {
@@ -634,6 +649,7 @@ fn cpu_solver() {
 #[test]
 #[ignore = "diagnostics: the oversampler's cost"]
 fn cpu_oversampler() {
+    let _g = gfx_dsp::bypass_kit::timing();
     for st in [2usize, 3, 4] {
         let mut os = OversamplerN::new(st);
         let mut acc = 0.0;
@@ -660,6 +676,7 @@ fn cpu_oversampler() {
 #[test]
 #[ignore = "diagnostics: a parameter step under a 1 kHz sine (ID, FROM, TO, SR)"]
 fn step_probe() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let id = std::env::var("ID").unwrap_or("input".into());
     let from: f32 = std::env::var("FROM").map_or(12.0, |v| v.parse().unwrap());
     let to: f32 = std::env::var("TO").map_or(-12.0, |v| v.parse().unwrap());
@@ -692,6 +709,7 @@ fn step_probe() {
 #[test]
 #[ignore = "diagnostics: prepare"]
 fn prepare_time() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let t = std::time::Instant::now();
     let _e = fuzz(48000.0, &[]);
     eprintln!("prepare: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
@@ -700,6 +718,7 @@ fn prepare_time() {
 #[test]
 #[ignore = "diagnostics: CPU per model"]
 fn cpu_models() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let sr = 48000.0;
     let x = pink(
         24000,
@@ -786,6 +805,7 @@ const LINK_EVENTS: [(usize, &str, f32); 3] = [
 
 #[test]
 fn linked_stereo_is_the_mono_output() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = pink(24576, 0.1, 3);
     let mut m = fuzz(48000.0, &[]);
     let mut y = x.clone();
@@ -803,6 +823,7 @@ fn linked_stereo_is_the_mono_output() {
 
 #[test]
 fn link_switches_are_exact_and_click_free() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let sr = 48000.0;
     let n = 26112;
     let l = sine(1000.0, 0.25, n, sr);
@@ -860,6 +881,7 @@ fn link_switches_are_exact_and_click_free() {
 
 #[test]
 fn linked_mono_is_block_size_invariant() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let n = 24576;
     let l = pink(n, 0.1, 3);
     let r = link_right(&l, &pink(n, 0.05, 4));
@@ -934,6 +956,7 @@ fn reference_renders() -> u64 {
 
 #[test]
 fn shipped_renders_are_bit_identical() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let h = reference_renders();
     eprintln!("renders: {h:#018x}");
     assert_eq!(h, RENDERS_V010);
@@ -963,6 +986,7 @@ fn octave_dc(volts: f64, bias: f64, celsius: f64) -> Vec<(&'static str, f64)> {
 
 #[test]
 fn octave_up_dc_point() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 "Octave Up DC": 9.26 V, within 0.15 V of the prototype's 4.32 / 3.77 / 2.91, 2.33,
     // 4.99 / 1.67 V; `bias` ±100 % at 9 V: 6.28 / 4.04 V ± 0.2 V
     let want = [4.32, 3.77, 2.91, 2.33, 4.99, 1.67];
@@ -997,6 +1021,7 @@ fn octave_up_dc_point() {
 #[test]
 #[ignore = "diagnostics (O3, measured first): the Octave Up netlist alone at 8×, CPU per host sample"]
 fn cpu_octave_netlist() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // README §2.8 decided by Raph (O3): the netlist measured first. 48 kHz host, 8× = 384 kHz, mono;
     // pink noise at 0.1 RMS (the bench's, held over 8) and a 1.2 kHz sine at −12 dBFS, `fuzz` 70 /
     // 100 %, buffer off / on. FAST=0 / QUAD=0 turn the cheap steps off
@@ -1089,6 +1114,7 @@ fn octave_render(fs: f64, f: f64, amp: f64, q2_forward: bool, secs: f64) -> (Vec
 
 #[test]
 fn octave_up_q2_forward_matches_the_full_bjt() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // way 2 (README §2.8): Q2 forward-only against the full Ebers–Moll Q2, 440 Hz at 0.3 V and 82 Hz
     // at 1 V, `fuzz` 100 %, buffer on: the outputs within −60 dB of their peak (the reverse
     // junction's fA dropped); Q2's base-collector voltage stays below −3 V on the full BJT
@@ -1110,6 +1136,7 @@ fn octave_up_q2_forward_matches_the_full_bjt() {
 
 #[test]
 fn octave_up_voltage_step_without_the_forward_q2() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Octave Up DC: `voltage` stepped from 18 to 3 V at full speed (here instantly, the bare
     // circuit) under a 196 Hz note at 0.3 V, `fuzz` 100 %: no unsolved sample, with and without the
     // forward-only Q2
@@ -1141,6 +1168,7 @@ fn octave_up_voltage_step_without_the_forward_q2() {
 
 #[test]
 fn octave_up_flux_linkage() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Octave Up DC, the saturation diagnostic (L_m = 1 H): the winding's peak flux linkage
     // L_m · i = ∫ v(L_m) dt at 41, 82 and 196 Hz, 0.3 V, `fuzz` 100 % [P 13.3 / 8.8 / 4.2 mWb against
     // 8.25 rated]; reported, and within 25 % of the prototype's
@@ -1180,4 +1208,325 @@ fn octave_up_flux_linkage() {
         );
         assert!((pk / want - 1.0).abs() < 0.25, "{f}: {pk}");
     }
+}
+
+// ---- dormant bypass and load (asked by golem-rack, measured in Golem Engine: the factory patch
+// Funk Drive bypassed cost 0.6 – 0.9 ms per 2 ms cycle, and its first ~100 ms up to 4.4 ms)
+
+/// Funk Drive's fuzz: Si Four, fuzz 75, tone 10, level −3.
+const FUNK_DRIVE: [(&str, f32); 4] = [("model", 1.0), ("fuzz", 75.0), ("tone", 10.0), ("level", -3.0)];
+
+/// Renders stereo (L == R unless `r` differs) in blocks of `block`; `ev` (sample, id, value) lands on
+/// the first block start at or after its sample. Returns (l, r, ns per block).
+fn render2(
+    e: &mut Fuzz,
+    l: &[f32],
+    r: &[f32],
+    block: usize,
+    ev: &[(usize, &str, f32)],
+) -> (Vec<f32>, Vec<f32>, Vec<f64>) {
+    let (mut a, mut b) = (l.to_vec(), r.to_vec());
+    let mut ns = Vec::new();
+    let mut i = 0;
+    let mut done = vec![false; ev.len()];
+    while i < a.len() {
+        for (k, &(t, id, v)) in ev.iter().enumerate() {
+            if !done[k] && t <= i {
+                e.set_param(id, v);
+                done[k] = true;
+            }
+        }
+        let m = block.min(a.len() - i);
+        let t = std::time::Instant::now();
+        e.process(&mut [&mut a[i..i + m], &mut b[i..i + m]]);
+        ns.push(t.elapsed().as_secs_f64() * 1e9);
+        i += m;
+    }
+    (a, b, ns)
+}
+
+fn held_note(n: usize, sr: f64) -> Vec<f32> {
+    // A2 with its octave, a guitar's held open string at a DI's level
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / sr;
+            (0.25 * (2.0 * PI * 110.0 * t).sin() + 0.08 * (2.0 * PI * 220.0 * t).sin()) as f32
+        })
+        .collect()
+}
+
+fn median(v: &[f64]) -> f64 {
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    s[s.len() / 2]
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = gfx_dsp::bypass_kit::shared();
+    let x = pink(24000, 0.1, 21);
+    let d = pink(24000, 0.02, 22);
+    let r: Vec<f32> = x.iter().zip(&d).map(|(a, b)| a + b).collect();
+    for block in [32, 64, 96, 128] {
+        // bypassed from the start (a patch that loads it off), L == R and L != R, a model change and a
+        // knob move while bypassed
+        for right in [&x, &r] {
+            let mut e = Fuzz::new();
+            for (k, v) in FUNK_DRIVE.iter().chain(&[("bypass", 1.0)]) {
+                e.set_param(k, *v);
+            }
+            e.prepare(48000.0, block, 2);
+            let ev = [(4800, "model", 0.0), (9600, "fuzz", 20.0)];
+            let (l, rr, _) = render2(&mut e, &x, right, block, &ev);
+            assert!(l.iter().zip(&x).all(|(a, b)| a.to_bits() == b.to_bits()), "block {block}: L moved");
+            assert!(rr.iter().zip(right.iter()).all(|(a, b)| a.to_bits() == b.to_bits()), "block {block}: R moved");
+        }
+        // switched to bypass while playing: from the glide's end on, the input bit for bit
+        let mut e = fuzz2(&FUNK_DRIVE, false);
+        let (l, _, _) = render2(&mut e, &x, &x, block, &[(4800, "bypass", 1.0)]);
+        let tail = 4800 + 7200; // the 10 ms glide snaps within 150 ms
+        assert!(l[tail..].iter().zip(&x[tail..]).all(|(a, b)| a.to_bits() == b.to_bits()), "block {block}: not transparent after the glide");
+    }
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _g = gfx_dsp::bypass_kit::timing();
+    let sr = 48000.0;
+    let x = pink(48000, 0.1, 23);
+    for block in [32, 96, 128] {
+        let cost = |byp: f32| {
+            let mut e = fuzz2(&[("model", 1.0), ("bypass", byp)], false);
+            let (_, _, ns) = render2(&mut e, &x, &x, block, &[]);
+            ns.iter().sum::<f64>() / x.len() as f64
+        };
+        let (on, off) = (cost(0.0), cost(1.0));
+        eprintln!("block {block}: on {on:.0} ns / sample, bypassed {off:.1} ns / sample ({:.2} % of on)", 100.0 * off / on);
+        let _ = sr;
+        assert!(off < 0.02 * on, "block {block}: bypassed {off:.1} ns vs on {on:.0} ns");
+    }
+}
+
+#[test]
+fn load_has_no_heavy_blocks() {
+    let _g = gfx_dsp::bypass_kit::timing();
+    gfx_dsp::bypass_kit::retried(|| {
+        // prepare, then the patch's settings (golem sets them after the plugin is prepared), then signal:
+        // the worst block over the first 200 ms against the steady median
+        let sr = 48000.0;
+        let x = held_note(48000, sr);
+        for block in [32, 64, 96, 128] {
+            for bypassed in [false, true] {
+                let mut e = Fuzz::new();
+                e.prepare(sr as f32, block, 2);
+                for (k, v) in FUNK_DRIVE {
+                    e.set_param(k, v);
+                }
+                e.set_param("bypass", if bypassed { 1.0 } else { 0.0 });
+                let (_, _, ns) = render2(&mut e, &x, &x, block, &[]);
+                let first = (0.2 * sr) as usize / block;
+                let worst = ns[..first].iter().cloned().fold(0.0, f64::max);
+                let steady = median(&ns[first..]);
+                eprintln!("block {block}, bypassed {bypassed}: worst of the first 200 ms {:.1} µs, steady median {:.1} µs", worst / 1e3, steady / 1e3);
+                if !bypassed {
+                    // one circuit, one channel from the first sample: no block works more than the steady
+                    // ones (3× of slack for the clock's noise; before 0.8.7 it was four circuits for 90 ms)
+                    let heavy = ns[..first].iter().filter(|&&t| t > 2.0 * steady).count();
+                    assert!(heavy * 20 < first, "block {block}: {heavy} of {first} blocks over 2× the steady median");
+                    assert!(worst < 3.0 * steady + 20e3, "block {block}: worst {worst:.0} ns vs steady {steady:.0} ns");
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn model_arriving_before_any_signal_is_at_once() {
+    let _g = gfx_dsp::bypass_kit::shared();
+    // after prepare, silence, then the model: no settle, no fade (one slot runs); the render equals
+    // a plugin prepared with that model
+    let x = held_note(9600, 48000.0);
+    let mut silence = vec![0.0f32; 960];
+    silence.extend_from_slice(&x);
+    let mut a = Fuzz::new();
+    a.prepare(48000.0, 64, 2);
+    let (la, _, _) = render2(&mut a, &silence, &silence, 64, &FUNK_DRIVE.iter().map(|&(k, v)| (0, k, v)).collect::<Vec<_>>());
+    let mut b = fuzz2(&FUNK_DRIVE, false);
+    let (lb, _, _) = render2(&mut b, &silence, &silence, 64, &[]);
+    let d = la.iter().zip(&lb).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+    // the knobs still glide in `a` (set after prepare); the model is the same from the first sample
+    let after = 960 + 4800;
+    let d_after = la[after..].iter().zip(&lb[after..]).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+    eprintln!("max diff {d:.2e}, after 100 ms {d_after:.2e}");
+    assert!(d_after < 1e-3, "{d_after}");
+    assert!(a.ch[0].slots[a.active].cfg == b.ch[0].slots[b.active].cfg && a.fade == 0.0);
+}
+
+/// The thump of a switch at `t0`: the peak of the output below 20 Hz (two 12 dB/oct low-passes) over
+/// the 200 ms after it (the held note's 110 Hz is 70 dB under), and the largest sample-to-sample jump
+/// over its first 20 ms.
+fn transition(y: &[f32], t0: usize, sr: f64) -> (f64, f64) {
+    let from = t0.saturating_sub((0.3 * sr) as usize);
+    let mut f = [Svf::new(), Svf::new()];
+    for s in &mut f {
+        s.set(SvfMode::LowPass, 20.0, std::f32::consts::FRAC_1_SQRT_2, 0.0, sr as f32);
+    }
+    let mut lf: f64 = 0.0;
+    for (k, &v) in y[from..(t0 + (0.2 * sr) as usize).min(y.len())].iter().enumerate() {
+        let a = f[0].process(v);
+        let o = f[1].process(a);
+        if from + k >= t0 {
+            lf = lf.max(o.abs() as f64);
+        }
+    }
+    let seg = &y[t0..(t0 + (0.02 * sr) as usize).min(y.len())];
+    let jump = seg.windows(2).map(|p| (p[1] - p[0]).abs() as f64).fold(0.0, f64::max);
+    (jump, lf)
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let _g = gfx_dsp::bypass_kit::shared();
+    let sr = 48000.0;
+    let x = held_note(96000, sr);
+    let t0 = 48000; // after 1 s
+    for block in [32, 64, 96, 128] {
+        let t0 = t0 / block * block;
+        // reference: the fuzz on all along
+        let mut on = fuzz2(&FUNK_DRIVE, false);
+        let (yo, _, _) = render2(&mut on, &x, &x, block, &[]);
+        let (jo, dco) = transition(&yo, t0, sr);
+        let (jd, dcd) = transition(&x, t0, sr);
+        let (jo, dco) = (jo.max(jd), dco.max(dcd));
+        let peak_on = yo[t0..].iter().chain(&x[t0..]).map(|v| v.abs()).fold(0.0f32, f32::max) as f64;
+        // bypassed 1 s (dormant), switched on
+        let mut set: Vec<(&str, f32)> = FUNK_DRIVE.to_vec();
+        set.push(("bypass", 1.0));
+        let mut e = fuzz2(&set, false);
+        let (yu, _, _) = render2(&mut e, &x, &x, block, &[(t0, "bypass", 0.0)]);
+        let (ju, dcu) = transition(&yu, t0, sr);
+        let peak_u = yu[t0..t0 + 4800].iter().map(|v| v.abs()).fold(0.0f32, f32::max) as f64;
+        // when the fuzz is heard: the 5 ms RMS within 1 dB of the reference's
+        let rms = |y: &[f32], k: usize| (y[k..k + 240].iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / 240.0).sqrt();
+        let heard_ms = (0..4000)
+            .step_by(48)
+            .find(|&k| (20.0 * (rms(&yu, t0 + k) / rms(&yo, t0 + k)).log10()).abs() < 1.0)
+            .map(|k| k as f64 / 48.0);
+        // on, switched to bypass
+        let (yb, _, _) = render2(&mut on, &x, &x, block, &[(0, "bypass", 1.0)]);
+        let (jb, dcb) = transition(&yb, 0, sr);
+        eprintln!(
+            "block {block}: un-bypass step {ju:.3} (steady {jo:.3}), thump < 20 Hz {dcu:.4} (steady {dco:.4}), peak {peak_u:.3} (steady {peak_on:.3}), fuzz within 1 dB after {heard_ms:?} ms; bypass step {jb:.3}, thump {dcb:.4}"
+        );
+        assert!(ju <= 1.2 * jo.max(0.02), "block {block}: un-bypass step {ju} vs {jo}");
+        // the circuit restarts from its DC point (it did not run while bypassed): its coupling
+        // capacitors charge on the note; below 20 Hz that stays under −48 dBFS (the note peaks at
+        // −11 dBFS)
+        assert!(dcu < 0.004, "block {block}: un-bypass thump {dcu} vs steady {dco}");
+        assert!(peak_u <= 1.2 * peak_on, "block {block}: peak {peak_u} vs {peak_on}");
+        assert!(heard_ms.is_some_and(|ms| ms <= 40.0), "block {block}: fuzz heard after {heard_ms:?} ms");
+        // switching to bypass is the 10 ms glide of 0.8.6, unchanged until it settles: the un-bypass
+        // thumps no more than it
+        assert!(jb <= 1.2 * jo.max(0.02), "block {block}: bypass step {jb}");
+        assert!(dcu <= dcb, "block {block}: un-bypass thump {dcu} over the bypass glide's {dcb}");
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient (both models)"]
+fn wake_hold_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
+    let sr = 48000.0;
+    let x = held_note(72000, sr);
+    let t0 = 48000;
+    for model in [0.0, 1.0] {
+        let mut set: Vec<(&str, f32)> = FUNK_DRIVE.to_vec();
+        set[0].1 = model;
+        let mut on = fuzz2(&set, false);
+        let (yo, _, _) = render2(&mut on, &x, &x, 64, &[]);
+        let (_, dco) = transition(&yo, t0, sr);
+        let (_, dcd) = transition(&x, t0, sr);
+        let dco = dco.max(dcd);
+        let peak_on = yo[t0..].iter().chain(&x[t0..]).map(|v| v.abs()).fold(0.0f32, f32::max) as f64;
+        for ms in [0.0, 10.0, 15.0, 20.0, 25.0, 30.0] {
+            let mut s2 = set.clone();
+            s2.push(("bypass", 1.0));
+            let mut e = fuzz2(&s2, false);
+            e.wake_ms = ms;
+            let (yu, _, _) = render2(&mut e, &x, &x, 64, &[(t0, "bypass", 0.0)]);
+            let (ju, dcu) = transition(&yu, t0, sr);
+            let peak_u = yu[t0..t0 + 4800].iter().map(|v| v.abs()).fold(0.0f32, f32::max) as f64;
+            let rms = |y: &[f32], k: usize| (y[k..k + 240].iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / 240.0).sqrt();
+            let heard = (0..6000).step_by(48).find(|&k| (20.0 * (rms(&yu, t0 + k) / rms(&yo, t0 + k)).log10()).abs() < 1.0).map(|k| k as f64 / 48.0);
+            eprintln!("model {model} wake {ms:>2} ms: thump < 20 Hz {dcu:.4} (steady {dco:.4}), peak {peak_u:.3} (on {peak_on:.3}), step {ju:.3}, fuzz within 1 dB after {heard:?} ms");
+        }
+    }
+}
+
+/// golem's arrival of a patch in Golem Engine (golem-rack, 2027-01-01): the instance is created with its
+/// defaults, runs ~30 ms in the chain on whatever the pedal before it outputs on silence (a NAM
+/// model's noise floor, a small DC), then the scene sets the model, the knobs and the bypass together,
+/// then the guitar comes in. Returns (worst block µs over the 200 ms after the scene, steady median
+/// µs, ms from the scene until dormant (if it goes dormant)).
+fn arrival(floor: f32, dc: f32, bypassed: bool, block: usize) -> (f64, f64, Option<f64>) {
+    let sr = 48000.0;
+    let pre = (0.03 * sr) as usize / block * block;
+    let n = pre + 48000;
+    let noise = pink(n, floor as f64, 31);
+    let note = held_note(n, sr);
+    let x: Vec<f32> = (0..n).map(|i| noise[i] + dc + if i >= pre + 960 { 1.2 * note[i] } else { 0.0 }).collect();
+    let mut e = Fuzz::new();
+    e.prepare(sr as f32, block, 2);
+    let mut ev: Vec<(usize, &str, f32)> = FUNK_DRIVE.iter().map(|&(k, v)| (pre, k, v)).collect();
+    ev.push((pre, "bypass", if bypassed { 1.0 } else { 0.0 }));
+    let (mut a, mut b) = (x.clone(), x.clone());
+    let mut ns = Vec::new();
+    let mut dormant_at = None;
+    let mut i = 0;
+    while i < n {
+        for &(t, id, v) in &ev {
+            if t == i {
+                e.set_param(id, v);
+            }
+        }
+        let m = block.min(n - i);
+        let t = std::time::Instant::now();
+        e.process(&mut [&mut a[i..i + m], &mut b[i..i + m]]);
+        ns.push(t.elapsed().as_secs_f64() * 1e9);
+        i += m;
+        if i > pre && e.dormant && dormant_at.is_none() {
+            dormant_at = Some((i - pre) as f64 / 48.0);
+        }
+    }
+    let first = pre / block;
+    let win = (0.2 * sr) as usize / block;
+    let worst = ns[first..first + win].iter().cloned().fold(0.0, f64::max);
+    let steady = median(&ns[first + win..]);
+    (worst / 1e3, steady / 1e3, dormant_at)
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _g = gfx_dsp::bypass_kit::timing();
+    gfx_dsp::bypass_kit::retried(|| {
+        for block in [32, 96, 128] {
+            // a floor above the silence threshold (the circuit counts as heard): bypassed, the knobs and the
+            // model wait for the wake, no second slot runs, dormant once the 10 ms crossfade ends
+            let (w, _, d) = arrival(1e-2, 0.0, true, block);
+            eprintln!("block {block}, −40 dBFS noise, bypassed: worst {w:.1} µs, dormant after {d:?} ms");
+            assert!(d.is_some_and(|ms| ms <= 10.0 + 2.0 * block as f64 / 48.0), "block {block}: dormant after {d:?} ms");
+            for (floor, dc, what) in [(3e-5, 0.0, "−90 dBFS noise"), (3e-4, 0.0, "−70 dBFS noise"), (1e-3, 0.0, "−60 dBFS noise"), (0.0, 1e-3, "1e-3 DC")] {
+                let (w, s, d) = arrival(floor, dc, true, block);
+                eprintln!("block {block}, {what}, bypassed: worst {w:.1} µs, dormant after {d:?} ms");
+                // dormant within the 10 ms crossfade (a block's rounding on top)
+                assert!(d.is_some_and(|ms| ms <= 10.0 + block as f64 / 48.0), "block {block}, {what}: dormant after {d:?} ms");
+                let (w1, s1, _) = arrival(floor, dc, false, block);
+                eprintln!("block {block}, {what}, on: worst {w1:.1} µs, steady median {s1:.1} µs");
+                let _ = s;
+                // one DC solve (≈ 0.35 ms, once, when the knobs land before the guitar) on top of a steady
+                // block at most: no second slot, no gliding knobs
+                assert!(w1 < s1 + 500.0, "block {block}, {what}: worst {w1} µs vs steady {s1} µs");
+            }
+        }
+    });
 }

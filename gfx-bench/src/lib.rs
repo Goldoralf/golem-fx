@@ -350,6 +350,9 @@ pub fn options(name: &str) -> checks::Options {
         // key-up clicks, squelch tails, PLC repeats and crackles are content (README §5, gfx-crusher's
         // precedent); the behaviour tests check the transitions themselves
         o.click_bound_db = -30.0;
+        // its bypass keeps the room and squelch tails (no `trails` to turn off): Telephone's small room
+        // is gone (−100 dBFS) 0.4 s after the switch (README §2.7)
+        o.bypass_tail_s = 1.0;
         // Hall's 2.2 s tail is about −82 dB three seconds after the burst; the channel noise has
         // stopped by then (README §5)
         o.silence_floor_db = -70.0;
@@ -393,6 +396,11 @@ pub fn options(name: &str) -> checks::Options {
         // −36 dB (−141 dB at `reso` 0, −90 dB at 44.1 kHz, ≤ −54 dB at 96 – 192 kHz). Every other step
         // ≤ −50 dB
         o.step_exempt = vec![("drive", 0.0), ("drive", 100.0), ("cutoff", 12000.0), ("cutoff", 40.0)];
+        // the dormant bypass: woken, the synth restarts from rest and its first note is a new note,
+        // the filter envelope's attack (24 semitones at the defaults) above 10 kHz as on any note after
+        // a silence: −43 / −43 / −40 / −40 dB re peak at 44.1 – 192 kHz, the onset's own (the crate's
+        // `unbypass_hf_is_the_onsets`)
+        o.step_exempt.push(("bypass", 0.0));
     }
     if matches!(name, "gfx-organ" | "guitar-organ") {
         // README §5: gfx-polysynth's reasons. The wet is the organ's own registration (the dry is off at
@@ -445,6 +453,11 @@ pub fn options(name: &str) -> checks::Options {
         o.skip_latency = true;
         o.skip_steps = vec!["restart", "hold"];
         o.click_bound_db = -35.0;
+    }
+    if matches!(name, "gfx-leveler" | "leveler" | "gfx-leveler-level" | "leveler-level") {
+        // README §2.7: bypassed, the detector, VAD and ride run on so the gain is right the moment the
+        // pedal is engaged (and golem's learn reads `loud`); only the audio path is idle
+        o.bypass_runs = Some("the ride keeps levelling, README §2.7");
     }
     if matches!(name, "gfx-suppressor" | "feedback-suppressor") {
         // `learn` (golem's Ring out button) and `clear` are gestures, not level changes

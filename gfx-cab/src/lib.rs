@@ -105,6 +105,11 @@ pub const MAX_S: f64 = 2.0;
 const DELAY_MAX_MS: f32 = 10.0;
 /// The crossover never goes below this (Hz): `bass_keep` 0 bypasses it instead.
 const BASS_MIN_HZ: f32 = 5.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Leaving the dormant bypass: the cab runs unheard this long before the bypass glides off.
+const WAKE_MS: f32 = 0.0;
 
 #[inline]
 fn db_gain(db: f32) -> f32 {
@@ -165,6 +170,24 @@ pub struct Cab {
     /// per channel: the conv input and the dry lows of the segment
     conv_in: [Vec<f32>; 2],
     lows: [Vec<f32>; 2],
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the cab restarts from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the cab last started from rest: until then the
+    /// knobs land at once and an IR change lands without its crossfade.
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    /// A parameter moved since the last sample (knobs to land while nothing is heard).
+    dirty: bool,
+    /// An IR or its preparation changed: a crossfade may be queued in the convolvers.
+    kern_dirty: bool,
+    /// Leaving the dormant bypass: samples the cab runs unheard (the bypass held at 1) before the
+    /// bypass glides, so its filters start on the signal.
+    wake_hold: u32,
+    /// Tests: the wake hold (ms).
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl Default for Cab {
@@ -198,6 +221,13 @@ impl Cab {
             dly: Default::default(),
             conv_in: [vec![0.0; SEG], vec![0.0; SEG]],
             lows: [vec![0.0; SEG], vec![0.0; SEG]],
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            kern_dirty: false,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
         };
         c.core.set_want(c.want());
         c
@@ -271,30 +301,63 @@ impl Cab {
         let mut bk = [0.0f32; SEG];
         let mut bo = [0.0f32; SEG];
         let mut by = [0.0f32; SEG];
-        for i in 0..n {
-            let l = self.level.next();
+        let full = n;
+        let mut n = n;
+        for i in 0..full {
+            let pk = buffers[..chans.max(1)].iter().map(|b| b[start + i].abs()).fold(0.0f32, f32::max);
+            if self.virgin {
+                self.bypass.settle();
+            }
+            // ---- the bypass settled at 1: dormant from this sample on (block-size independent)
+            if self.bypass.target() == 1.0 && self.bypass.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && buffers[..chans.max(1)].iter().all(|b| b[start + i..start + full].iter().all(|v| v.abs() < QUIET));
+                n = i;
+                break;
+            }
+            self.virgin = self.virgin && pk < QUIET;
+            if !self.heard {
+                // nothing heard yet: what a patch sets lands at once (no glide, no IR crossfade)
+                if self.dirty || self.kern_dirty {
+                    self.land();
+                }
+                self.heard = pk >= QUIET;
+            }
+            // on the way to bypass the knobs hold (what moves lands on wake)
+            let hold = self.bypass.target() == 1.0;
+            let nx = |o: &mut OnePole| if hold { o.value() } else { o.next() };
+            let l = if hold { self.level.value() } else { self.level.next() };
             lv[i] = db_gain(l);
-            let bl = self.blend.next() * 0.01;
-            let on = self.b_on.next();
-            let la = self.level_a.next();
-            let lb = self.level_b.next();
-            let pol = self.pol_b.next();
+            let bl = if hold { self.blend.value() } else { self.blend.next() } * 0.01;
+            let on = if hold { self.b_on.value() } else { self.b_on.next() };
+            let la = nx(&mut self.level_a);
+            let lb = nx(&mut self.level_b);
+            let pol = nx(&mut self.pol_b);
             let eb = bl * on;
             ga[i] = la * (1.0 - eb);
             gb[i] = lb * eb * pol;
             // Split: both at unity at 50 %
             sa[i] = la * (2.0 * (1.0 - bl)).min(1.0);
             sb[i] = lb * pol * (2.0 * bl).min(1.0) * on;
-            sw[i] = self.split.next();
+            sw[i] = if hold { self.split.value() } else { self.split.next() };
             for (v, out) in [&mut dla, &mut dlb].into_iter().enumerate() {
-                let d1 = self.dly_s[v][0].next();
+                let d1 = nx(&mut self.dly_s[v][0]);
                 self.dly_s[v][1].set_target(d1);
-                out[i] = self.dly_s[v][1].next();
+                out[i] = nx(&mut self.dly_s[v][1]);
             }
-            dr[i] = self.dry.next();
-            bk[i] = self.bass.next();
-            bo[i] = self.bass_on.next();
-            by[i] = self.bypass.next();
+            dr[i] = nx(&mut self.dry);
+            bk[i] = nx(&mut self.bass);
+            bo[i] = if hold { self.bass_on.value() } else { self.bass_on.next() };
+            by[i] = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                self.bypass.value()
+            } else {
+                self.bypass.next()
+            };
+        }
+        if n == 0 {
+            self.clock += full as u64;
+            return;
         }
         for ch in 0..chans {
             // input: the lows of the dry (bass_keep) and the conv input
@@ -348,7 +411,77 @@ impl Cab {
                 };
             }
         }
-        self.clock += n as u64;
+        self.clock += full as u64;
+    }
+
+    /// Every smoother and ramp onto its target (the bypass too when `with_bypass`).
+    fn settle_knobs(&mut self, with_bypass: bool) {
+        let (l, b) = (self.level.target(), self.blend.target());
+        self.level.settle(l);
+        self.blend.settle(b);
+        for o in [&mut self.level_a, &mut self.level_b, &mut self.pol_b, &mut self.dry, &mut self.bass] {
+            o.settle();
+        }
+        for s in self.dly_s.iter_mut() {
+            s[0].settle();
+            let v = s[0].value();
+            s[1].set_immediate(v);
+        }
+        self.update_switches();
+        for r in [&mut self.bass_on, &mut self.split, &mut self.b_on] {
+            r.settle();
+        }
+        if with_bypass {
+            self.bypass.settle();
+        }
+    }
+
+    /// Nothing heard since the last rest and a parameter moved: the knobs land at once; the cuts and
+    /// the crossover restart on theirs, and a queued IR lands without its crossfade (the convolvers
+    /// restart: they hold only silence).
+    fn land(&mut self) {
+        if self.dirty {
+            self.dirty = false;
+            self.settle_knobs(false);
+            for c in self.cuts.iter_mut() {
+                c.reset();
+            }
+            let bk = self.bass.value();
+            for x in self.xo.iter_mut() {
+                x.set_freq_now(bk.max(BASS_MIN_HZ));
+            }
+        }
+        // the IR asked for is in place (at once in sync mode, when the background load ends in the
+        // plugin): its crossfade, queued, lands at once
+        if self.kern_dirty && self.core.want().is_some_and(|w| self.core.installed_matches(&w)) {
+            self.kern_dirty = false;
+            self.core.reset();
+        }
+    }
+
+    /// From rest on the current settings: convolvers, cuts, crossover and delays cleared (reset, and
+    /// leaving the dormant bypass).
+    fn restart(&mut self) {
+        self.core.reset();
+        for c in self.cuts.iter_mut() {
+            c.reset();
+        }
+        let bk = self.bass.value();
+        for x in self.xo.iter_mut() {
+            x.set_freq_now(bk.max(BASS_MIN_HZ));
+            x.reset();
+        }
+        self.dly.iter_mut().flatten().for_each(|d| d.reset());
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.kern_dirty = false;
+        self.wake_hold = 0;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
     }
 
     fn update_switches(&mut self) {
@@ -389,31 +522,12 @@ impl Effect for Cab {
     }
 
     fn reset(&mut self) {
-        self.core.reset();
         self.level.reset();
         self.blend.reset();
-        for o in [&mut self.level_a, &mut self.level_b, &mut self.pol_b, &mut self.dry, &mut self.bass] {
-            o.settle();
-        }
-        for s in self.dly_s.iter_mut() {
-            s[0].settle();
-            let v = s[0].value();
-            s[1].set_immediate(v);
-        }
-        self.update_switches();
-        for r in [&mut self.bass_on, &mut self.split, &mut self.b_on, &mut self.bypass] {
-            r.settle();
-        }
-        for c in self.cuts.iter_mut() {
-            c.reset();
-        }
-        let bk = self.bass.value();
-        for x in self.xo.iter_mut() {
-            x.set_freq_now(bk.max(BASS_MIN_HZ));
-            x.reset();
-        }
-        self.dly.iter_mut().flatten().for_each(|d| d.reset());
+        self.settle_knobs(true);
+        self.restart();
         self.clock = 0;
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -422,6 +536,7 @@ impl Effect for Cab {
         let value = if pi.kind == ParamKind::Int { value.round().clamp(pi.min, pi.max) } else { value.clamp(pi.min, pi.max) };
         self.v[i] = value;
         let now = self.clock;
+        self.dirty = true;
         match i {
             p::LEVEL => self.level.set_target(value, now),
             p::BLEND => self.blend.set_target(value, now),
@@ -443,8 +558,12 @@ impl Effect for Cab {
             }
             p::BYPASS => self.bypass.set_target(if value >= 0.5 { 1.0 } else { 0.0 }),
             p::STEREO => self.update_switches(),
-            p::LENGTH | p::FADE => self.core.set_want(self.want()),
+            p::LENGTH | p::FADE => {
+                self.kern_dirty = true;
+                self.core.set_want(self.want());
+            }
             p::ALIGN | p::IR_A | p::IR_B | p::NORMALIZE | p::MIN_PHASE => {
+                self.kern_dirty = true;
                 self.core.set_want(self.want());
                 self.update_switches();
             }
@@ -457,6 +576,20 @@ impl Effect for Cab {
         let n = buffers.first().map_or(0, |b| b.len());
         let mut start = 0;
         while start < n {
+            if self.dormant {
+                // ---- dormant bypass: nothing runs, the buffers are left as they are
+                if self.bypass.target() == 1.0 {
+                    let chans = buffers.len().min(2);
+                    self.virgin = self.virgin && buffers[..chans].iter().all(|b| b[start..n].iter().all(|v| v.abs() < QUIET));
+                    self.clock += (n - start) as u64;
+                    return;
+                }
+                // switched on: what changed meanwhile lands at once, the cab starts from rest; the
+                // bypass glides 1 → 0 (10 ms)
+                self.settle_knobs(false);
+                self.restart();
+                self.wake_hold = (self.wake_ms * 0.001 * self.sr) as u32;
+            }
             let len = (n - start).min(SEG);
             self.segment(buffers, start, len);
             start += len;

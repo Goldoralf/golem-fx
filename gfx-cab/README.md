@@ -123,6 +123,29 @@ Files:
 8. **Spikes**: the measured 99.9th percentile is slightly over 4× the mean with two IRs (4.7×); the
    per-period bound at 48 kHz holds with margin (≤ 3.7 % vs 5 %).
 
+**Dormant bypass** (after v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed). gfx-cab:
+- Once the 10 ms linear crossfade reaches the dry, nothing runs (convolvers, cuts, crossover, delays):
+  the buffers are left as they are, the output is the input bit for bit 10.0 ms after the switch
+  (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, knobs moved while bypassed). Decided per sample.
+  Bypassed 0.1 – 0.5 ns / frame against 163 – 167 ns on (gfx-bench: 0 vs 135 ns at 48 kHz).
+- On the way to bypass the knobs hold (the cuts' own 16-sample coefficient glide excepted) and land on
+  wake; an IR request still crossfades inside the convolvers (cheap, rare).
+- Switched on: the knobs land at once, the convolvers, cuts, crossover and `delay_b` lines restart from
+  rest, then the 10 ms crossfade. Held note (110 + 220 Hz, −11 dBFS): the cab within 1 dB of the steady
+  one after 16 ms; largest step 0.020 (steady 0.025); below 20 Hz 0.0082 against the switch to bypass's
+  0.0071 (the same dry ↔ wet crossfade; the wet is +12 dB over the dry at the built-in's Loudness). A
+  wake hold (running unheard before the crossfade, gfx-fuzz's) was measured at 5 – 20 ms and does not
+  lower it: none (`wake_hold_survey`).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once, a queued IR without its crossfade (the convolvers restart: they hold
+  only the floor). Golem's arrival (−90 … −60 dBFS floor or DC, the scene, then a note): bypassed,
+  dormant within the first block; on, worst block ≤ 95 µs at 128 (steady 21 µs: the convolvers' one
+  reset); a −40 dBFS floor counts as heard: dormant after the crossfade (10.7 – 12 ms).
+- gfx-dsp `convolve`: `reset` marks the FDL's slots instead of clearing them, and a slot is zeroed when a
+  MAC first reads it (unless a forward transform wrote it first): the same output (every test and
+  golden unchanged), and a reset no longer clears 1.5 MB (gfx-cab) or 15 MB (gfx-irfx's 20 s class, 1.4
+  ms) in one callback. gfx-irfx's trails and figures: its README.
+
 Left for the owner and for golem-rack: the built-in voicing by ear (10 sections in `builtin.rs`, [I]);
 the motifs `cone` and `impulse` and the teal on the family sheet; G_ref +14 dB or unity; R1 – R8
 (index writer, engine table, waiting for `Loaded` before renders); the x42 null and blends by ear; a

@@ -300,6 +300,17 @@ struct Smooth {
     width: OnePole,
 }
 
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+/// Leaving the dormant bypass: the bass runs unheard this long (the bypass held at 1), its input faded
+/// in over the first half, before the bypass glides off (`tests::wake_hold_survey`: on a held note the
+/// thump below 20 Hz 0.038 → 0.016; 15 and 20 ms do no better, the figure follows the note's phase).
+const WAKE_MS: f32 = 10.0;
+/// Leaving the dormant bypass, the restarted detectors' events are swallowed this long: what they
+/// take for an onset is the note already sounding (no slap, no attack shelves, no growl sweep).
+const WAKE_MUTE_MS: f32 = 60.0;
+
 pub struct Upright {
     v: [f32; NP],
     fs: f32,
@@ -341,6 +352,22 @@ pub struct Upright {
     bypass_step: f64,
     state: f32,
     growl_last: (f64, f64),
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the bass restarts from rest on the settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no voice crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    wake_hold: u32,
+    /// The wake's input fade-in: samples into it, its length (0: none)
+    wake_at: u32,
+    wake_len: u32,
+    /// Tests: the wake hold (ms).
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
 
 impl Default for Upright {
@@ -406,6 +433,14 @@ impl Upright {
             bypass_step: 0.0,
             state: 0.0,
             growl_last: (0.0, 0.0),
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
+            wake_hold: 0,
+            wake_at: 0,
+            wake_len: 0,
+            wake_ms: WAKE_MS,
         }
     }
 
@@ -485,6 +520,29 @@ impl Upright {
 
     /// Settles every smoother and structure on the current values (prepare, reset).
     fn settle_all(&mut self) {
+        self.restart();
+        self.bypass = if self.v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
+        self.clock = 0;
+        self.tick = 0;
+        self.virgin = true;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// Every smoother, detector and structure from rest on the current values, the bypass and the clock
+    /// kept (`settle_all`, leaving the dormant bypass, a patch landing before any signal).
+    fn restart(&mut self) {
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+        self.wake_hold = 0;
+        self.wake_len = 0;
+        for v in self.voices.iter_mut() {
+            v.reset();
+        }
         let v = self.v;
         let fs = self.fs;
         self.sm.growl.settle(v[p::GROWL]);
@@ -539,9 +597,6 @@ impl Upright {
         self.comp.reset();
         self.comp_on = c > 0.0;
         self.comp_set = Some(c);
-        self.bypass = if v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
-        self.clock = 0;
-        self.tick = 0;
         self.state = 0.0;
         self.growl_last = (0.0, 0.0);
     }
@@ -704,11 +759,35 @@ impl Upright {
         let n = buffers[0].len();
         let nch = buffers.len().min(self.channels).max(1);
         let fs = self.fs;
+        let bypassed = self.v[p::BYPASS] > 0.5;
+        // on the way to bypass the knobs hold and no crossfade starts (what moves lands on wake)
+        let hold = bypassed;
         let mut at = 0;
         while at < n {
+            if self.dormant {
+                // ---- dormant bypass: nothing runs, the buffers are left as they are
+                if bypassed {
+                    self.virgin = self.virgin && buffers[..nch].iter().all(|c| c[at..].iter().all(|v| v.abs() < QUIET));
+                    self.clock += (n - at) as u64;
+                    return;
+                }
+                // switched on: what changed meanwhile lands at once, the bass starts from rest; the
+                // bypass glides 1 → 0 (10 ms)
+                self.restart();
+                self.wake_hold = (self.wake_ms * 0.001 * fs) as u32;
+                self.wake_len = self.wake_hold / 2;
+                self.wake_at = 0;
+                self.ctl.mute = (WAKE_MUTE_MS * 0.001 * fs) as u32;
+            }
+            if !self.heard && self.dirty {
+                // nothing heard yet: a patch's knobs, model and pickup land at once
+                self.restart();
+            }
             let len = (n - at).min(CHUNK);
             for k in 0..len {
-                if self.clock.is_multiple_of(CTL as u64) {
+                let pk = (0..nch).map(|c| buffers[c][at + k].abs()).fold(0.0f32, f32::max);
+                self.heard = self.heard || pk >= QUIET;
+                if self.clock.is_multiple_of(CTL as u64) && !hold {
                     self.ctl_tick();
                 }
                 if self.clock.is_multiple_of(GROWL_N) {
@@ -718,14 +797,24 @@ impl Upright {
                     self.law_tick();
                 }
                 self.clock += 1;
-                let x = if nch == 2 { 0.5 * (buffers[0][at + k] + buffers[1][at + k]) } else { buffers[0][at + k] };
+                let mut x = if nch == 2 { 0.5 * (buffers[0][at + k] + buffers[1][at + k]) } else { buffers[0][at + k] };
+                if self.wake_len > 0 {
+                    // the wake, unheard: the input fades in (raised cosine) over the first half of the
+                    // hold, so the filters restarted from rest do not ring on a held note's step
+                    let r = self.wake_at as f32 / self.wake_len as f32;
+                    x *= 0.5 - 0.5 * (std::f32::consts::PI * r).cos();
+                    self.wake_at += 1;
+                    if self.wake_at >= self.wake_len {
+                        self.wake_len = 0;
+                    }
+                }
                 let (twin, slap) = self.ctl.sample(x);
                 let su = self.sh_fade.next();
                 let gu = self.growl_fade.next();
                 let xd = x as f64;
                 self.dry[k] = if su > 0.0 { (xd + (twin - xd) * su) as f32 } else { x };
                 self.body_g += self.body_step;
-                let pz = self.piezo.next() as f64 / 100.0;
+                let pz = if hold { self.piezo.value() } else { self.piezo.next() } as f64 / 100.0;
                 let mut y = [0.0f64; 2];
                 for vi in 0..if self.fading { 2 } else { 1 } {
                     let vo = &mut self.voices[vi];
@@ -763,10 +852,17 @@ impl Upright {
                 }
             }
             for k in 0..len {
-                let g = db(self.level.next() as f64) as f32;
-                let mix = self.mix.next() / 100.0;
-                let target = if self.v[p::BYPASS] > 0.5 { 1.0 } else { 0.0 };
-                if self.bypass != target {
+                let g = db(if hold { self.level.value() } else { self.level.next() } as f64) as f32;
+                let mix = if hold { self.mix.value() } else { self.mix.next() } / 100.0;
+                let target = if bypassed { 1.0 } else { 0.0 };
+                let pk = (0..nch).map(|c| buffers[c][at + k].abs()).fold(0.0f32, f32::max);
+                if self.virgin {
+                    self.bypass = target;
+                }
+                self.virgin = self.virgin && pk < QUIET;
+                if self.wake_hold > 0 {
+                    self.wake_hold -= 1;
+                } else if self.bypass != target {
                     self.bypass = if target > self.bypass { (self.bypass + self.bypass_step).min(1.0) } else { (self.bypass - self.bypass_step).max(0.0) };
                 }
                 let bp = self.bypass as f32;
@@ -785,6 +881,13 @@ impl Upright {
                         o = if bp >= 1.0 { xin } else { o + (xin - o) * bp };
                     }
                     buffers[c][at + k] = o;
+                }
+                // ---- the bypass at 1: dormant from the next sample on (block-size independent; the
+                // chunk's first loop ran ahead on its remaining samples, unheard, the clock counts them)
+                if target == 1.0 && self.bypass == 1.0 {
+                    self.dormant = true;
+                    self.virgin = self.virgin && buffers[..nch].iter().all(|c| c[at + k + 1..at + len].iter().all(|v| v.abs() < QUIET));
+                    break;
                 }
             }
             at += len;
@@ -857,6 +960,7 @@ impl Effect for Upright {
         let pi = &PARAMS[i];
         let v = value.clamp(pi.min, pi.max);
         self.v[i] = v;
+        self.dirty = true;
         let now = self.clock;
         let tick = self.tick;
         match i {

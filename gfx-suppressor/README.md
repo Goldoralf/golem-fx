@@ -1074,6 +1074,42 @@ proxy, every step read as stable and the first ASG measure gave 0 everywhere. Th
 the bare loop's own howl point, and the ASG is read on the controlled steps. The oracle (greedy ideal notches on
 |H|) is still a proxy figure: the howl-point oracle would sit higher.
 
+### Dormant bypass (2027-01-01)
+
+Asked by golem-rack after gfx-fuzz ran its circuit bypassed (gfx-bench before, 48 kHz: transparent,
+301 ns / frame bypassed against 282 playing: the analysis ran on, §2.8).
+- **The bypass ramp reaches its end.** It was recomputed at each block from what was left, (target −
+  g) / 20 ms, so it only approached 0 and the path never rested. It is now linear at one rate (20 ms end
+  to end). Polarity and shift ramps keep their old rule (a bypass never waits on them: the wake lands
+  them), left for the owner.
+- Once faded out, nothing runs but the gestures (learn, clear), the bank's bookkeeping and the main
+  grid's window (the mono input through the decimator, stored: no frame, no FFT); no notch. The output is the input bit for bit 20 ms after the switch (`tests::dormant`, blocks 32 –
+  128, L = R and L ≠ R, a cut, polarity and shift moved while bypassed). This replaces §2.8's "the
+  detector keeps tracking": the policy did nothing with it while bypassed (no trial, set or lift, its
+  clock stopped), and the clock still stops where it was. Bypassed 2.8 – 5.3 ns / frame against
+  313 – 322 on (test); gfx-bench 3 vs 301 ns at 48 kHz, 7 vs 85 at 192 kHz (the decimator's
+  half-bands feed the window).
+- **What survives a bypass**: the Fixed bank, every Live and sticky slot with its notch, learn's state
+  (`learned_and_live_notches_survive_a_bypass`); clear pressed while bypassed frees every slot
+  (`clear_works_while_bypassed`).
+- Switched on: the notches land at once on their targets, their filters from rest, polarity and shift
+  at once; the main grid's first frame reads the window fed while dormant (its spectra, candidates and
+  tracks forgotten), the low grid and the onset readers restart from rest, the policy's clock goes on
+  where it stopped; under the 20 ms fade. Held note (110 + 220 Hz, −11 dBFS;
+  Fixed 220 Hz −9 dB and 2.5 kHz −12 dB, six Live slots): within 1 dB at once; step 0.0059 (steady
+  0.0059); below 20 Hz 0.00031 against 0.00031 for the switch to bypass; peak 0.287 (steady 0.288).
+- **A ring after a long bypass** (golem-rack; `a_ring_after_a_long_dormant_bypass`): 10 s bypassed
+  over a −30 dBFS pink bed, switched on, a 2.5 kHz ring growing 60 dB / s from −40 (or −20) dBFS, at
+  the wake, 50 or 200 ms after: cut by 6 dB after 120 – 185 ms in Speech, 190 – 400 ms in Music, the
+  same as a pedal never bypassed within 0.7 ms (bound: one analysis frame, 8 ms). With the window
+  restarted from rest, a ring from −20 dBFS at the wake was caught 24 ms late (three frames).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and
+  what a patch sets lands at once (the Fixed notches without their glide; 2·10⁻⁵ off the pedal loaded
+  with it, the sections' floor history). Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a
+  note): bypassed, dormant within the first block; on, worst block ≤ 150 µs at 32 (an analysis frame,
+  as in steady play; steady median 3 µs); a −40 dBFS floor is heard: dormant after the fade (21 – 22 ms).
+- Goldens: every test and `gfx-bench suppressor` row unchanged (none switches the bypass).
+
 ### What golem-rack must do
 
 1. **Catalogue**: block `feedback-suppressor`, category `eq`, name "Anti-Feedback", short "AntiFb", plugin

@@ -48,11 +48,19 @@ pub struct Options {
     /// A key (sidechain) signal, (length, sample rate) → mono key, given to every check through
     /// `Effect::process_with_key`: a keyed effect without a key may be the identity (gfx-ducker).
     pub key: Option<fn(usize, f32) -> Vec<f32>>,
+    /// An effect that must keep running while bypassed (a tuner still measuring, an analysis the
+    /// un-bypass needs at once): the reason. The bypass-dormant check then only asks for the input
+    /// bit for bit, not for the cost.
+    pub bypass_runs: Option<&'static str>,
+    /// An effect whose bypass always keeps its tail (no `trails` parameter to turn it off: gfx-radio's
+    /// room and squelch tails): the bypass-dormant check waits this long (s) more before the input
+    /// must come back bit for bit.
+    pub bypass_tail_s: f32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { click_bound_db: -50.0, silence_floor_db: -140.0, silence_tail_s: 3.0, stereo_by_nature: false, sample_rates: SAMPLE_RATES.to_vec(), skip_latency: false, step_exempt: Vec::new(), skip_steps: Vec::new(), key: None }
+        Self { click_bound_db: -50.0, silence_floor_db: -140.0, silence_tail_s: 3.0, stereo_by_nature: false, sample_rates: SAMPLE_RATES.to_vec(), skip_latency: false, step_exempt: Vec::new(), skip_steps: Vec::new(), key: None, bypass_runs: None, bypass_tail_s: 0.0 }
     }
 }
 
@@ -313,6 +321,81 @@ pub fn bypass_cost(name: &str, sr: f32, opts: &Options) -> CheckResult {
     CheckResult::new("bypass cost", sr, pass, format!("bypassed {:.0} ns / sample, playing {:.0}", bypassed * ns, playing * ns))
 }
 
+/// Bypassed, an effect is the input bit for bit and costs nothing (golem-rack, 2027-01-01: gfx-fuzz
+/// ran its whole circuit bypassed, 0.6 – 0.9 ms of every 2 ms cycle, and took 138 ms to settle on its
+/// bypass). Stereo (L ≠ R), blocks of 96: 200 ms playing, then `bypass` on (trails off where the
+/// effect has them): from 30 ms after the switch on, the output is the input (delayed by the reported
+/// latency) bit for bit; and 1 s bypassed costs under 2 % of 1 s playing (plus 20 ns per sample).
+pub fn bypass_dormant(name: &str, sr: f32, opts: &Options) -> CheckResult {
+    let probe = fresh(name, sr, 2, 96);
+    let has = |id: &str| probe.params().iter().any(|p| p.id == id);
+    if !has("bypass") {
+        return CheckResult::new("bypass dormant", sr, true, "no bypass parameter: skipped".into());
+    }
+    let n = ((1.4 + opts.bypass_tail_s) * sr) as usize;
+    let sw = ((0.2 * sr) as usize / 96) * 96;
+    let from = sw + ((0.03 + opts.bypass_tail_s) * sr) as usize;
+    let l = signals::pink(n, 0.1, 41);
+    let d = signals::pink(n, 0.03, 42);
+    let r: Vec<f32> = l.iter().zip(&d).map(|(a, b)| a + b).collect();
+    let mut e = fresh(name, sr, 2, 96);
+    let lat = e.latency();
+    let key = key_for(opts, n, sr);
+    let (mut a, mut b) = (l.clone(), r.clone());
+    let mut t_by = 0.0;
+    let mut i = 0;
+    while i < n {
+        if i == sw {
+            e.set_param("bypass", 1.0);
+            if has("trails") {
+                e.set_param("trails", 0.0);
+            }
+        }
+        let m = 96.min(n - i);
+        let t = Instant::now();
+        let kk: Option<Vec<&[f32]>> = key.as_ref().map(|k| k.iter().map(|c| &c[i..i + m]).collect());
+        e.process_with_key(&mut [&mut a[i..i + m], &mut b[i..i + m]], kk.as_deref());
+        if i >= from + 96 {
+            t_by += t.elapsed().as_secs_f64();
+        }
+        i += m;
+    }
+    let same = |y: &[f32], x: &[f32]| (from.max(lat)..n).all(|k| y[k].to_bits() == x[k - lat].to_bits());
+    // the first sample from which the output stays the input (for the report)
+    let settled = (sw..n).rev().find(|&k| a[k].to_bits() != l[k.saturating_sub(lat)].to_bits() || b[k].to_bits() != r[k.saturating_sub(lat)].to_bits()).map_or(sw, |k| k + 1);
+    let ms = (settled.saturating_sub(sw)) as f64 * 1000.0 / sr as f64;
+    let transparent = same(&a, &l) && same(&b, &r);
+    // playing: the same length, same blocks, not bypassed
+    let mut e = fresh(name, sr, 2, 96);
+    let (mut a, mut b) = (l.clone(), r.clone());
+    let mut t_on = 0.0;
+    let mut i = 0;
+    while i < n {
+        let m = 96.min(n - i);
+        let t = Instant::now();
+        let kk: Option<Vec<&[f32]>> = key.as_ref().map(|k| k.iter().map(|c| &c[i..i + m]).collect());
+        e.process_with_key(&mut [&mut a[i..i + m], &mut b[i..i + m]], kk.as_deref());
+        if i >= from + 96 {
+            t_on += t.elapsed().as_secs_f64();
+        }
+        i += m;
+    }
+    let samples = (n - from - 96) as f64;
+    let (ns_by, ns_on) = (t_by * 1e9 / samples, t_on * 1e9 / samples);
+    let cheap = opts.bypass_runs.is_some() || ns_by <= 0.02 * ns_on + 20.0;
+    let why = opts.bypass_runs.map_or(String::new(), |w| format!(" (runs bypassed: {w})"));
+    CheckResult::new(
+        "bypass dormant",
+        sr,
+        transparent && cheap,
+        format!(
+            "input bit for bit {} ms after the switch{}, bypassed {ns_by:.0} ns / frame vs playing {ns_on:.0}{why}",
+            if transparent { format!("{ms:.1}") } else { format!("NOT ({ms:.0})") },
+            if lat > 0 { format!(" (latency {lat})") } else { String::new() }
+        ),
+    )
+}
+
 /// CPU in ns per sample-frame (mono and stereo, blocks of 128, 10 s of noise at 48 kHz), with the
 /// effect's bench key if it has one.
 pub fn cpu(name: &str) -> (f64, f64) {
@@ -350,6 +433,7 @@ pub fn run_all(name: &str, opts: &Options) -> Vec<CheckResult> {
         v.push(param_steps(name, sr, opts));
         v.push(mono_stereo(name, sr, opts));
         v.push(bypass_cost(name, sr, opts));
+        v.push(bypass_dormant(name, sr, opts));
     }
     v
 }

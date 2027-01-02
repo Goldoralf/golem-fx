@@ -154,6 +154,7 @@ fn cab_settings(align: Align, normalize: Normalize) -> Settings {
 
 #[test]
 fn dirac_is_exact() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
         let x = noise(20000, 3, 0.5);
         let mut set = raw_settings().to_vec();
@@ -173,6 +174,7 @@ fn dirac_is_exact() {
 
 #[test]
 fn zero_latency_first_sample() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let h = decaying(9600, 5, 800.0);
     let mut set = raw_settings().to_vec();
     set.push(("ir_a", 2.0));
@@ -190,6 +192,7 @@ fn zero_latency_first_sample() {
 
 #[test]
 fn accuracy_against_f64_reference() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     for (secs, seed) in [(0.2f32, 1u64), (2.0, 2)] {
         let len = (secs * sr) as usize;
@@ -207,6 +210,7 @@ fn accuracy_against_f64_reference() {
 
 #[test]
 fn block_size_independent_with_two_irs_and_a_swap() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let irs = [(1u32, decaying(9600, 1, 1500.0)), (2, decaying(30000, 2, 6000.0)), (3, decaying(4000, 3, 700.0))];
     let x = noise(96000, 4, 0.3);
@@ -241,6 +245,7 @@ fn block_size_independent_with_two_irs_and_a_swap() {
 
 #[test]
 fn swap_is_smooth_and_never_dips() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // ir_a changed every 500 ms between two captures of one (synthetic) cab, under a 1 kHz sine
     let sr = 48000.0;
     let a = decaying(9600, 11, 900.0);
@@ -279,6 +284,7 @@ fn swap_is_smooth_and_never_dips() {
 
 #[test]
 fn no_cold_start_through_the_cab() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a 100 ms IR, then a 2 s one: once every level has crossfaded, the full convolution of the
     // whole input history
     let sr = 48000.0;
@@ -302,6 +308,7 @@ fn no_cold_start_through_the_cab() {
 
 #[test]
 fn failures_keep_playing() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let sr = 48000.0;
     let h = decaying(4800, 1, 800.0);
     let mut c = cab(sr, 1, &[(1, h.clone())], &[("ir_a", 1.0)]);
@@ -325,6 +332,7 @@ fn failures_keep_playing() {
 
 #[test]
 fn correlation_aligns_a_pair_through_the_cab() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // B = −A delayed 1.37 ms: after the onset trim and the correlation, B is A again (sign and
     // lag recovered), so a 50 / 50 blend is A itself; the cab plays exactly the prepared pair
     let sr = 48000.0;
@@ -354,6 +362,7 @@ fn correlation_aligns_a_pair_through_the_cab() {
 
 #[test]
 fn delay_b_static_and_sweep() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     // B alone (blend 100), δ, half a sample late: magnitude within 0.5 dB to 10 kHz
     let set = [("ir_a", 1.0), ("ir_b", 1.0), ("blend", 100.0), ("align", 0.0), ("normalize", 0.0), ("delay_b", 0.5 / 48.0)];
@@ -385,6 +394,7 @@ fn delay_b_static_and_sweep() {
 
 #[test]
 fn bass_keep_sum_is_flat_with_a_dirac() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let mut c = cab(sr, 1, &[(1, vec![1.0])], &[("ir_a", 1.0), ("align", 0.0), ("normalize", 0.0), ("bass_keep", 120.0)]);
     let mut imp = vec![0.0f32; 48000];
@@ -397,6 +407,7 @@ fn bass_keep_sum_is_flat_with_a_dirac() {
 
 #[test]
 fn builtin_plays_at_the_reference() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for sr in [44100.0, 48000.0, 96000.0, 192000.0] {
         let s = builtin::render(sr);
         let p = ir::weighted_power(&s.channels, sr, builtin::BAND);
@@ -412,6 +423,7 @@ fn builtin_plays_at_the_reference() {
 
 #[test]
 fn stereo_split_and_linked() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let a = decaying(2400, 1, 300.0);
     let b = decaying(2400, 2, 300.0);
@@ -441,6 +453,7 @@ fn stereo_split_and_linked() {
 
 #[test]
 fn length_and_fade_trim_without_ripple() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a 200 ms cab-like IR (the built-in's colour on a noise decay that is still at −20 dB at
     // 40 ms) cut at 40 ms with a 20 % fade: above 200 Hz its 1/12-octave magnitude never rises more
     // than 0.5 dB over the whole IR's
@@ -474,6 +487,7 @@ fn length_and_fade_trim_without_ripple() {
 
 #[test]
 fn parameter_round_trip_through_the_normalised_value() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // nih-plug's IntRange::Linear in f32, as REAPER writes (v − min) / (max − min)
     for slot in [1i32, 2, 255, 256, 32767, 32768, 65534, 65535] {
         let n = slot as f32 / 65535.0;
@@ -524,6 +538,7 @@ fn block(c: &mut Cab, h: &mut Host, jobs: &mut Vec<Job>, x: &mut [f32]) {
 
 #[test]
 fn index_slot_meter_and_background_load() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let d = tmp("idx");
     let f = d.join("cab.wav");
     ir_host::write_wav(&f, 44100, &[decaying(4000, 3, 600.0)]).unwrap();
@@ -584,6 +599,7 @@ fn index_slot_meter_and_background_load() {
 
 #[test]
 fn index_rewritten_during_loads() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let d = tmp("race");
     let f = d.join("a.wav");
     ir_host::write_wav(&f, 48000, &[decaying(3000, 8, 500.0)]).unwrap();
@@ -618,6 +634,7 @@ fn index_rewritten_during_loads() {
 
 #[test]
 fn activation_reuses_kernels_and_shared_cache() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let d = tmp("act");
     let f = d.join("a.wav");
     ir_host::write_wav(&f, 48000, &[decaying(6000, 12, 900.0)]).unwrap();
@@ -655,6 +672,7 @@ fn activation_reuses_kernels_and_shared_cache() {
 
 #[test]
 fn render_determinism_with_slots_set_before_initialize() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let d = tmp("det");
     let f = d.join("a.wav");
     ir_host::write_wav(&f, 96000, &[decaying(20000, 13, 3000.0)]).unwrap();
@@ -684,6 +702,7 @@ fn render_determinism_with_slots_set_before_initialize() {
 #[cfg(feature = "plugin")]
 #[test]
 fn no_allocation_in_process_over_50_swaps() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let d = tmp("alloc");
     let fa = d.join("a.wav");
     let fb = d.join("b.wav");
@@ -733,6 +752,7 @@ fn same_cab_groups(root: &Path) -> Vec<Vec<PathBuf>> {
 
 #[test]
 fn polarity_on_real_pairs() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let Some(root) = assets() else { return };
     let s = cab_settings(Align::Onset, Normalize::Loudness);
     let sr = 48000.0;
@@ -755,6 +775,7 @@ fn polarity_on_real_pairs() {
 
 #[test]
 fn loudness_on_the_library() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let Some(root) = assets() else { return };
     let mut files = Vec::new();
     let mut stack = vec![root.clone()];
@@ -827,6 +848,7 @@ fn loudness_on_the_library() {
 
 #[test]
 fn real_cab_through_the_engine() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // a library cab at 44.1 kHz into a 48 kHz cab: resampled, trimmed, normalised; accuracy of the
     // engine against the prepared IR, and the CPU of one and two IRs
     let Some(root) = assets() else { return };
@@ -850,6 +872,7 @@ fn real_cab_through_the_engine() {
 
 #[test]
 fn cpu_and_spikes() {
+    let _g = gfx_dsp::bypass_kit::timing();
     // 200 ms cab, 48 kHz mono, blocks of 64: mean per sample and the worst block
     let measure = |sr: f32, secs: f32, ch: usize, two: bool| {
         let len = (secs * sr) as usize;
@@ -888,5 +911,79 @@ fn cpu_and_spikes() {
     for (sr, secs, ch, two, budget) in [(48000.0, 0.2, 1, false, 1.0), (48000.0, 0.2, 1, true, 1.7), (48000.0, 2.0, 1, false, 2.0), (192000.0, 0.2, 2, true, 12.0)] {
         let (cpu, spike, spike_pct) = measure(sr, secs, ch, two);
         eprintln!("cab: CPU {secs} s IR{} {}ch {sr} Hz: {cpu:.2} % of a core (budget {budget} %); worst block (99.9 %) {spike:.1}× the mean, {spike_pct:.1} % of the period", if two { "s A+B" } else { "" }, ch);
+    }
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's cab: the built-in voicing, a low cut, bass_keep and some dry.
+    const SCENE: [(&str, f32); 4] = [("lowcut", 80.0), ("highcut", 8000.0), ("bass_keep", 60.0), ("level", -3.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Cab {
+        let mut c = Cab::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            c.set_param(k, v);
+        }
+        c.prepare(kit::SR, block, 2);
+        c
+    }
+
+    fn mk_default(block: usize) -> Cab {
+        let mut c = Cab::new();
+        c.prepare(kit::SR, block, 2);
+        c
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
+        let ms = kit::assert_bit_for_bit(&mk, &[("level", 6.0), ("lowcut", 200.0)], 10.5);
+        eprintln!("cab: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
+        kit::assert_cheap("cab", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
+        let x = kit::held_note(96000, 110.0);
+        kit::assert_switches("cab", &mk, &x, 0.02, 0.0);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 110.0);
+            kit::assert_arrival("cab", &mk_default, &SCENE, &x, &|c: &Cab| c.is_dormant(), 10.0, 100.0);
+        });
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
+fn wake_hold_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 110.0);
+    for ms in [0.0, 5.0, 10.0, 20.0] {
+        let mk = |block: usize, extra: &[(&str, f32)]| {
+            let mut c = Cab::new();
+            for &(k, v) in [("lowcut", 80.0), ("highcut", 8000.0), ("bass_keep", 60.0), ("level", -3.0)].iter().chain(extra) {
+                c.set_param(k, v);
+            }
+            c.wake_ms = ms;
+            c.prepare(kit::SR, block, 2);
+            c
+        };
+        eprintln!("wake {ms} ms: {}", kit::switches(&mk, &x, 64));
     }
 }

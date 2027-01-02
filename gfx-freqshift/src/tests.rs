@@ -81,6 +81,7 @@ fn highpass4(x: &[f32], fc: f32, sr: f32) -> Vec<f32> {
 /// +100 Hz on a 1 kHz sine lands at 1,100 Hz; −100 Hz at 900 Hz (every rate).
 #[test]
 fn direction() {
+    let _g = crate::dormant_kit::shared();
     for sr in RATES {
         for (hz, want, img) in [(100.0, 1100.0, 900.0), (-100.0, 900.0, 1100.0)] {
             let mut e = fresh(sr, 1, &[("shift", hz as f32), ("mix", 100.0)]);
@@ -97,6 +98,7 @@ fn direction() {
 /// ≤ −84 dB at 44.1 / 48 kHz (8 + 8), ≤ −88 dB at 96 / 192 kHz (10 + 10).
 #[test]
 fn image_rejection() {
+    let _g = crate::dormant_kit::shared();
     for sr in RATES {
         let mut worst = -400.0f64;
         let bound = if sr <= 50000.0 { -84.0 } else { -88.0 };
@@ -124,6 +126,7 @@ fn image_rejection() {
 /// Bass E (41.2 Hz) and B (30.9 Hz) shifted +3 Hz at 48 kHz: image ≤ −84 dB, level within 1 dB.
 #[test]
 fn low_end() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     for f in [41.2, 30.9] {
         let mut e = fresh(sr, 1, &[("shift", 3.0), ("mix", 100.0)]);
@@ -140,6 +143,7 @@ fn low_end() {
 /// shift +200 Hz: nothing between 150 and 250 Hz above −43 dBFS.
 #[test]
 fn dc_and_thump() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let mut e = fresh(sr, 1, &[("shift", 50.0), ("mix", 100.0)]);
     let y = render(&mut e, &vec![0.1f32; (4.0 * sr) as usize]);
@@ -159,6 +163,7 @@ fn dc_and_thump() {
 /// (±0.1 dB) and no click.
 #[test]
 fn through_zero() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let mut e = fresh(sr, 1, &[("shift", 0.0), ("lfo_depth", 50.0), ("rate", 2.0), ("mix", 100.0)]);
     let y = render(&mut e, &sine((3.0 * sr) as usize, 440.0, 0.5, sr));
@@ -176,6 +181,7 @@ fn through_zero() {
 /// without it. 170 Hz shifted −150 Hz: the 20 Hz result within 0.5 dB.
 #[test]
 fn zero_cut() {
+    let _g = crate::dormant_kit::shared();
     for sr in RATES {
         let mut e = fresh(sr, 1, &[("shift", -150.0), ("mix", 100.0)]);
         let y = render(&mut e, &sine((3.0 * sr) as usize, 100.0, 0.5, sr));
@@ -197,6 +203,7 @@ fn zero_cut() {
 /// shift 0, within −80 dB (the phase parks at 0).
 #[test]
 fn parked() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (3.0 * sr) as usize;
     let x = noise(n, 0.3, 5);
@@ -223,6 +230,7 @@ fn parked() {
 /// where it wraps: 44.1 and 48 kHz).
 #[test]
 fn wrap_single_pass() {
+    let _g = crate::dormant_kit::shared();
     for sr in [44100.0, 48000.0] {
         let f = 0.47 * sr as f64;
         let mut e = fresh(sr, 1, &[("shift", 2000.0), ("mix", 100.0)]);
@@ -238,6 +246,7 @@ fn wrap_single_pass() {
 /// falls below −80 dBFS within 5 s, with `zero_cut` on and off (nothing stays trapped under Nyquist).
 #[test]
 fn wrap_in_the_loop() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     for cut in [1.0, 0.0] {
         let mut e = fresh(sr, 1, &[("shift", 2000.0), ("fbk", 100.0), ("time", 3.0), ("mix", 100.0), ("zero_cut", cut)]);
@@ -255,6 +264,7 @@ fn wrap_in_the_loop() {
 /// `sideband` 0: both sidebands within 0.1 dB; −100: the mirror alone (image ≤ −80 dB).
 #[test]
 fn sideband() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let mut e = fresh(sr, 1, &[("shift", 200.0), ("mix", 100.0), ("sideband", 0.0)]);
     let y = render(&mut e, &sine((2.0 * sr) as usize, 1000.0, 0.5, sr));
@@ -272,6 +282,7 @@ fn sideband() {
 /// band from 20 Hz to 20 kHz.
 #[test]
 fn dry_match_null() {
+    let _g = crate::dormant_kit::shared();
     use realfft::RealFftPlanner;
     let sr = 48000.0;
     let n = 1 << 18;
@@ -305,6 +316,7 @@ fn dry_match_null() {
 /// `dry_match` at +4 Hz, mix 50 %, on a chord: the whole sound beats to silence (trough ≤ −40 dB).
 #[test]
 fn dry_match_beats() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (3.0 * sr) as usize;
     let x: Vec<f32> = (0..n).map(|i| [110.0, 138.6, 164.8, 220.0].iter().map(|f| 0.1 * (2.0 * PI * f * i as f64 / sr as f64).sin() as f32).sum()).collect();
@@ -323,6 +335,7 @@ fn dry_match_beats() {
 /// moved up by k · 10 Hz.
 #[test]
 fn loop_repeats() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (0.7 * sr) as usize;
     let bl = (0.02 * sr) as usize;
@@ -378,6 +391,7 @@ fn loop_repeats() {
 /// `zero_cut` on and off: output ≤ +12 dBFS, no NaN.
 #[test]
 fn stability_at_110() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let x = noise((10.0 * sr) as usize, 0.25 * 3f32.sqrt(), 13);
     let mut worst = 0.0f32;
@@ -402,6 +416,7 @@ fn stability_at_110() {
 /// below −80 dBFS within 30 s (the energy leaves by the band's ends).
 #[test]
 fn loop_drains() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     for s in [50.0, -50.0] {
         let mut e = fresh(sr, 1, &[("fbk", 100.0), ("time", 3.0), ("shift", s), ("mix", 100.0)]);
@@ -419,6 +434,7 @@ fn loop_drains() {
 /// 100 ms after `shift_r` moves away and back. −100 %: left up, right down by the same Hz.
 #[test]
 fn stereo_lock_and_opposite() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (2.0 * sr) as usize;
     let x = noise(n, 0.3, 3);
@@ -457,6 +473,7 @@ fn stereo_lock_and_opposite() {
 /// wet is undelayed.
 #[test]
 fn short_times() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (1.5 * sr) as usize;
     let mut e = fresh(sr, 1, &[("shift", 0.0), ("mix", 100.0)]);
@@ -488,6 +505,7 @@ fn short_times() {
 /// A 50 Hz-stepped sweep of `shift` 0 → 500 Hz (EXP): control-rate sidebands ≤ −80 dB.
 #[test]
 fn exp_sweep_is_clean() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = (3.0 * sr) as usize;
     let mut e = fresh(sr, 1, &[("shift", 0.0), ("mix", 100.0)]);
@@ -523,6 +541,7 @@ fn exp_sweep_is_clean() {
 /// Bypass with trails: the dry comes back at unity; without trails the wet is silenced too.
 #[test]
 fn bypass_and_trails() {
+    let _g = crate::dormant_kit::shared();
     let sr = 48000.0;
     let n = sr as usize;
     let x = noise(n, 0.3, 8);
@@ -544,4 +563,129 @@ fn bypass_and_trails() {
         e.process(&mut [c]);
     }
     assert!(peak(&z[(0.1 * sr) as usize..(0.2 * sr) as usize]) > 0.01, "no trail");
+}
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Spiral flanger down (factory): the loop at 3 ms, −0.4 Hz, 75 % feedback, a high cut; trails off
+/// (the check's case) unless asked. Loop 0 Delay.
+const SPIRAL: [(&str, f32); 7] = [("loop", 0.0), ("time", 3.0), ("shift", -0.4), ("fbk", 75.0), ("high_cut", 8000.0), ("mix", 50.0), ("trails", 0.0)];
+/// Metal detune wide: the right at −100 % (unlinked stereo), the dry matched.
+const WIDE: [(&str, f32); 6] = [("shift", 1.5), ("shift_r", -100.0), ("time", 12.0), ("mix", 40.0), ("dry_match", 1.0), ("trails", 0.0)];
+
+fn make(set: &[(&str, f32)], block: usize) -> FreqShift {
+    let mut e = FreqShift::new();
+    for &(k, v) in set {
+        e.set_param(k, v);
+    }
+    e.prepare(48000.0, block, 2);
+    e
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
+    let ev = [(4800, "shift", 3.0), (9600, "loop", 1.0), (12000, "time", 200.0)];
+    dk::bit_for_bit(make, &SPIRAL, &ev, 960, 0);
+    dk::bit_for_bit(make, &WIDE, &ev, 960, 0);
+    // trails on: dormant once the loop rang out (75 %, 3 ms: ≈ 1 s to −120 dBFS)
+    let mut t = SPIRAL.to_vec();
+    t[6].1 = 1.0;
+    dk::bit_for_bit(make, &t, &ev, 60000, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _t = dk::timing();
+    dk::cost(make, &SPIRAL);
+    dk::cost(make, &WIDE);
+}
+
+#[test]
+fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
+    // trails on: the loop rings after the bypass, then goes dormant; woken, nothing of before
+    for (time, fbk) in [(3.0, 75.0), (250.0, 30.0), (0.0, 110.0)] {
+        let x = dk::pink(24000, 0.2, 3);
+        let mut e = make(&[("time", time), ("fbk", fbk), ("mix", 100.0), ("shift", 2.0)], 128);
+        dk::render2(&mut e, &x, &x, 128, &[]);
+        e.set_param("bypass", 1.0);
+        let z = vec![0.0f32; 48000 * 6];
+        let mut at = None;
+        let mut pk = 0.0f32;
+        for (k, c) in z.chunks(128).enumerate() {
+            let (mut a, mut b) = (c.to_vec(), c.to_vec());
+            e.process(&mut [&mut a, &mut b]);
+            if k * 128 < 9600 {
+                pk = pk.max(a.iter().fold(0.0f32, |m, v| m.max(v.abs())));
+            }
+            if e.is_dormant() && at.is_none() {
+                at = Some(k * 128);
+            }
+        }
+        let ms = at.map(|k| k as f64 / 48.0);
+        eprintln!("time {time} ms, fbk {fbk} %: trail peak {pk:.3} over its first 200 ms, dormant {ms:?} ms after the bypass");
+        assert!(pk > 0.01, "no trail");
+        if fbk > 100.0 {
+            // a runaway loop is the trail itself (README §5): it never goes dormant
+            assert!(ms.is_none());
+            continue;
+        }
+        assert!(ms.is_some_and(|ms| ms < 4000.0), "{ms:?}");
+        e.set_param("bypass", 0.0);
+        let (a, _, _) = dk::render2(&mut e, &z[..24000], &z[..24000], 128, &[]);
+        assert!(a.iter().all(|v| *v == 0.0), "an old loop came back");
+    }
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
+    let x = dk::held_note(96000);
+    for set in [&SPIRAL[..], &WIDE[..], &[("shift", 4.0), ("dry_match", 1.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make, set, &x) {
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            // the shifter's oscillator restarts at phase 0 (a slow beat against the dry): against a
+            // fresh start there, within 3 dB (the loop filled under the crossfade keeps a slightly
+            // different phase for a while)
+            assert!(w.heard_fresh3_ms.is_some_and(|ms| ms <= 40.0), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _t = dk::timing();
+    let r = dk::arrival_check(make, &SPIRAL, 20.0, 3.0, FreqShift::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // the loop's time set after prepare, before the guitar: no glide of the read head
+    let mut e = make(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = SPIRAL.iter().map(|&(k, v)| (1440, k, v)).chain([(1440, "time", 300.0)]).collect();
+    dk::render2(&mut e, &x, &x, 64, &ev);
+    assert!(e.ch[0].d == e.target_samples() && e.fbk.is_settled(), "the knobs glided on arrival");
+}
+
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass thump"]
+fn wake_hold_survey() {
+    let _g = crate::dormant_kit::shared();
+    let x = dk::held_note(96000);
+    for set in [&SPIRAL[..], &WIDE[..], &[("shift", 4.0), ("dry_match", 1.0), ("trails", 0.0)][..]] {
+        for ms in [0.0, 5.0, 10.0, 20.0, 30.0] {
+            let mut s = set.to_vec();
+            s.push(("bypass", 1.0));
+            let mut e = make(&s, 64);
+            e.wake_ms = ms;
+            let (yu, _, _) = dk::render2(&mut e, &x, &x, 64, &[(48000, "bypass", 0.0)]);
+            let (ju, dcu) = dk::transition(&yu, 48000);
+            eprintln!("{set:?} hold {ms} ms: step {ju:.4}, thump {dcu:.5}");
+        }
+    }
 }

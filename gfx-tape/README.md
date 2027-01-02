@@ -114,6 +114,30 @@ static spacing 0 µm: the rated band is the aligned machine).
     during the wind-down fades the old head out in 10 ms before the spin-up; a test-only `no_mod_noise`
     switch (the modulation noise is never switched in use).
 
+**Dormant bypass** (after v0.1.0, asked by golem-rack after gfx-fuzz ran its circuit bypassed).
+- **The bypass was never the input bit for bit** (gfx-bench `bypass dormant`: NOT): it was a 3.3 ms
+  one-pole snapping at 1e-5 (38 ms), and at 1 the mix `out + (x − out) · 1` rounds (x − out + out ≠ x in
+  floating point); the whole machine, its hiss and transport kept running (2,446 ns / frame bypassed,
+  2,459 playing). Now a 10 ms linear crossfade exact at both ends; once at 1 nothing runs and the buffers
+  are left as they are: the input bit for bit 10.0 ms after the switch (`tests::dormant`, blocks 32 –
+  128, L = R and L ≠ R, model and wow moved while bypassed). Bypassed 0.1 – 0.5 ns / frame against
+  2,670 – 2,700 on. Nothing to keep ringing (D0 ≤ 40 ms, §2.8): no trails.
+- On the way to bypass the knobs hold and no dip starts; what moves lands on wake.
+- Switched on: the knobs land at once, the machine restarts from rest (lines, filters, transport and
+  noises from their seeds, Follow's envelope; the configuration applied again only if it changed), then
+  the 10 ms crossfade. Held note (110 + 220 Hz, −11 dBFS; cassette, wow 0.4, flutter 0.2, wear 30):
+  within 1 dB of the steady machine after 14 ms; step 0.0062 (steady 0.0067); below 20 Hz 0.0035 against
+  0.0023 for the switch to bypass (the 10 Hz DC block and an empty read line starting on the note; under
+  gfx-fuzz's −48 dBFS bound).
+- Arrival: while only silence (peak < −50 dBFS) came in since reset, the bypass switches at once and a
+  patch's knobs and model land at once (no 2 × `DIP_S`). A configuration's hiss calibration (0.25 s of
+  impulse response through the playback filters: 0.3 – 1 ms of work in one sample, at every model change
+  until v0.1.0) is spread over the next 250 samples, 48 a sample, the previous value playing meanwhile
+  (reset still computes it at once: renders from a reset are unchanged). Golem's arrival (−90 … −60
+  dBFS floor or DC, the scene, a note): bypassed, dormant within the first block; on, worst block
+  ≤ 737 µs at 128 (steady 184 µs: the one restart); a −40 dBFS floor is heard: dormant after the
+  crossfade (10.7 – 12 ms).
+
 **Left for the owner.** Voicing by ear (c(bias), the drive-boost table, MOL per model, hiss and
 mechanical spectra, crackle levels, all [I]); reference recordings per model; **the IEC 386 / AES6
 weighting table against AES6-2008 before `wf_out` is trusted**; the CPU (accept ≈ 1.0 – 1.4 µs, or 4×);

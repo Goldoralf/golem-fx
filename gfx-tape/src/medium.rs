@@ -584,6 +584,7 @@ mod tests {
 
     #[test]
     fn compander_inverts() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let fs = 48000.0;
         let mut c = Compander::new();
         c.prepare(fs);
@@ -604,6 +605,7 @@ mod tests {
 
     #[test]
     fn follow_falls_at_120_db_per_s() {
+        let _g = gfx_dsp::bypass_kit::shared();
         let fs = 48000.0;
         let mut l = NoiseLaw::new();
         l.prepare(fs);

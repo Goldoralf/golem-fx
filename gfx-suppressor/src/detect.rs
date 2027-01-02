@@ -350,6 +350,26 @@ impl Grid {
         self.suspects.clear();
     }
 
+    /// One sample into the window only (dormant bypass): no frame is due; [`Grid::rewake`] then
+    /// analyses this history at once.
+    #[inline]
+    pub fn feed(&mut self, x: f32) {
+        self.ring[self.pos] = x;
+        self.pos = if self.pos + 1 == self.cfg.n { 0 } else { self.pos + 1 };
+        self.filled = (self.filled + 1).min(self.cfg.n);
+    }
+
+    /// After a dormant bypass: the window (fed meanwhile) is kept, what was read from frames is
+    /// forgotten (spectra, candidates, tracks), and a frame is due at the next sample.
+    pub fn rewake(&mut self) {
+        self.since = self.cfg.hop - 1;
+        self.ldb.iter_mut().for_each(|x| *x = -200.0);
+        self.has_prev = false;
+        self.cands.clear();
+        self.tracks = [Track::default(); MAX_TRACKS];
+        self.suspects.clear();
+    }
+
     /// One sample of the grid's stream; true when a frame is due (call [`Grid::frame`]).
     #[inline]
     pub fn push(&mut self, x: f32) -> bool {

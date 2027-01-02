@@ -79,6 +79,7 @@ fn pluck(out: &mut [f32], at: usize, f0: f32, amp: f32, tau_s: f32, sr: f32) {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = crate::dormant_kit::shared();
     for (name, set) in [
         ("defaults", vec![]),
         ("live 0 (no grains)", vec![("live", 0.0)]),
@@ -143,6 +144,7 @@ const UNITY: [(&str, f32); 7] = [("spray", 0.0), ("regular", 100.0), ("shape", 1
 /// Unity (README §5): a regular Hann stream at ratio 1 is the input delayed by pos · L, to −120 dB.
 #[test]
 fn unity_regular_hann_nulls_the_delayed_input() {
+    let _g = crate::dormant_kit::shared();
     for grains in [2.0f32, 8.0, 64.0] {
         for ch in [1usize, 2] {
             let mut set = UNITY.to_vec();
@@ -163,6 +165,7 @@ fn unity_regular_hann_nulls_the_delayed_input() {
 /// Unity with Poisson onsets: the long-term level within 0.5 dB.
 #[test]
 fn unity_poisson_long_term_level() {
+    let _g = crate::dormant_kit::shared();
     for grains in [2.0f32, 8.0, 64.0] {
         let mut set = UNITY.to_vec();
         set.push(("grains", grains));
@@ -181,6 +184,7 @@ fn unity_poisson_long_term_level() {
 /// window and source.
 #[test]
 fn level_follows_the_source() {
+    let _g = crate::dormant_kit::shared();
     let n = SR as usize * 12;
     let harm = |f0: f32, k_max: usize| {
         let mut v = vec![0.0f32; n];
@@ -214,6 +218,7 @@ fn level_follows_the_source() {
 /// Determinism: two renders, and every host block size, null exactly.
 #[test]
 fn deterministic_and_block_size_independent() {
+    let _g = crate::dormant_kit::shared();
     let set = [("pitch_rand", 12.0), ("glide", 5.0), ("feedback", 40.0), ("spray", 30.0), ("reverse", 30.0)];
     let x = pink(SR as usize * 3, 0.2, 5);
     let mut a = make(&set, SR, 2);
@@ -241,6 +246,7 @@ fn deterministic_and_block_size_independent() {
 /// onsets do not move).
 #[test]
 fn seed_and_variate_order() {
+    let _g = crate::dormant_kit::shared();
     let x = pink(SR as usize * 4, 0.2, 5);
     let mut a = make(&[("kill_dry", 1.0), ("mix", 100.0), ("spray", 30.0)], SR, 1);
     let mut b = make(&[("kill_dry", 1.0), ("mix", 100.0), ("spray", 30.0), ("seed", 1.0)], SR, 1);
@@ -270,6 +276,7 @@ fn seed_and_variate_order() {
 /// the wet; the 1 / 1 layout runs.
 #[test]
 fn stereo_image() {
+    let _g = crate::dormant_kit::shared();
     let x = pink(SR as usize * 4, 0.2, 3);
     let mut g = make(&[("spread", 0.0), ("pitch_rand", 7.0), ("spray", 20.0)], SR, 2);
     let (l, r) = run2(&mut g, &x, &x, 512);
@@ -296,6 +303,7 @@ fn stereo_image() {
 /// Live level 0 %: the output is the dry, bit-exact, until `freeze`; the hold then comes in.
 #[test]
 fn live_zero_is_dry_until_freeze() {
+    let _g = crate::dormant_kit::shared();
     let n = SR as usize * 4;
     let mut x = vec![0.0f32; n];
     strum(&mut x, 1000, 110.0, 0.2, SR);
@@ -322,6 +330,7 @@ fn live_zero_is_dry_until_freeze() {
 /// Release (README §5): the hold layer falls 60 dB in `decay` (± 10 %).
 #[test]
 fn release_is_t60() {
+    let _g = crate::dormant_kit::shared();
     for decay in [1.0f32, 3.0] {
         let x = pink(SR as usize * 2, 0.2, 13);
         let mut g = make(&[("live", 0.0), ("kill_dry", 1.0), ("mix", 100.0), ("decay", decay), ("size", 100.0), ("grains", 12.0), ("spray", 50.0)], SR, 1);
@@ -352,6 +361,7 @@ fn release_is_t60() {
 /// another a fifth away: no attack in the held output, and nothing of the earlier chord.
 #[test]
 fn freeze_capture_skips_the_pick_and_the_previous_chord() {
+    let _g = crate::dormant_kit::shared();
     // the first chord (A2), damped when the second (E3) is played
     let hold = |press: f32| -> (Vec<f32>, (f64, f64)) {
         let n = SR as usize * 4;
@@ -410,6 +420,7 @@ fn freeze_capture_skips_the_pick_and_the_previous_chord() {
 /// autocorrelation peak > 0.3 from 50 ms to 10 s; the level stays within ±1.5 dB.
 #[test]
 fn freeze_is_a_field_not_a_loop() {
+    let _g = crate::dormant_kit::shared();
     let n = SR as usize * 3;
     let mut x = vec![0.0f32; n];
     // a sustained chord (strings ringing with τ = 4 s)
@@ -456,6 +467,7 @@ fn freeze_is_a_field_not_a_loop() {
 /// piled on the edges (no histogram bin above twice the mean).
 #[test]
 fn positions_are_reflected_not_clamped() {
+    let _g = crate::dormant_kit::shared();
     for pos in [0.0f32, 1.0] {
         let x = pink(SR as usize * 3, 0.2, 1);
         let mut g = make(&[("pos", pos), ("spray", 100.0), ("live", 0.0), ("size", 60.0), ("grains", 16.0)], SR, 1);
@@ -485,6 +497,7 @@ fn positions_are_reflected_not_clamped() {
 /// reads HOLD.
 #[test]
 fn copy_on_freeze_is_exact() {
+    let _g = crate::dormant_kit::shared();
     let x = pink(SR as usize * 12, 0.2, 2);
     let mut g = make(&[("length", 10000.0), ("live", 0.0)], SR, 2);
     run2(&mut g, &x, &x, 512);
@@ -511,6 +524,7 @@ fn copy_on_freeze_is_exact() {
 /// each layer capped at 48 while two sound; < 0.1 % of grains dropped.
 #[test]
 fn hold_again_and_the_pool() {
+    let _g = crate::dormant_kit::shared();
     let x = pink(SR as usize * 4, 0.2, 4);
     let mut g = make(&[("grains", 64.0), ("decay", 10.0), ("live", 100.0), ("size", 120.0)], SR, 1);
     run(&mut g, &x, 256);
@@ -549,6 +563,7 @@ fn hold_again_and_the_pool() {
 /// +6 dBFS), with no DC and no NaN; 90 % at 0 st decays once the input stops.
 #[test]
 fn feedback_is_bounded_and_decays() {
+    let _g = crate::dormant_kit::shared();
     let x = pink(SR as usize * 60, 0.25 / 3.0, 6);
     let x: Vec<f32> = noise(x.len(), 0.25 * 3f32.sqrt(), 6);
     let mut g = make(&[("feedback", 100.0), ("pitch", 12.0), ("kill_dry", 1.0), ("mix", 100.0)], SR, 1);
@@ -571,6 +586,7 @@ fn feedback_is_bounded_and_decays() {
 /// tempo → 120 BPM.
 #[test]
 fn rhythm_locks_to_the_host_grid() {
+    let _g = crate::dormant_kit::shared();
     for bpm in [120.0f64, 97.0] {
         let mut g = make(&[("mode", 1.0), ("sync", 10.0), ("grains", 1.0), ("spray", 0.0)], SR, 1);
         let x = pink(SR as usize * 8, 0.2, 3);
@@ -606,6 +622,7 @@ fn rhythm_locks_to_the_host_grid() {
 /// Strum (README §5): grains start 5 ms before each onset; with `grains` 1 only the last one.
 #[test]
 fn strum_takes_the_recent_onsets() {
+    let _g = crate::dormant_kit::shared();
     let n = SR as usize * 4;
     let mut x = vec![0.0f32; n];
     let at = [SR as usize, (1.6 * SR) as usize, (2.2 * SR) as usize];
@@ -636,6 +653,7 @@ fn strum_takes_the_recent_onsets() {
 /// of L + the pre-roll); in a hold the wrap is an equal-power crossfade, no dip > 1 dB.
 #[test]
 fn phrase_seams() {
+    let _g = crate::dormant_kit::shared();
     let x = pink(SR as usize * 6, 0.2, 8);
     let mut g = make(&[("mode", 3.0), ("grains", 8.0), ("length", 1000.0), ("spray", 0.0), ("kill_dry", 1.0), ("mix", 100.0), ("spread", 0.0)], SR, 1);
     let y = run(&mut g, &x, 512);
@@ -676,6 +694,7 @@ fn phrase_seams() {
 /// 20 ms.
 #[test]
 fn trails() {
+    let _g = crate::dormant_kit::shared();
     for trails in [1.0f32, 0.0] {
         let x = pink(SR as usize * 2, 0.2, 2);
         let mut g = make(&[("trails", trails), ("kill_dry", 1.0), ("mix", 100.0), ("pos", 0.05)], SR, 1);
@@ -694,6 +713,7 @@ fn trails() {
 /// Rate independence: grain lengths and onsets equal in ms (± 1 sample) at every rate.
 #[test]
 fn rate_independence() {
+    let _g = crate::dormant_kit::shared();
     for sr in [44100.0f32, 48000.0, 96000.0, 192000.0] {
         let mut g = make(&[("regular", 100.0), ("spray", 0.0)], sr, 1);
         run(&mut g, &pink(sr as usize, 0.2, 1), 512);
@@ -707,6 +727,7 @@ fn rate_independence() {
 /// broadband burst above −60 dB re the signal.
 #[test]
 fn knob_moves_do_not_click() {
+    let _g = crate::dormant_kit::shared();
     let n = SR as usize * 6;
     let x = sine(n, 440.0, 0.4, SR);
     let mut g = make(&[("kill_dry", 1.0), ("mix", 100.0), ("spray", 20.0), ("grains", 8.0)], SR, 1);
@@ -733,6 +754,7 @@ fn knob_moves_do_not_click() {
 /// sample jumps stay those of a band-limited signal).
 #[test]
 fn glide_has_no_bursts() {
+    let _g = crate::dormant_kit::shared();
     let x = sine(SR as usize * 4, 300.0, 0.3, SR);
     for glide in [12.0f32, 24.0, -24.0] {
         let mut g = make(&[("glide", glide), ("kill_dry", 1.0), ("mix", 100.0), ("grains", 4.0), ("regular", 100.0), ("spray", 0.0), ("size", 300.0)], SR, 1);
@@ -747,3 +769,99 @@ fn glide_has_no_bursts() {
     }
 }
 
+
+// ---- dormant bypass and golem's arrival of a patch (golem-rack, 2027-01-01; gfx-fuzz the reference)
+
+use crate::dormant_kit as dk;
+
+/// Granular delay: feedback, a high cut, regular grains (the factory preset), trails off (the check's
+/// case) unless asked.
+const GDELAY: [(&str, f32); 9] = [("pos", 0.4), ("size", 80.0), ("grains", 4.0), ("regular", 100.0), ("spray", 0.0), ("feedback", 40.0), ("high_cut", 6000.0), ("mix", 35.0), ("trails", 0.0)];
+
+fn make_dk(set: &[(&str, f32)], block: usize) -> Grains {
+    let mut g = Grains::new();
+    for &(k, v) in set {
+        g.set_param(k, v);
+    }
+    g.prepare(48000.0, block, 2);
+    g
+}
+
+#[test]
+fn bypassed_output_is_the_input_bit_for_bit() {
+    let _g = crate::dormant_kit::shared();
+    // loaded bypassed, knobs and the mode moved while bypassed; switched while playing (trails off:
+    // the wet's 20 ms fade)
+    let ev = [(4800, "mode", 1.0), (9600, "size", 400.0), (12000, "freeze", 1.0)];
+    dk::bit_for_bit(make_dk, &GDELAY, &ev, (0.02 * 48000.0) as usize, 0);
+    // trails on, a short cloud: dormant once the voices end and the wet stays under −120 dBFS (10 ms)
+    let mut t = GDELAY.to_vec();
+    t[5].1 = 0.0;
+    t[8].1 = 1.0;
+    dk::bit_for_bit(make_dk, &t, &ev, (0.15 * 48000.0) as usize, 0);
+}
+
+#[test]
+fn bypassed_costs_nothing() {
+    let _t = dk::timing();
+    dk::cost(make_dk, &GDELAY);
+    let mut t = GDELAY.to_vec();
+    t[8].1 = 1.0;
+    dk::cost(make_dk, &t);
+}
+
+#[test]
+fn trails_then_dormant() {
+    let _g = crate::dormant_kit::shared();
+    // trails on, feedback 40 %: the cloud and its regenerations ring out, then dormant (nothing runs)
+    let x = pink(48000, 0.2, 3);
+    let mut set = GDELAY.to_vec();
+    set[8].1 = 1.0;
+    let mut g = make_dk(&set, 128);
+    run2(&mut g, &x, &x, 128);
+    g.set_param("bypass", 1.0);
+    let z = vec![0.0f32; 48000 * 4];
+    let mut at = None;
+    for (k, c) in z.chunks(128).enumerate() {
+        let (mut a, mut b) = (c.to_vec(), c.to_vec());
+        g.process(&mut [&mut a, &mut b]);
+        if g.is_dormant() && at.is_none() {
+            at = Some(k * 128);
+        }
+    }
+    let ms = at.map(|k| k as f64 / 48.0);
+    eprintln!("trails, feedback 40 %: dormant {ms:?} ms after the bypass");
+    assert!(ms.is_some_and(|ms| ms < 3000.0), "{ms:?}");
+    // woken: from rest, nothing of before the bypass comes back
+    g.set_param("bypass", 0.0);
+    let (a, _) = run2(&mut g, &z[..48000], &z[..48000], 128);
+    assert!(a.iter().all(|v| *v == 0.0), "an old cloud came back");
+}
+
+#[test]
+fn unbypass_and_bypass_on_a_held_note() {
+    let _g = crate::dormant_kit::shared();
+    let x = dk::held_note(96000);
+    for set in [&GDELAY[..], &[("trails", 0.0)][..]] {
+        eprintln!("{set:?}");
+        for w in dk::wake(make_dk, set, &x) {
+            // from rest: an empty recording under the 10 ms crossfade and the wet's 20 ms fade-in
+            assert!(w.step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+            assert!(w.thump <= 1.05 * w.bypass_thump.max(2.0 * w.thump_steady) + 1e-4, "{w:?}");
+            assert!(w.bypass_step <= 1.2 * w.step_steady.max(0.02), "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn arrival_in_a_chain() {
+    let _t = dk::timing();
+    let r = dk::arrival_check(make_dk, &GDELAY, 20.0, 3.0, Grains::is_dormant);
+    eprintln!("worst on-block / steady median: {r:.2}");
+    // knobs set after prepare, before the guitar: at once
+    let mut g = make_dk(&[], 64);
+    let x = dk::pink(4800, 1e-4, 5);
+    let ev: Vec<(usize, &str, f32)> = GDELAY.iter().map(|&(k, v)| (1440, k, v)).collect();
+    dk::render2(&mut g, &x, &x, 64, &ev);
+    assert!(g.mix.is_settled() && g.fb.is_settled(), "the knobs glided on arrival");
+}

@@ -587,7 +587,33 @@ pub struct DynEq {
     bypass: LinearRamp,
     meters: Meters,
     blk: Meters,
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: bands, readers and detectors restart from rest on
+    /// the current settings.
+    dormant: bool,
+    /// Something other than silence came in (main or key) since the last rest: until then what a patch
+    /// sets lands at once (no glide, no shape crossfade, no detector warm-up).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Samples the wake holds the bypass on the input while the bands' readers and gains, restarted
+    /// from rest, catch up with the signal (see [`WAKE_MS`]).
+    wake_hold: usize,
+    /// The wake's unheard warm-up (ms). Public for the survey test.
+    #[doc(hidden)]
+    pub wake_ms: f32,
 }
+
+/// The wake's unheard warm-up (ms). Surveyed (`wake_survey`, held 110 Hz note, the dynamic cuts
+/// acting): 0 ms overshoots the steady peak by 17 % and thumps 1.9 × the switch to bypass below 20 Hz
+/// (the cuts attack from nothing under the fade); 10 ms 1.15 ×, 15 ms 0.8 ×, 20 ms 0.9 ×; heard within
+/// 1 dB after 30 ms from 0 to 20 ms, 36 ms at 30.
+const WAKE_MS: f32 = 15.0;
+
+/// Below this peak the input and the key count as silence (−50 dBFS): the floor of what sits before
+/// the pedal (a NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 
 impl Default for DynEq {
     fn default() -> Self {
@@ -640,9 +666,118 @@ impl DynEq {
             bypass: LinearRamp::new(LISTEN_FADE_MS, 0.0),
             meters: Meters::default(),
             blk: Meters::default(),
+            dormant: false,
+            heard: false,
+            virgin: true,
+            dirty: false,
+            wake_hold: 0,
+            wake_ms: WAKE_MS,
         };
         e.prepare(48000.0, 512, 1);
         e
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// From rest on the current settings, as `reset`, the bypass keeping its fade and the silence so
+    /// far remembered (the wake, a patch landing before any signal).
+    fn restart(&mut self) {
+        let (bv, virgin) = (self.bypass.value(), self.virgin);
+        self.rest(true);
+        self.bypass.set_immediate(bv);
+        self.bypass.set_target(if self.v[p::BYPASS] >= 0.5 { 1.0 } else { 0.0 });
+        self.virgin = virgin;
+    }
+
+    /// `reset`, or from rest keeping the bands' designs where their frequency did not move
+    /// (`keep_plans`: the wake, a patch before any signal; a new plan is the costly part).
+    fn rest(&mut self, keep_plans: bool) {
+        let v = self.v;
+        let sr = self.sr as f64;
+        self.tick_pos = 0;
+        self.ticks = 0;
+        self.clock = 0;
+        for b in 0..BANDS {
+            let shape_p = (v[p::shape(b)].round().max(0.0) as usize).min(3);
+            let band = &mut self.bands[b];
+            band.on = shape_p != OFF;
+            if band.on {
+                band.shape = shape_p;
+            }
+            band.sc = (v[p::sc(b)].round().max(0.0) as usize).min(3);
+            band.fade_left = 0;
+            band.sc_left = 0;
+            band.warm = 0;
+            let g0 = if band.on { v[p::gain(b)] } else { 0.0 };
+            band.gain_s.settle(g0);
+            band.gain_s.reset();
+            let lf = (v[p::freq(b)] as f64).min(TOP * sr).max(20.0).log2() as f32;
+            band.freq_s.settle(lf);
+            band.freq_s.reset();
+            band.q_s.set_immediate(v[p::q(b)]);
+            band.thresh_s.set_immediate(v[p::thresh(b)]);
+            band.ratio_s.set_immediate(v[p::ratio(b)]);
+            band.range_s.set_immediate(v[p::range(b)]);
+            band.att_s.set_immediate(v[p::attack(b)]);
+            band.rel_s.set_immediate(v[p::release(b)]);
+            band.f = 2f64.powf(lf as f64).clamp(20.0, TOP * sr);
+            band.q = effective_q(band.shape, v[p::q(b)] as f64);
+            if !keep_plans {
+                band.plan_f = f64::NAN;
+            }
+            for c in band.ch.iter_mut() {
+                c.svf.reset();
+                c.alt.reset();
+                c.det.reset();
+                c.rd.reset();
+                c.g = 0.0;
+                c.level = -200.0;
+                c.hold = -200.0;
+            }
+            self.retune(b);
+            let mut g = g0 as f64;
+            if g.abs() < REST_DB {
+                g = 0.0;
+            }
+            let k = self.coefs(b, g);
+            for c in 0..2 {
+                self.apply(b, c, k, g, true);
+                self.bands[b].ch[c].pass = g == 0.0;
+            }
+        }
+        for r in self.fb.iter_mut().chain(self.kfb.iter_mut()) {
+            r.reset();
+        }
+        self.fb_ref = [-200.0; 2];
+        self.kfb_ref = [-200.0; 2];
+        self.amount.settle(v[p::AMOUNT]);
+        self.amount.reset();
+        self.sens.settle(v[p::SENS]);
+        self.sens.reset();
+        self.time.set_immediate(v[p::TIME]);
+        self.knee.set_immediate(v[p::KNEE]);
+        self.guard.set_immediate(v[p::GUARD]);
+        self.link.set_immediate(v[p::LINK]);
+        self.level.settle(v[p::LEVEL]);
+        self.level.reset();
+        self.level_cache = (v[p::LEVEL], gain(v[p::LEVEL] as f64));
+        let a = v[p::AUDITION].round().max(0.0) as usize;
+        if a > 0 {
+            self.aud_band = (a - 1).min(BANDS - 1);
+        }
+        self.audition.set_immediate(if a > 0 { 1.0 } else { 0.0 });
+        self.delta.set_immediate(if v[p::DELTA] >= 0.5 { 1.0 } else { 0.0 });
+        self.bypass.set_immediate(if v[p::BYPASS] >= 0.5 { 1.0 } else { 0.0 });
+        self.meters = Meters::default();
+        self.blk = Meters::default();
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
+        self.wake_hold = 0;
     }
 
     /// The meters over the last processed block.
@@ -992,88 +1127,17 @@ impl Effect for DynEq {
     }
 
     fn reset(&mut self) {
-        let v = self.v;
-        let sr = self.sr as f64;
-        self.tick_pos = 0;
-        self.ticks = 0;
-        self.clock = 0;
-        for b in 0..BANDS {
-            let shape_p = (v[p::shape(b)].round().max(0.0) as usize).min(3);
-            let band = &mut self.bands[b];
-            band.on = shape_p != OFF;
-            if band.on {
-                band.shape = shape_p;
-            }
-            band.sc = (v[p::sc(b)].round().max(0.0) as usize).min(3);
-            band.fade_left = 0;
-            band.sc_left = 0;
-            band.warm = 0;
-            let g0 = if band.on { v[p::gain(b)] } else { 0.0 };
-            band.gain_s.settle(g0);
-            band.gain_s.reset();
-            let lf = (v[p::freq(b)] as f64).min(TOP * sr).max(20.0).log2() as f32;
-            band.freq_s.settle(lf);
-            band.freq_s.reset();
-            band.q_s.set_immediate(v[p::q(b)]);
-            band.thresh_s.set_immediate(v[p::thresh(b)]);
-            band.ratio_s.set_immediate(v[p::ratio(b)]);
-            band.range_s.set_immediate(v[p::range(b)]);
-            band.att_s.set_immediate(v[p::attack(b)]);
-            band.rel_s.set_immediate(v[p::release(b)]);
-            band.f = 2f64.powf(lf as f64).clamp(20.0, TOP * sr);
-            band.q = effective_q(band.shape, v[p::q(b)] as f64);
-            band.plan_f = f64::NAN;
-            for c in band.ch.iter_mut() {
-                c.svf.reset();
-                c.alt.reset();
-                c.det.reset();
-                c.rd.reset();
-                c.g = 0.0;
-                c.level = -200.0;
-                c.hold = -200.0;
-            }
-            self.retune(b);
-            let mut g = g0 as f64;
-            if g.abs() < REST_DB {
-                g = 0.0;
-            }
-            let k = self.coefs(b, g);
-            for c in 0..2 {
-                self.apply(b, c, k, g, true);
-                self.bands[b].ch[c].pass = g == 0.0;
-            }
-        }
-        for r in self.fb.iter_mut().chain(self.kfb.iter_mut()) {
-            r.reset();
-        }
-        self.fb_ref = [-200.0; 2];
-        self.kfb_ref = [-200.0; 2];
-        self.amount.settle(v[p::AMOUNT]);
-        self.amount.reset();
-        self.sens.settle(v[p::SENS]);
-        self.sens.reset();
-        self.time.set_immediate(v[p::TIME]);
-        self.knee.set_immediate(v[p::KNEE]);
-        self.guard.set_immediate(v[p::GUARD]);
-        self.link.set_immediate(v[p::LINK]);
-        self.level.settle(v[p::LEVEL]);
-        self.level.reset();
-        self.level_cache = (v[p::LEVEL], gain(v[p::LEVEL] as f64));
-        let a = v[p::AUDITION].round().max(0.0) as usize;
-        if a > 0 {
-            self.aud_band = (a - 1).min(BANDS - 1);
-        }
-        self.audition.set_immediate(if a > 0 { 1.0 } else { 0.0 });
-        self.delta.set_immediate(if v[p::DELTA] >= 0.5 { 1.0 } else { 0.0 });
-        self.bypass.set_immediate(if v[p::BYPASS] >= 0.5 { 1.0 } else { 0.0 });
-        self.meters = Meters::default();
-        self.blk = Meters::default();
+        self.rest(false);
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
         if let Some(i) = PARAMS.iter().position(|p| p.id == id) {
             let pi = &PARAMS[i];
-            self.v[i] = value.clamp(pi.min, pi.max);
+            let x = value.clamp(pi.min, pi.max);
+            if x != self.v[i] {
+                self.v[i] = x;
+                self.dirty = true;
+            }
         }
     }
 
@@ -1098,6 +1162,25 @@ impl Effect for DynEq {
         let key = key.filter(|k| !k.is_empty() && k[0].len() >= n);
         let has_key = key.is_some();
         let nk = key.map_or(0, |k| k.len());
+        let bypassed = self.v[p::BYPASS] >= 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| {
+            b[..nch].iter().all(|c| c[from..].iter().all(|x| x.abs() < QUIET)) && key.is_none_or(|k| k.iter().all(|c| c[from..n].iter().all(|x| x.abs() < QUIET)))
+        };
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if bypassed {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, everything restarts from rest; the
+            // bypass fades 1 → 0 (10 ms) after the unheard warm-up
+            self.restart();
+            self.wake_hold = (self.wake_ms * 0.001 * self.sr).round() as usize;
+        }
+        if !self.heard && self.dirty {
+            // nothing heard yet: a patch lands at once
+            self.restart();
+        }
         let v = self.v;
         if self.level.target() != v[p::LEVEL] {
             self.level.set_target(v[p::LEVEL], self.clock);
@@ -1115,6 +1198,29 @@ impl Effect for DynEq {
         let fade_len = self.shape_fade as f32;
         let aud_band = self.aud_band;
         for i in 0..n {
+            if self.virgin {
+                self.bypass.settle();
+            }
+            // ---- the bypass settled: dormant from this sample on (block-size independent)
+            if bypassed && self.bypass.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, i);
+                self.meters = Meters::default();
+                return;
+            }
+            if !self.heard || self.virgin {
+                let mut pk = 0.0f32;
+                for c in 0..nch {
+                    pk = pk.max(buffers[c][i].abs());
+                }
+                if let Some(k) = key {
+                    for c in k {
+                        pk = pk.max(c[i].abs());
+                    }
+                }
+                self.heard = self.heard || pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+            }
             if self.tick_pos == 0 {
                 self.control(nch, has_key);
             }
@@ -1130,7 +1236,12 @@ impl Effect for DynEq {
             let level = self.level_cache.1;
             let ag = ramp_shape(&mut self.audition);
             let dl = ramp_shape(&mut self.delta);
-            let bp = ramp_shape(&mut self.bypass);
+            let bp = if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+                1.0
+            } else {
+                ramp_shape(&mut self.bypass)
+            };
             for c in 0..nch {
                 let x = buffers[c][i];
                 let xd = x as f64;

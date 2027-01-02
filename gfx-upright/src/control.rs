@@ -263,6 +263,9 @@ pub struct Control {
     // slap
     slap: Slap,
     pub slap_amount: f32,
+    /// Samples left in which the detectors run but their events are swallowed and the attack share
+    /// reads 0 (leaving the dormant bypass on a note already sounding: it is not a new pick).
+    pub mute: u32,
 }
 
 impl Default for Control {
@@ -331,6 +334,7 @@ impl Default for Control {
             yin_clarity: 0.0,
             slap: Slap::default(),
             slap_amount: 0.0,
+            mute: 0,
         }
     }
 }
@@ -403,6 +407,7 @@ impl Control {
     }
 
     pub fn reset(&mut self) {
+        self.mute = 0;
         self.level.reset();
         self.note_db = -120.0;
         self.phrase_db = -120.0;
@@ -552,6 +557,14 @@ impl Control {
                 self.since_conf = u64::MAX;
                 self.gap_period = 0;
             }
+        }
+        if self.mute > 0 {
+            // the note was already sounding: what the restarted detectors take for its onset is none
+            self.mute -= 1;
+            self.att_share = 0.0;
+            picked = false;
+            jumped = false;
+            flux = false;
         }
         // events
         self.holdoff = self.holdoff.saturating_sub(1);

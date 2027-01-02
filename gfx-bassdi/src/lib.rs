@@ -157,6 +157,10 @@ struct ChanOut {
     mix: f32,
 }
 
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal (a
+/// NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
+
 pub struct BassDi {
     sr: f32,
     nch: usize,
@@ -206,6 +210,15 @@ pub struct BassDi {
     /// Tests only: no loudness compensation (to measure the tables).
     #[doc(hidden)]
     pub raw_loudness: bool,
+    /// Bypassed and settled: nothing runs, the buffers are left as they are (output = input bit for
+    /// bit). Left when the bypass is switched off: the DI restarts from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in since the last rest: until then what a patch sets lands
+    /// at once (no glide, no model or cab crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
 }
 
 impl BassDi {
@@ -261,6 +274,10 @@ impl BassDi {
             ctl: [ctl; 2],
             ctl_key: [[f32::NAN; 6]; 2],
             raw_loudness: false,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            dirty: false,
         }
     }
 
@@ -396,6 +413,82 @@ impl BassDi {
         }
     }
 
+    /// Every smoother and ramp onto its target (not the bypass).
+    fn settle_knobs(&mut self) {
+        for e in self.exp.iter_mut() {
+            let t = e.target();
+            e.settle(t);
+        }
+        for s in self.one_poles() {
+            s.settle();
+        }
+        let b = self.byp.value();
+        for r in self.ramps() {
+            r.settle();
+        }
+        self.byp.set_immediate(b);
+        let t = if self.values[p::BYPASS] >= 0.5 { 1.0 } else { 0.0 };
+        self.byp.set_target(t);
+    }
+
+    /// From rest on the current settings: engines, cabs, splits, EQ and compressor (reset, leaving the
+    /// dormant bypass, a patch landing before any signal).
+    fn restart(&mut self) {
+        self.model_fade.set_immediate(1.0);
+        self.cab_fade.set_immediate(1.0);
+        self.fading = false;
+        self.cab_fading = false;
+        let l = self.low_note();
+        let (m, cm) = (self.model(), self.cab_model());
+        let sr = self.sr as f64;
+        for e in self.engines.iter_mut().flatten() {
+            e.set_model(m, l);
+            e.reset();
+        }
+        for c in self.cabs.iter_mut().flatten() {
+            c.set(cm, l as f64, sr, 0);
+            c.reset();
+        }
+        self.cab_note = l as f64;
+        self.active = 0;
+        self.cab_active = 0;
+        self.keep_f = self.ln_keep.value().exp();
+        self.keep_idle = true;
+        self.keep_lo.set_freq_now(self.ln_keep.value().exp());
+        self.keep_lo.reset();
+        for s in self.keep_hi.iter_mut() {
+            s.set_freq_now(self.ln_keep.value().exp());
+            s.reset();
+        }
+        for s in self.sub.iter_mut() {
+            s.set(SvfMode::HighPass, (SUBSONIC * l as f64) as f32, std::f32::consts::FRAC_1_SQRT_2, 0.0, self.sr);
+            s.reset();
+        }
+        self.sub_note = l;
+        self.eq_dirty = true;
+        for e in self.eq.iter_mut() {
+            *e = Eq::default();
+        }
+        // the compressor starts settled on its settings
+        let c = self.comp_amt.value();
+        let ch = self.values[p::COMP_CHAR] as u32;
+        self.comp.set(comp_settings(c / 100.0, comp_character(ch)));
+        self.comp.reset();
+        self.comp_on = false;
+        self.comp_set = None;
+        self.gr = 0.0;
+        self.ctl_key = [[f32::NAN; 6]; 2];
+        self.control();
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
     fn set_index(&mut self, i: usize, v: f32) {
         let pi = PARAMS[i];
         let v = v.clamp(pi.min, pi.max);
@@ -411,6 +504,7 @@ impl BassDi {
             _ => v,
         };
         self.values[i] = v;
+        self.dirty = true;
         if let Some(k) = EXP_IDS.iter().position(|&e| e == i) {
             self.exp[k].set_target(v, self.clock);
             return;
@@ -524,51 +618,8 @@ impl Effect for BassDi {
         for r in self.ramps() {
             r.settle();
         }
-        self.model_fade.set_immediate(1.0);
-        self.cab_fade.set_immediate(1.0);
-        self.fading = false;
-        self.cab_fading = false;
-        let l = self.low_note();
-        let (m, cm) = (self.model(), self.cab_model());
-        let sr = self.sr as f64;
-        for e in self.engines.iter_mut().flatten() {
-            e.set_model(m, l);
-            e.reset();
-        }
-        for c in self.cabs.iter_mut().flatten() {
-            c.set(cm, l as f64, sr, 0);
-            c.reset();
-        }
-        self.cab_note = l as f64;
-        self.active = 0;
-        self.cab_active = 0;
-        self.keep_f = self.ln_keep.value().exp();
-        self.keep_idle = true;
-        self.keep_lo.set_freq_now(self.ln_keep.value().exp());
-        self.keep_lo.reset();
-        for s in self.keep_hi.iter_mut() {
-            s.set_freq_now(self.ln_keep.value().exp());
-            s.reset();
-        }
-        for s in self.sub.iter_mut() {
-            s.set(SvfMode::HighPass, (SUBSONIC * l as f64) as f32, std::f32::consts::FRAC_1_SQRT_2, 0.0, self.sr);
-            s.reset();
-        }
-        self.sub_note = l;
-        self.eq_dirty = true;
-        for e in self.eq.iter_mut() {
-            *e = Eq::default();
-        }
-        // the compressor starts settled on its settings
-        let c = self.comp_amt.value();
-        let ch = self.values[p::COMP_CHAR] as u32;
-        self.comp.set(comp_settings(c / 100.0, comp_character(ch)));
-        self.comp.reset();
-        self.comp_on = false;
-        self.comp_set = None;
-        self.gr = 0.0;
-        self.ctl_key = [[f32::NAN; 6]; 2];
-        self.control();
+        self.restart();
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -584,9 +635,25 @@ impl Effect for BassDi {
         let mut i = 0;
         let mut xin = [[0.0f32; CTL]; MAX_CH];
         let mut xc = [[0.0f32; CTL]; MAX_CH];
+        let quiet = |b: &[&mut [f32]], from: usize| b[..nch].iter().all(|c| c[from..].iter().all(|v| v.abs() < QUIET));
+        // ---- dormant bypass: nothing runs, the buffers are left as they are
+        if self.dormant {
+            if self.byp.target() == 1.0 {
+                self.clock += n as u64;
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.gr = 0.0;
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the DI starts from rest; the bypass
+            // glides 1 → 0 (10 ms)
+            self.settle_knobs();
+            self.restart();
+        }
         while i < n {
             let phase = (self.clock % CTL as u64) as usize;
-            if phase == 0 {
+            // on the way to bypass nothing is re-designed and no crossfade starts (what moves lands on
+            // wake)
+            if phase == 0 && self.byp.target() != 1.0 {
                 self.control();
             }
             let len = (CTL - phase).min(n - i);
@@ -614,6 +681,27 @@ impl Effect for BassDi {
                 gr = gr.max(self.comp.gain_reduction_db());
             }
             for k in 0..len {
+                let pk = buffers[..nch].iter().map(|b| b[i + k].abs()).fold(0.0f32, f32::max);
+                if self.virgin {
+                    self.byp.settle();
+                }
+                // ---- the bypass settled at 1: dormant from this sample on (block-size independent)
+                if self.byp.target() == 1.0 && self.byp.is_settled() {
+                    self.dormant = true;
+                    self.virgin = self.virgin && quiet(buffers, i + k);
+                    self.clock += (n - i) as u64;
+                    self.gr = gr;
+                    return;
+                }
+                self.virgin = self.virgin && pk < QUIET;
+                if !self.heard {
+                    // nothing heard yet: a patch's knobs, model and cab land at once
+                    if self.dirty {
+                        self.settle_knobs();
+                        self.restart();
+                    }
+                    self.heard = pk >= QUIET;
+                }
                 self.sample(buffers, i + k, nch, &xin, &xc, k);
             }
             i += len;
@@ -626,22 +714,29 @@ impl Effect for BassDi {
 impl BassDi {
     #[inline]
     fn sample(&mut self, buffers: &mut [&mut [f32]], i: usize, nch: usize, xin: &[[f32; CTL]; MAX_CH], xc: &[[f32; CTL]; MAX_CH], k: usize) {
-        for e in self.exp.iter_mut() {
-            e.next();
+        // on the way to bypass the knobs hold (what moves lands on wake)
+        let hold = self.byp.target() == 1.0;
+        if !hold {
+            for e in self.exp.iter_mut() {
+                e.next();
+            }
+            self.dirt_level.next();
+            self.ln_lo_mid_freq.next();
+            self.ln_hi_mid_freq.next();
         }
-        self.dirt_level.next();
-        self.ln_lo_mid_freq.next();
-        self.ln_hi_mid_freq.next();
-        let keep_f = if self.ln_keep.is_settled() { self.keep_f } else { self.ln_keep.next().exp() };
+        let keep_f = if hold || self.ln_keep.is_settled() { self.keep_f } else { self.ln_keep.next().exp() };
         self.keep_f = keep_f;
-        let l = if self.ln_low_note.is_settled() { self.sub_note } else { self.ln_low_note.next().exp() };
-        self.comp_amt.next();
-        self.sag.next();
-        let pw = self.path.next();
+        let l = if hold || self.ln_low_note.is_settled() { self.sub_note } else { self.ln_low_note.next().exp() };
+        if !hold {
+            self.comp_amt.next();
+            self.sag.next();
+        }
+        let nx = |r: &mut LinearRamp| if hold { r.value() } else { r.next() };
+        let pw = nx(&mut self.path);
         let fade = self.model_fade.next();
         let cfade = self.cab_fade.next();
-        let lows = self.cab_lows.next();
-        let kw = self.keep_on.next();
+        let lows = nx(&mut self.cab_lows);
+        let kw = nx(&mut self.keep_on);
         let byp = self.byp.next();
         let m = self.exp_value(p::MIX) / 100.0;
         let level = self.exp_value(p::LEVEL);

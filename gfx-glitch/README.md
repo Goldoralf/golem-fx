@@ -240,6 +240,24 @@ After the slots, each bin has its own compressor / expander (−100 – +100 %, 
 - **Stereo**: 2 / 2 first, 1 / 1 second (stereo by nature). `width` scales the per-channel difference
   of the randoms (0 = identical channels).
 - **`bypass`** (the VST3 bypass) with **`trails`** (default on): the wet rings out on silence.
+- **Dormant bypass** (after 0.8.6, golem-rack's request; gfx-fuzz the reference). The bypass is a 10 ms
+  linear ramp (until 0.8.6 a 10 ms one-pole snapping at 1e-5: the output became the input 115 ms after
+  the switch, the engine running all along). Trails off: dormant at the ramp's end. Trails on: the wet
+  rings out with its input closed; once it has stayed under −120 dBFS (`TAIL_GONE`, under any
+  converter's floor) for the engine's latency, a frame and the longest hold (1 s, Attack Hold at
+  100 %: no frame in flight or held capture can bring it back), dormant; Ring Hold at 60 %: 5 s after
+  the switch. Dormant, nothing runs: 0.1 – 0.5 ns per frame instead of 310 – 450, the buffers
+  untouched, the output the input bit for bit; with `align`, the dry's delay line alone (the output
+  is the input delayed by the reported latency, bit for bit; 2.3 – 2.9 ns per frame). On the way to
+  bypass the knobs freeze and no size crossfade starts: they land on the wake. Switched on: the
+  engine from rest on the current size and window (`Engine::restart`: only what a run can have
+  touched is cleared, a few tens of µs, where `clear` sets 6 MB), under the 10 ms ramp; the wet
+  arrives after its latency, its frames windowed; held note: no step over the steady one, thump
+  under the switch to bypass's. A size crossfade's new engine starts the same way (the same state for
+  every sample it reads, bit-identical renders; until 0.8.6 its full clear cost ≈ 180 µs in one
+  block). While only silence (peak < −50 dBFS) has come in since reset, the knobs, the size (no second
+  engine) and the bypass land at once, and a trail of silence is no trail. `tests`: `bypassed_*`,
+  `trails_then_dormant`, `unbypass_and_bypass_on_a_held_note`, `arrival_in_a_chain` (`dormant_kit.rs`).
 - **Safety**: a frame that goes non-finite resets its channel's spectral state; a non-finite output
   resets the engines and fades the wet back in over 10 ms. Real time: no allocation, lock or I/O in
   `process`. Deterministic (seeded; `reset` reseeds).

@@ -19,7 +19,8 @@
 //!   target by `music` toward M + `above`. Inert until a key has been heard for 3 s.
 //! - **Audio path** (§2.1): one multiply by G = 10^((g + output) / 20), G interpolated linearly across
 //!   each tick. Zero latency. A gain of exactly 0 dB with `output` 0 skips the multiply (bit-exact).
-//!   `bypass` crossfades 10 ms while the detector and the ride keep running.
+//!   `bypass` crossfades 10 ms while the detector and the ride keep running; settled, the audio path is
+//!   idle (the input bit for bit), the analysis runs on by design (README §2.7, "Dormant bypass").
 //!
 //! Real-time safe, deterministic, block-size independent.
 
@@ -121,6 +122,9 @@ const KEY_SEEN_S: f64 = 3.0;
 /// target_eff's clamp (LUFS).
 const TARGET_LO: f64 = -40.0;
 const TARGET_HI: f64 = -6.0;
+/// Below this peak the input and the key count as silence (−50 dBFS): the floor of what sits before the
+/// pedal (a NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 
 #[inline]
 fn idx(v: f32, n: usize) -> usize {
@@ -176,6 +180,12 @@ pub struct Leveler {
     active_ticks: u64,
     /// the last tick's fast level (LUFS; test witness)
     last_lf: f64,
+    /// Something other than silence came in (main or key) since reset: until then what a patch sets
+    /// lands at once (`output` without its glide, `target` as V's starting point).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
 }
 
 impl Default for Leveler {
@@ -227,6 +237,9 @@ impl Leveler {
             m_state: false,
             active_ticks: 0,
             last_lf: -200.0,
+            heard: false,
+            virgin: true,
+            dirty: false,
         };
         s.prepare_inner(48000.0, 1);
         s.reset_inner();
@@ -273,6 +286,27 @@ impl Leveler {
     /// The key's short-term loudness (LUFS), once heard (test witness).
     pub fn key_lufs(&self) -> Option<f64> {
         (self.key_heard >= KEY_SEEN_S).then(|| self.key_m.lufs())
+    }
+
+    /// Bypassed and settled: the audio path is idle (output = input bit for bit). The detector, VAD
+    /// and ride run on by design (README §2.7: the gain is right the moment the pedal is engaged, and
+    /// golem's learn reads `loud`).
+    pub fn is_dormant(&self) -> bool {
+        self.bypass_g.target() == 0.0 && self.bypass_g.is_settled()
+    }
+
+    /// A patch landing before any signal: `output` at once, V and the target in use on `target` (what
+    /// reset gives; nothing was learned yet).
+    fn land(&mut self) {
+        let o = self.out_db.target();
+        self.out_db.settle(o);
+        self.out_db.reset();
+        self.out_lin = 10f64.powf(self.out_db.value() as f64 / 20.0);
+        let target = self.v[p::TARGET].clamp(-40.0, -6.0) as f64;
+        self.voice.set(ms_of_lufs(target));
+        self.target_eff = target;
+        self.m_loud = target as f32;
+        self.dirty = false;
     }
 
     /// The control tick (samples).
@@ -349,6 +383,9 @@ impl Leveler {
         self.m_loud = target as f32;
         self.m_state = false;
         self.active_ticks = 0;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
     }
 
     /// One control tick (§2.3 – 2.8): `p` = the detector's mean square over the tick, `kp` the key's
@@ -471,7 +508,28 @@ impl Leveler {
         let knch = key.map_or(0, |k| k.len().min(MAX_CH));
         let inv_ch = 1.0 / nch as f64;
         let inv_kch = 1.0 / knch.max(1) as f64;
+        if !self.heard && self.dirty {
+            // nothing heard yet: a patch lands at once
+            self.land();
+        }
         for i in 0..n {
+            if !self.heard || self.virgin {
+                let mut pk = 0.0f32;
+                for c in 0..nch {
+                    pk = pk.max(buffers[c][i].abs());
+                }
+                if let Some(k) = key {
+                    for c in k.iter() {
+                        pk = pk.max(c[i].abs());
+                    }
+                }
+                self.heard = self.heard || pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+                if self.virgin {
+                    // only silence so far: the bypass switches at once
+                    self.bypass_g.settle();
+                }
+            }
             // detector
             let mut sq = 0.0;
             let mut mono = 0.0f32;
@@ -547,6 +605,9 @@ impl Effect for Leveler {
         };
         let old = self.v[i];
         self.v[i] = value;
+        if value != old {
+            self.dirty = true;
+        }
         match i {
             p::OUTPUT if value != old => self.out_db.set_target(value.clamp(-12.0, 12.0), self.clock),
             p::BYPASS => self.bypass_g.set_target(if value >= 0.5 { 0.0 } else { 1.0 }),

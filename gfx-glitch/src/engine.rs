@@ -186,6 +186,29 @@ impl Chan {
         }
         self.rand.reset();
     }
+
+    /// `clear` for what a size up to `n` (`nb` bins) can have touched around the clock `t`.
+    fn clear_live(&mut self, n: usize, nb: usize, t: usize) {
+        let span = |v: &mut [f32], from: usize, len: usize| {
+            for k in 0..len.min(RING) {
+                v[(from + k) & MASK] = 0.0;
+            }
+        };
+        // the frames read the n inputs behind the clock; the overlap-add writes up to n + hop ahead
+        span(&mut self.ring, t.wrapping_sub(n + n / 4), n + n / 4);
+        span(&mut self.acc, t, n + n / 2);
+        self.buf[..n].fill(0.0);
+        for v in [&mut self.mag, &mut self.ph, &mut self.pprev, &mut self.w, &mut self.sm, &mut self.sph, &mut self.sw, &mut self.om, &mut self.oph, &mut self.ow, &mut self.q, &mut self.best, &mut self.dg] {
+            v[..nb].fill(0.0);
+        }
+        self.spec[..nb].fill(C::default());
+        self.scratch[..nb + 1].fill(0.0);
+        self.owner[..nb].fill(0);
+        for s in &mut self.slots {
+            s.clear_upto(nb);
+        }
+        self.rand.reset();
+    }
 }
 
 /// Finds the peaks of `m[0..nb]` (local maxima over ±2 bins, above `floor`) and gives every bin the
@@ -304,6 +327,36 @@ impl Engine {
 
     /// Size and window. Clears the state (the caller crossfades).
     pub fn configure(&mut self, size_idx: usize, window: usize) {
+        if self.set_windows(size_idx, window) {
+            self.clear();
+        }
+    }
+
+    /// `configure` with only what matters cleared: the input ring behind and the overlap-add ring
+    /// ahead of the old clock and of 0, the bins and the slots' holds up to the larger of the old and
+    /// the new size (beyond it everything is already 0). The same state as `configure`'s for every
+    /// sample it will read, for a few tens of µs at the default size where `clear` sets 6 MB (≈ 180 µs
+    /// in one block). Leaving the dormant bypass, a size crossfade's new engine.
+    pub fn restart(&mut self, size_idx: usize, window: usize) {
+        let (n0, nb0) = (self.n, self.nb);
+        if (size_idx.min(SIZES.len() - 1), window.min(2)) != (self.size_idx, self.window) && !self.set_windows(size_idx, window) {
+            return;
+        }
+        let (n, nb) = (self.n.max(n0), self.nb.max(nb0));
+        let t = self.t as usize;
+        for c in &mut self.ch {
+            c.clear_live(n, nb, t);
+            c.clear_live(n, nb, 0);
+        }
+        self.t = 0;
+        self.frame_b = None;
+        self.next_step = 0;
+        self.want_latch = false;
+        self.sus_key = (-1.0, -1.0, 0);
+    }
+
+    /// Size, hop and windows; false before `prepare`.
+    fn set_windows(&mut self, size_idx: usize, window: usize) -> bool {
         self.size_idx = size_idx.min(SIZES.len() - 1);
         self.window = window.min(2);
         let n = SIZES[self.size_idx];
@@ -311,7 +364,7 @@ impl Engine {
         self.hop = n / 4;
         self.nb = n / 2 + 1;
         if self.wa.len() < n {
-            return; // not prepared yet
+            return false; // not prepared yet
         }
         let hann = |i: usize| 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos();
         for i in 0..n {
@@ -343,7 +396,7 @@ impl Engine {
             let f = (k as f32 * self.sr / n as f32).max(1e-3);
             self.oct[k] = (f / 20.0).log2();
         }
-        self.clear();
+        true
     }
 
     pub fn clear(&mut self) {

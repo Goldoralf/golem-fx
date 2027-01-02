@@ -120,6 +120,9 @@ const SWEEPS: usize = 2;
 const REFRACTORY_MS: f32 = 40.0;
 const SLOPE_MIN_MS: f32 = 3.0;
 const DB_FLOOR: f64 = -120.0;
+/// Below this peak the main and the key count as silence (−50 dBFS): the floor of what sits before the
+/// pedal (a NAM model's hiss) before a patch's signal arrives (gfx-fuzz's `QUIET`).
+const QUIET: f32 = 3.16e-3;
 
 #[inline]
 fn idx(v: f32, n: usize) -> usize {
@@ -278,6 +281,24 @@ pub struct Ducker {
     gr: f32,
     /// Trigger's onsets since reset (test witness)
     fired: u64,
+    /// Bypassed and settled: only the lookahead's delay runs (output = the input delayed by the
+    /// reported latency, bit for bit), Pump's free clock counts on. Left when the bypass is switched
+    /// off: key detector, drivers and gain stage restart from rest on the current settings.
+    dormant: bool,
+    /// Something other than silence came in (main or key) since the last rest: until then what a
+    /// patch sets lands at once (no glide, no mode, shape, stereo or lookahead crossfade).
+    heard: bool,
+    /// Only silence came in since reset: the bypass switches at once too.
+    virgin: bool,
+    dirty: bool,
+    /// Skipped the delay line while dormant at lookahead 0 (its history is stale).
+    stale: bool,
+    /// Dormant with a lookahead: the delay as a ring of exactly `dlen` samples per channel, each
+    /// block swapped through it (slice copies, no per-sample ring arithmetic); `dlen` 0 when the
+    /// history lives in `delay` (handed back before anything else reads it).
+    dring: [Vec<f32>; MAX_CH],
+    dpos: usize,
+    dlen: usize,
 }
 
 /// `OnePole` advanced by a whole tick.
@@ -352,6 +373,171 @@ impl Ducker {
             duck: 0.0,
             gr: 0.0,
             fired: 0,
+            dormant: false,
+            heard: false,
+            virgin: true,
+            dirty: false,
+            stale: false,
+            dring: Default::default(),
+            dpos: 0,
+            dlen: 0,
+        }
+    }
+
+    /// Bypassed and settled (tests, golem-rack's load figures).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// From rest on the current settings, the lookahead's delay and Pump's free clock kept (the wake,
+    /// a patch landing before any signal): smoothers on their targets, no crossfade running, the key
+    /// detector, the drivers and the gain stage's filters from rest.
+    fn restart(&mut self) {
+        for s in [
+            &mut self.thresh,
+            &mut self.knee,
+            &mut self.hyst,
+            &mut self.width,
+            &mut self.spread,
+            &mut self.length,
+            &mut self.tension,
+            &mut self.hpf,
+            &mut self.lpf,
+        ] {
+            s.settle();
+        }
+        let (d, f) = (self.depth.target(), self.freq.target());
+        self.depth.settle(d);
+        self.depth.reset();
+        self.freq.settle(f);
+        self.freq.reset();
+        for s in self.sc.iter_mut() {
+            s.reset();
+        }
+        self.sc_set = (f32::NAN, f32::NAN);
+        self.smax.reset();
+        self.level_db = DB_FLOOR;
+        self.gate.reset();
+        self.follow.reset();
+        self.force_act.reset();
+        self.pick.reset();
+        self.dip.reset();
+        self.analysis.reset();
+        self.spec_live = false;
+        self.w_target = [1.0; BANDS];
+        self.w = [1.0; BANDS];
+        self.g = [0.0; BANDS];
+        for l in self.lines.iter_mut() {
+            for f in l.band.iter_mut().chain(l.spec.iter_mut()) {
+                f.off();
+                f.svf.reset();
+            }
+        }
+        self.flush_ring();
+        if self.stale {
+            for d in self.delay.iter_mut() {
+                d.reset();
+            }
+            self.stale = false;
+        }
+        self.mode_prev = self.mode_cur;
+        self.mode_fade.set_immediate(1.0);
+        self.shape_prev = self.shape_cur;
+        self.shape_fade.set_immediate(1.0);
+        self.st_prev = self.st_cur;
+        self.st_fade.set_immediate(1.0);
+        self.la_prev = self.la_cur;
+        self.la_fade.set_immediate(1.0);
+        self.listen_g.settle();
+        self.duck = 0.0;
+        self.gr = 0.0;
+        self.dormant = false;
+        self.heard = false;
+        self.dirty = false;
+    }
+
+    /// Hands the dormant ring's history back to the delay lines (oldest first).
+    fn flush_ring(&mut self) {
+        if self.dlen == 0 {
+            return;
+        }
+        let l = self.dlen;
+        for c in 0..MAX_CH {
+            for j in 0..l {
+                let v = self.dring[c][(self.dpos + j) % l];
+                self.delay[c].push(v);
+            }
+        }
+        self.dlen = 0;
+        self.dpos = 0;
+    }
+
+    /// Dormant, from sample `from`: the input through the lookahead's delay (as the bypassed main);
+    /// Pump's free clock counts the samples.
+    fn delay_only(&mut self, buffers: &mut [&mut [f32]], from: usize) {
+        let nch = buffers.len().min(MAX_CH);
+        let n = buffers.first().map_or(0, |b| b.len());
+        let m = (n - from) as f64;
+        self.free_beats += m / self.transport.samples_per_beat(self.sr);
+        self.free_samples += m;
+        self.clock += m as u64;
+        self.gr = 0.0;
+        self.duck = 0.0;
+        if self.la_cur == 0 && self.la_fade.is_settled() {
+            // no latency: the output is the input as it is; the delay's history goes stale (cleared
+            // when it is read again)
+            self.flush_ring();
+            self.stale = true;
+            return;
+        }
+        if self.stale {
+            for d in self.delay.iter_mut() {
+                d.reset();
+            }
+            self.stale = false;
+        }
+        if self.la_fade.is_settled() {
+            let la = self.la_cur;
+            if self.dlen != la {
+                self.flush_ring();
+                // the ring takes the delay's last `la` samples, oldest first
+                for c in 0..MAX_CH {
+                    for j in 0..la {
+                        self.dring[c][j] = self.delay[c].tap(la - 1 - j);
+                    }
+                }
+                self.dpos = 0;
+                self.dlen = la;
+            }
+            let m = n - from;
+            for c in 0..nch {
+                let io = &mut buffers[c][from..n];
+                for y in io.iter_mut() {
+                    if !y.is_finite() {
+                        *y = 0.0;
+                    }
+                }
+                let ring = &mut self.dring[c][..la];
+                let (mut k, mut p) = (0, self.dpos);
+                while k < m {
+                    let seg = (la - p).min(m - k);
+                    io[k..k + seg].swap_with_slice(&mut ring[p..p + seg]);
+                    k += seg;
+                    p = if p + seg == la { 0 } else { p + seg };
+                }
+            }
+            self.dpos = (self.dpos + m) % la;
+            return;
+        }
+        self.flush_ring();
+        for i in from..n {
+            let xf = self.la_fade.next();
+            for c in 0..nch {
+                let d = &mut self.delay[c];
+                let s = buffers[c][i];
+                d.push(if s.is_finite() { s } else { 0.0 });
+                buffers[c][i] = if xf >= 1.0 { d.tap(self.la_cur) } else { d.tap(self.la_prev) + (d.tap(self.la_cur) - d.tap(self.la_prev)) * xf };
+            }
         }
     }
 
@@ -666,11 +852,51 @@ impl Ducker {
         let nk = key.map_or(0, |k| k.len().min(MAX_CH));
         self.listen_g.set_target(if v[p::LISTEN] >= 0.5 { 1.0 } else { 0.0 });
         self.bypass_g.set_target(if v[p::BYPASS] >= 0.5 { 0.0 } else { 1.0 });
+        let bypassed = v[p::BYPASS] >= 0.5;
+        let quiet = |b: &[&mut [f32]], from: usize| {
+            b[..nch].iter().all(|c| c[from..].iter().all(|x| x.abs() < QUIET)) && key.is_none_or(|k| k.iter().all(|c| c.iter().skip(from).all(|x| x.abs() < QUIET)))
+        };
+        // ---- dormant bypass: only the lookahead's delay runs
+        if self.dormant {
+            if bypassed {
+                self.virgin = self.virgin && quiet(buffers, 0);
+                self.delay_only(buffers, 0);
+                return;
+            }
+            // switched on: what changed meanwhile lands at once, the ducker restarts from rest; the
+            // bypass fades 0 → 1 (10 ms)
+            self.restart();
+        }
+        if !self.heard && self.dirty {
+            // nothing heard yet: a patch lands at once
+            self.restart();
+        }
         let force = if v[p::FORCE] >= 0.5 { 1.0 } else { 0.0 };
         let spb = self.transport.samples_per_beat(self.sr);
         let mut gr = 0.0f64;
 
         for i in 0..n {
+            if self.virgin {
+                self.bypass_g.settle();
+            }
+            // ---- the bypass settled: dormant from this sample on (block-size independent)
+            if bypassed && self.bypass_g.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && quiet(buffers, i);
+                self.delay_only(buffers, i);
+                return;
+            }
+            if !self.heard || self.virgin {
+                let mut pk = 0.0f32;
+                for c in 0..nch {
+                    pk = pk.max(buffers[c][i].abs());
+                }
+                for c in 0..nk {
+                    pk = pk.max(key.map_or(0.0, |k| k[c].get(i).map_or(0.0, |x| x.abs())));
+                }
+                self.heard = self.heard || pk >= QUIET;
+                self.virgin = self.virgin && pk < QUIET;
+            }
             if self.clock.is_multiple_of(self.ctl as u64) {
                 self.control();
             }
@@ -799,6 +1025,10 @@ impl Effect for Ducker {
         for d in self.delay.iter_mut() {
             d.prepare(max_la);
         }
+        for r in self.dring.iter_mut() {
+            *r = vec![0.0; max_la];
+        }
+        self.dlen = 0;
         for r in [&mut self.mode_fade, &mut self.shape_fade, &mut self.st_fade, &mut self.la_fade, &mut self.listen_g, &mut self.bypass_g] {
             r.prepare(sample_rate);
         }
@@ -852,6 +1082,8 @@ impl Effect for Ducker {
         for d in self.delay.iter_mut() {
             d.reset();
         }
+        self.dlen = 0;
+        self.dpos = 0;
         self.mode_cur = idx(v[p::MODE], 3);
         self.mode_prev = self.mode_cur;
         self.mode_fade.set_immediate(1.0);
@@ -870,6 +1102,11 @@ impl Effect for Ducker {
         self.duck = 0.0;
         self.gr = 0.0;
         self.fired = 0;
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.dirty = false;
+        self.stale = false;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -878,6 +1115,9 @@ impl Effect for Ducker {
         };
         let old = self.v[i];
         self.v[i] = value;
+        if value != old {
+            self.dirty = true;
+        }
         let pi = &PARAMS[i];
         let x = value.clamp(pi.min, pi.max);
         // a structural change crossfades from the structure in use (the nearer end of a running fade)

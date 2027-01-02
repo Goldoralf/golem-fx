@@ -128,3 +128,6 @@ another host or in golem, or save the sound as a Live device preset (plugin in a
 `tools/vstpreset-check` verifies the files against the real plugins without a GUI: it loads the built
 VST3 binaries as a host does (GetPluginFactory, IComponent::setState with the `Comp` chunk) and checks that
 every parameter reads back at the preset's value (its `src/main.rs` says how to run it).
+Its sibling `tools/vst3-bypass-check` loads the delivered bundles the same way and proves the dormant
+bypass in the binary itself (bit-for-bit input once bypassed, a bypassed block ≤ 2 % of a playing one),
+with the sha256 of each `.so`: run it on the very files before each delivery.

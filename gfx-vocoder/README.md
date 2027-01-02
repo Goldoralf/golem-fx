@@ -896,6 +896,26 @@ sideband row (the EXP parameters run on `exp_smooth`, tested there), the listeni
   partly out of phase where they cross, no longer cancel once on different sides).
 - **Level trim**: −1.5 dB at every `flatten` (the per-wave trim covers the rest).
 - The `vocoder.rs` → `pv_shift.rs` rename had already been made before this crate.
+- **Dormant bypass** (after v0.1.0, golem-rack's request; gfx-fuzz the reference; gfx-bench measured
+  576 ns / frame bypassed against 582 playing). Once the 10 ms linear crossfade reaches the dry, nothing
+  runs (banks, detectors, oscillators): the buffers are left as they are, the input bit for bit 10.0 ms
+  after the switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, `source`, `bands`, `wave`,
+  `register` moved while bypassed). Decided per sample. 0.1 – 0.5 ns / frame against 805 – 860 on
+  (gfx-bench: 0 vs 558 ns). On the way to bypass the knobs and the chord hold, no bank, source or wave
+  crossfade starts (a source or wave change now starts its crossfade on the next block, not inside
+  `set_param`): what moves lands on wake. Switched on: from rest on the current settings, the carrier's
+  C̄ carried over as on a bank change (bypassed since reset there is none: it settles in 2 ms for the
+  first 20 ms instead of 200), a frozen vowel kept (`a_frozen_vowel_survives_the_bypass`: the player's,
+  not the pedal's state); the vocoder runs 10 ms unheard (its followers, gate and pitch tracker settling
+  on the signal), then the 10 ms crossfade. Without the hold gfx-bench's un-bypass step read −33 dB
+  above 10 kHz at 48 kHz (−48 dB with the fast C̄; −55 dB with a 5 ms hold, whose sub-20 Hz doubled on a
+  tracked triad); with it −72 dB (−68 dB at 192 kHz). Held note (220 + 440 Hz, −11 dBFS), "Song-key pad":
+  within 1 dB after 14 ms, step 0.0118 (steady 0.0118), below 20 Hz 0.0003 (steady 0.0007); "Choir of
+  one" (tracked): step 0.0128 (steady 0.0133), 0.0010 (steady 0.0011, bypass 0.0015). Arrival: while only
+  silence (peak < −50 dBFS) came in since reset, the bypass switches at once and what a patch sets lands
+  at once. Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the
+  first block; on, worst block 137 – 157 µs at 128 (steady 69 – 94 µs); a −40 dBFS floor is heard:
+  dormant after the crossfade (10.7 – 12 ms). The goldens are unchanged.
 
 **Left for the owner.** The voice DIs (male, female, spoken and sung, with labelled fricatives and stage
 bleed) for the V/UV, sibilance, tracking and gate rows; listening (24 vs 40 bands on fast phrases, the

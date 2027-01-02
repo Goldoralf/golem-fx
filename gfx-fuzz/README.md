@@ -125,6 +125,32 @@ oversampled sample on the faces (the face's Q2 enters and leaves saturation on e
 at the contract's ≈ 20 %; Si Four is 15 % above it and ships for the maintainer to decide (the next step is §2.8's
 block Gauss-Seidel); Si Pair, at twice the bound, waits for the solution cache of §2.8.
 
+**Dormant bypass and load** (after 0.8.6, measured by golem-rack in Golem Engine: the factory patch
+Funk Drive, fuzz bypassed, cost 0.6 – 0.9 ms of every 2 ms cycle, and its arrival 2 – 4.4 ms for
+~140 ms: the one-pole bypass took 138 ms to snap, a model change ran two slots for 90 ms, and the knobs
+glided, re-solving the circuit on every sample). Also gfx-octafuzz's engine.
+- The bypass is a 10 ms linear crossfade (`BYPASS_MS`; until 0.8.6 a 10 ms one-pole snapping at 1e-6,
+  138 ms). Once it reaches 1: dormant, nothing runs (circuits, oversamplers, dry path); the buffers are
+  left as they are, so the output is the input bit for bit (`tests::bypassed_output_is_the_input_bit_for_bit`,
+  blocks 32 – 128). Decided per sample, so block-size independent.
+- On the way to bypass (its target at 1) the knobs stop gliding and no structural change starts a second
+  slot: a scene that bypasses the pedal and moves its knobs re-solves nothing. What changed lands on wake.
+- Bypass switched off: the circuit restarts from its DC point (it did not run: a true-bypass pedal's
+  engage) on the current knobs and model, runs 20 ms unheard (`WAKE_MS`, the bypass held at 1), then the
+  10 ms crossfade. Held note (110 + 220 Hz, −11 dBFS peak), blocks 32 – 128: fuzz within 1 dB of the
+  steady one after 27 ms (golem's budget: 40 ms); thump below 20 Hz −57 dBFS (steady −71 dBFS; the
+  switch to bypass, a crossfade of wet and dry: −42 dBFS). `wake_hold_survey` measures 0 – 30 ms.
+- Silence is a peak under −50 dBFS (`QUIET`: a NAM model's or an interface's floor before the guitar
+  comes in). While only silence has come in since `reset`, the bypass switches at once and the knobs
+  and the model land at once, the circuit restarted on them (one DC solve, ≈ 0.35 ms, instead of two
+  slots and gliding knobs). `tests::arrival_in_a_chain` plays golem's arrival of a patch: defaults, 30 ms
+  of a −90 … −40 dBFS floor or DC, then model + knobs + bypass together, then the guitar. Bypassed:
+  dormant after one block (after the 10 ms crossfade with a −40 dBFS floor); on: worst block over the
+  200 ms after the scene within one DC solve of a steady block.
+- Linked mono compares L and R as values, not bits: +0.0 and −0.0 keep the channels linked.
+- The preset and stereo golden renders did not move; `MOVE_HASHES` (knobs set after `prepare` on a signal
+  whose first sample is 0) were recorded again.
+
 **Linked mono** (after v0.1.0, from golem's first live test). REAPER hands every block 2-in / 2-out;
 on a guitar lane the mono DI arrives as L == R, and two circuits (≈ 8 µs per sample each on the
 maintainer's loaded machine, ≈ 16 – 22 µs per stereo frame) overran the 20.8 µs sample period at 48 kHz:

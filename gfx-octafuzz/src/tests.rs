@@ -90,6 +90,7 @@ const NOTES: [f64; 5] = [82.4, 196.0, 440.0, 659.3, 987.8];
 
 #[test]
 fn octave_row() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 "Octave" (L_m = 1 H): 30 mV: H2 ≥ H1 + 12 dB at 440, 659, 988 Hz; H2 ≤ H1 + 6 dB at
     // 82 Hz. 0.1 V: within ±6 dB at 440 – 988 Hz. 0.3 V (the attack): H2 ≤ H1 − 3 dB at 196 – 988 Hz
     let mut table = Vec::new();
@@ -120,6 +121,7 @@ fn octave_row() {
 
 #[test]
 fn octave_through_the_guitar() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 "Octave", through the guitar: Single Coil, `buffer` off, the level on the EMF; the
     // same notes at 30 mV and 0.3 V within 4 dB of the buffered figures (Humbucker printed)
     for f in NOTES {
@@ -138,6 +140,7 @@ fn octave_through_the_guitar() {
 #[test]
 #[ignore = "diagnostics: H2 − H1 over notes and levels, fuzz 70 / 100 % (README §2.3's tables)"]
 fn octave_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for fz in [70.0f32, 100.0] {
         for l in [0.05, 0.2] {
             let r: Vec<String> = [82.4f64, 164.8, 329.6, 659.3, 1318.5]
@@ -220,6 +223,7 @@ fn alias_at(stages: Option<usize>, near: f64, octave: f32) -> (f64, f64) {
 
 #[test]
 fn aliasing_at_the_pedals_factor() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Aliasing: −12 dBFS 1.2 kHz, `fuzz` 100 %, `buffer` on, at the model's 8×; the rule is
     // ≤ −65 dB re the fundamental (target −70). Measured (README, As coded): the fuzz tap (`octave`
     // 0 %) meets it, −70.8 dB; the rectified output (`octave` 100 %) does not, −57.4 dB: the same
@@ -236,6 +240,7 @@ fn aliasing_at_the_pedals_factor() {
 #[test]
 #[ignore = "survey: cargo test --release -p gfx-octafuzz --no-default-features alias_survey -- --ignored --nocapture"]
 fn alias_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for (st, name) in [(2, "4×"), (3, "8×"), (4, "16×")] {
         for near in [1200.0, 5000.0] {
             let (f, a) = alias_at(Some(st), near, 100.0);
@@ -247,6 +252,7 @@ fn alias_survey() {
 
 #[test]
 fn polarity_is_normalised() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Polarity: `octave` 0 % (the fuzz tap), 1 kHz at 1 mV, `mix` 100 %: in phase with
     // the input within ±90°
     let sr = 48000.0;
@@ -297,6 +303,7 @@ fn loudness(x: &[f32], sr: f64) -> f64 {
 
 #[test]
 fn level_is_unity_at_the_defaults() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // K: at the defaults the DI proxy comes out at the bypass loudness ± 1 dB (gfx-fuzz §2.1)
     let sr = 48000.0;
     let x = di_proxy(sr);
@@ -322,6 +329,7 @@ fn level_is_unity_at_the_defaults() {
 
 #[test]
 fn octave_thump() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Octave thump: a decaying 330 Hz note at 0.2 V from silence (`fuzz` 70 %, `buffer`
     // on): the infrasonic (< 20 Hz) peak ≤ 0.4 × the audio RMS over the note [P 0.31 / 0.92 V],
     // both read at the circuit's scale (K and `level` divided out)
@@ -416,6 +424,7 @@ fn pink(n: usize, rms: f64, seed: u32) -> Vec<f32> {
 
 #[test]
 fn newton_solves_the_hard_inputs() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Newton: +24 dB, DC, 0.7 RMS pink, 3 / 18 V, 0 / 50 °C, the guitar and the buffer: no
     // NaN, no unsolved sample
     let sr = 48000.0;
@@ -459,6 +468,7 @@ fn newton_solves_the_hard_inputs() {
 
 #[test]
 fn voltage_steps_down_at_full_speed() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 Octave Up DC: `voltage` stepped from 18 to 3 V at its full speed (the 100 ms glide)
     // under a note: no unsolved sample (the forward-only Q2 is the pedal's; the full BJT is checked
     // on the bare circuit in gfx-fuzz's tests)
@@ -475,6 +485,7 @@ fn voltage_steps_down_at_full_speed() {
 
 #[test]
 fn octave_crossfade_ends() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // `octave` 0 % is the fuzz tap, 100 % the rectifier: a 440 Hz note at 30 mV, H2 − H1 moves from
     // the tap's (a fuzz: the fundamental leads) to the octave's
     let sr = 48000.0;
@@ -497,6 +508,7 @@ fn octave_crossfade_ends() {
 
 #[test]
 fn linked_stereo_is_the_mono_output() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = pink(9600, 0.1, 3);
     let mut m = pedal(48000.0, &[]);
     let y = run(&mut m, &x);
@@ -511,6 +523,7 @@ fn linked_stereo_is_the_mono_output() {
 
 #[test]
 fn deterministic() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = sine(330.0, 0.2, 9600, 48000.0);
     let r = || run(&mut pedal(48000.0, &[("fuzz", 90.0), ("octave", 70.0)]), &x);
     assert_eq!(r(), r());
@@ -519,6 +532,7 @@ fn deterministic() {
 #[test]
 #[ignore = "diagnostics: CPU of the pedal, mono / stereo, pinned by the caller (taskset)"]
 fn cpu_pedal() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let _ftz = gfx_dsp::util::FtzGuard::new();
     let sr = 48000.0;
     let x = pink(48000, 0.1, 1);
@@ -559,6 +573,7 @@ fn cpu_pedal() {
 #[test]
 #[ignore = "diagnostics: the factory presets' loudness re the bypass on the DI proxy (the `level` they set)"]
 fn preset_levels() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0;
     let x = di_proxy(sr);
     let lin = loudness(&x, sr);

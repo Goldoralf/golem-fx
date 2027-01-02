@@ -22,12 +22,14 @@ pub mod slots;
 pub mod plugin;
 
 #[cfg(test)]
+mod dormant_kit;
+#[cfg(test)]
 mod tests;
 
 use engine::{Engine, FrameSet, SlotSet};
 use gfx_dsp::envelope::PeakFollower;
 use gfx_dsp::lfo::Rng;
-use gfx_dsp::smooth::OnePole;
+use gfx_dsp::smooth::{LinearRamp, OnePole};
 use gfx_dsp::svf::{Svf, SvfMode};
 use gfx_dsp::transport::{Sync, TransportInfo};
 use gfx_dsp::{Effect, ParamInfo};
@@ -219,6 +221,16 @@ impl Hilbert {
 }
 
 const DRY_RING: usize = 65536;
+/// The bypass crossfade (ms), linear.
+const BYPASS_MS: f32 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the floor of what sits before the pedal
+/// before the patch's signal arrives.
+const QUIET: f32 = 3.16e-3;
+/// Bypassed with trails, the wet is gone once it has stayed under this (−120 dBFS: under any
+/// converter's floor) for the engine's latency, a frame and the longest hold (1 s, Attack Hold at
+/// 100 %): no frame in flight or held capture can bring it back.
+const TAIL_GONE: f32 = 1e-6;
+const TAIL_HOLD_S: f32 = 1.0;
 
 pub struct Glitch {
     v: [f32; NP],
@@ -240,7 +252,8 @@ pub struct Glitch {
     lpf: OnePole,
     hpf: OnePole,
     align: OnePole,
-    byp: OnePole,
+    /// The bypass, a 10 ms linear ramp (until 0.8.6 a 10 ms one-pole snapping at 1e-5: 115 ms).
+    byp: LinearRamp,
     /// 0 → 1: the single-sideband path engaged (a 30 ms crossfade, never at a zero crossing of `drift`)
     ssb_on: OnePole,
     hp: [[Svf; 2]; 2],
@@ -254,6 +267,18 @@ pub struct Glitch {
     transport: TransportInfo,
     guard: f32,
     filt_count: u32,
+    /// Bypassed and settled (trails: the wet rung out too): nothing runs but the dry's delay line
+    /// with `align` (the reported latency); the buffers are otherwise left as they are.
+    dormant: bool,
+    /// Something other than silence has come in since the last start from rest: until then the
+    /// knobs and the size land at once.
+    heard: bool,
+    /// Only silence since reset: the bypass switches at once (and a trail of silence is no trail).
+    virgin: bool,
+    /// A parameter moved since the knobs last landed.
+    moved: bool,
+    /// Bypassed with trails: samples the wet has stayed under `TAIL_GONE`.
+    quiet: u32,
 }
 
 impl Default for Glitch {
@@ -287,7 +312,7 @@ impl Glitch {
             lpf: OnePole::new(20.0, 12000.0, 0.1),
             hpf: OnePole::new(20.0, 60.0, 0.01),
             align: OnePole::new(20.0, 0.0, 1e-5),
-            byp: OnePole::new(10.0, 0.0, 1e-5),
+            byp: LinearRamp::new(BYPASS_MS, 0.0),
             ssb_on: OnePole::new(30.0, 0.0, 1e-5),
             hp: [[Svf::new(), Svf::new()], [Svf::new(), Svf::new()]],
             lp: [[Svf::new(), Svf::new()], [Svf::new(), Svf::new()]],
@@ -300,6 +325,11 @@ impl Glitch {
             transport: TransportInfo::default(),
             guard: 1.0,
             filt_count: 0,
+            dormant: false,
+            heard: false,
+            virgin: false,
+            moved: false,
+            quiet: 0,
         }
     }
 
@@ -392,6 +422,69 @@ impl Glitch {
         self.guard = 1.0;
     }
 
+    /// Tests: bypassed and settled, nothing runs (but the aligned dry's delay line).
+    pub fn is_dormant(&self) -> bool {
+        self.dormant
+    }
+
+    /// The knobs (not the bypass) onto their targets, the filters on them.
+    fn settle_controls(&mut self) {
+        self.set_targets();
+        for s in [&mut self.mix, &mut self.wet, &mut self.trim, &mut self.drift, &mut self.lpf, &mut self.hpf, &mut self.ssb_on] {
+            s.settle();
+        }
+        self.set_filters(0.0);
+        self.filt_count = 0;
+        self.moved = false;
+    }
+
+    /// The engine from rest on the current size and window, the wet's filters and shifter too; the
+    /// dry's delay line is kept (the aligned dry goes on).
+    fn restart(&mut self) {
+        let cfg = self.target_cfg();
+        if self.xf_on {
+            // a crossfade to the other engine in flight: that one becomes the current
+            self.eng[self.cur].active = false;
+            self.cur = 1 - self.cur;
+            self.xf_on = false;
+        }
+        let cur = self.cur;
+        self.eng[cur].restart(cfg.0, cfg.1);
+        self.eng[cur].active = true;
+        self.eng[1 - cur].active = false;
+        for c in 0..2 {
+            for f in self.hp[c].iter_mut().chain(self.lp[c].iter_mut()) {
+                f.reset();
+            }
+        }
+        self.hil = [Hilbert::default(); 2];
+        self.ssb_phase = 0.0;
+        self.guard = 1.0;
+        self.env.reset();
+        self.env_out = 0.0;
+        self.dormant = false;
+        self.heard = false;
+        self.quiet = 0;
+    }
+
+    /// Dormant, from sample `from` on: with `align`, the dry delayed by the reported latency (the
+    /// delay line alone runs); without, the buffers are left as they are.
+    fn dormant_dry(&mut self, buffers: &mut [&mut [f32]], nch: usize, from: usize) {
+        if self.align.value() == 0.0 {
+            return;
+        }
+        let lat = self.eng[self.cur].latency().min(DRY_RING - 1);
+        let n = buffers[0].len();
+        for i in from..n {
+            for c in 0..nch {
+                let d = &mut self.dry[c];
+                d[self.dpos] = buffers[c][i];
+                buffers[c][i] = d[(self.dpos + DRY_RING - lat) % DRY_RING];
+            }
+            self.dpos = (self.dpos + 1) % DRY_RING;
+        }
+    }
+
     /// Reported latency: the active engine's when `align` is on.
     pub fn latency_samples(&self) -> usize {
         if self.v[p::ALIGN] > 0.5 {
@@ -417,18 +510,25 @@ impl Effect for Glitch {
             e.prepare(sample_rate, self.nch);
         }
         self.dry = vec![vec![0.0; DRY_RING]; self.nch];
-        for s in [&mut self.mix, &mut self.wet, &mut self.trim, &mut self.drift, &mut self.lpf, &mut self.hpf, &mut self.align, &mut self.byp, &mut self.ssb_on] {
+        for s in [&mut self.mix, &mut self.wet, &mut self.trim, &mut self.drift, &mut self.lpf, &mut self.hpf, &mut self.align, &mut self.ssb_on] {
             s.prepare(sample_rate);
         }
+        self.byp.prepare(sample_rate);
         self.env.prepare(sample_rate);
         self.reset();
     }
 
     fn reset(&mut self) {
         self.set_targets();
-        for s in [&mut self.mix, &mut self.wet, &mut self.trim, &mut self.drift, &mut self.lpf, &mut self.hpf, &mut self.align, &mut self.byp, &mut self.ssb_on] {
+        for s in [&mut self.mix, &mut self.wet, &mut self.trim, &mut self.drift, &mut self.lpf, &mut self.hpf, &mut self.align, &mut self.ssb_on] {
             s.settle();
         }
+        self.byp.settle();
+        self.dormant = false;
+        self.heard = false;
+        self.virgin = true;
+        self.moved = false;
+        self.quiet = 0;
         self.lfo.reset();
         self.lfo_out = 0.0;
         self.env.reset();
@@ -443,6 +543,7 @@ impl Effect for Glitch {
             let p = &PARAMS[i];
             self.v[i] = value.clamp(p.min, p.max);
             self.set_targets();
+            self.moved = true;
         }
     }
 
@@ -460,6 +561,17 @@ impl Effect for Glitch {
             return;
         }
         let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs but the aligned dry's delay line
+        if self.dormant {
+            if self.byp.target() == 1.0 {
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|v| v.abs() < QUIET));
+                self.dormant_dry(buffers, nch, 0);
+                return;
+            }
+            // switched on: the engine from rest on the current settings, under the 10 ms ramp
+            self.settle_controls();
+            self.restart();
+        }
         let sr = self.sr;
         let srd = sr as f64;
         let v = self.v;
@@ -474,9 +586,12 @@ impl Effect for Glitch {
 
         // a size / window change: start the other engine
         let cfg = self.target_cfg();
-        if !self.xf_on && cfg != (self.eng[self.cur].size_idx, self.eng[self.cur].window) {
+        let tail_n = (self.eng[self.cur].latency() + self.eng[self.cur].n) as u32 + (TAIL_HOLD_S * sr) as u32;
+        if !self.xf_on && cfg != (self.eng[self.cur].size_idx, self.eng[self.cur].window) && self.byp.target() == 0.0 && self.heard {
             let o = 1 - self.cur;
-            self.eng[o].configure(cfg.0, cfg.1);
+            // from rest: what its last run touched is cleared (until 0.8.6 its whole 6 MB, ≈ 180 µs in
+            // one block)
+            self.eng[o].restart(cfg.0, cfg.1);
             self.eng[o].active = true;
             self.xf_on = true;
             // its first frames still hold the silence it started on: wait until they have played out
@@ -486,6 +601,32 @@ impl Effect for Glitch {
         }
 
         for i in 0..n {
+            let loud = (0..nch).any(|c| buffers[c][i].abs() >= QUIET);
+            let to_bypass = self.byp.target() == 1.0;
+            if self.virgin {
+                // nothing but silence since reset: the bypass switches at once, and there is no trail
+                self.byp.settle();
+                self.virgin = !loud;
+                if to_bypass {
+                    self.quiet = tail_n;
+                }
+            }
+            // ---- bypassed and settled (with trails, the wet rung out): dormant from this sample on
+            if to_bypass && self.byp.is_settled() && (!trails || self.quiet >= tail_n) && self.align.is_settled() {
+                self.dormant = true;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|v| v.abs() < QUIET));
+                self.dormant_dry(buffers, nch, i);
+                return;
+            }
+            if !self.heard {
+                // nothing heard yet: the knobs and the size land at once (a patch loading), the
+                // engine restarted on them
+                if self.moved {
+                    self.settle_controls();
+                    self.restart();
+                }
+                self.heard = loud;
+            }
             // ---- modulation
             if lfo_used {
                 let prev = self.lfo.phase;
@@ -515,19 +656,22 @@ impl Effect for Glitch {
                 self.env_out = ((20.0 * e.max(1e-6).log10() - floor) / 30.0).clamp(0.0, 1.0);
             }
 
-            // ---- smoothed controls
-            let mix = self.mix.next();
-            let trim = self.trim.next();
-            let wet_g = self.wet.next() * (1.0 + self.modv(dest::WET)).clamp(0.0, 2.0);
-            let drift = (self.drift.next() + self.modv(dest::DRIFT) * 500.0).clamp(-500.0, 500.0);
-            self.lpf.next();
-            self.hpf.next();
+            // ---- smoothed controls (frozen on the way to bypass: what moves lands on the wake)
+            let (mix, trim, wet0, drift0) = if to_bypass {
+                (self.mix.value(), self.trim.value(), self.wet.value(), self.drift.value())
+            } else {
+                self.lpf.next();
+                self.hpf.next();
+                (self.mix.next(), self.trim.next(), self.wet.next(), self.drift.next())
+            };
+            let wet_g = wet0 * (1.0 + self.modv(dest::WET)).clamp(0.0, 2.0);
+            let drift = (drift0 + self.modv(dest::DRIFT) * 500.0).clamp(-500.0, 500.0);
             let al = self.align.next();
             let b = self.byp.next();
             self.filt_count += 1;
             if self.filt_count >= 16 {
                 self.filt_count = 0;
-                if !self.lpf.is_settled() || !self.hpf.is_settled() || tone_dest {
+                if (!to_bypass && (!self.lpf.is_settled() || !self.hpf.is_settled())) || tone_dest {
                     let tm = self.modv(dest::TONE);
                     self.set_filters(tm);
                 }
@@ -583,7 +727,7 @@ impl Effect for Glitch {
             let gd = (2.0 * (1.0 - mix)).min(1.0);
             let dry_g = gd + (1.0 - gd) * b;
             let wet_mix = if trails { gw } else { gw * (1.0 - b) };
-            let sb = self.ssb_on.next();
+            let sb = if to_bypass { self.ssb_on.value() } else { self.ssb_on.next() };
             let shift = sb > 0.0;
             let (s, co) = if shift {
                 self.ssb_phase = (self.ssb_phase + drift as f64 / srd).rem_euclid(1.0);
@@ -595,6 +739,7 @@ impl Effect for Glitch {
             let lat = self.eng[self.cur].latency();
             let mut bad = false;
             let mut out = [0.0f32; 2];
+            let mut wet_peak = 0.0f32;
             for c in 0..nch {
                 let mut w = y[c];
                 let (hi, hq) = self.hil[c].next(w);
@@ -618,6 +763,7 @@ impl Effect for Glitch {
                 d[self.dpos] = xin;
                 let delayed = d[(self.dpos + DRY_RING - lat.min(DRY_RING - 1)) % DRY_RING];
                 let dry = xin + (delayed - xin) * al;
+                wet_peak = wet_peak.max(w.abs());
                 let o = dry * dry_g + w * wet_mix * self.guard;
                 if !o.is_finite() {
                     bad = true;
@@ -625,6 +771,9 @@ impl Effect for Glitch {
                 out[c] = o;
             }
             self.dpos = (self.dpos + 1) % DRY_RING;
+            if to_bypass {
+                self.quiet = if wet_peak < TAIL_GONE { self.quiet.saturating_add(1) } else { 0 };
+            }
             if bad {
                 // guard: reset the engines and the wet filters, fade the wet back in over 10 ms
                 self.reset_audio();

@@ -1090,6 +1090,27 @@ of its own strum, 30 ms) / missed, and the longest root that is no sounding play
   (nih_plug_xtask takes the topmost `Cargo.toml`): the VST3 was proven by `cargo build --release -p
   gfx-organ --features gui` (exports `GetPluginFactory`, carries `GoleMFxOrgan0001`) and a hand-made
   `.vst3` folder; the lead's bundle from main is the real one.
+- **Dormant bypass** (after v0.1.0, golem-rack's request; gfx-fuzz the reference; gfx-bench measured
+  1,786 ns / frame bypassed against 1,722 playing). Bypass = the dry input. Once the dry is at unity and
+  the organ out (10 ms; with `trails`, the default, over `release`: 60 ms at the default), nothing runs
+  from the next block on (from the settled sample the output is already x · 1 + 0, the input bit for
+  bit, whatever the block size): the input bit for bit 10.0 / 60.0 ms after the switch (`tests::dormant`,
+  blocks 32 – 128, L = R and L ≠ R, register, rotor, bank, speaker, vibrato moved while bypassed).
+  The switch is read at the block start (it waited for the 1 ms control tick). 1.0 – 3.9 ns / frame
+  against 1,240 – 1,330 on (gfx-bench: 0 vs 1,267 ns). On the way to bypass (the release included) the
+  voicing, the analysis settings, the modulation and the knobs hold: what moves lands on wake.
+  Switched on: sieve, bank, detectors, scanner, Leslie and ceiling restart from rest on the current
+  settings, then the 10 ms crossfade. The held note is then a new note to the sieve: "Organ trio
+  comping" (110 + 220 Hz, −11 dBFS) within 1 dB after 42 ms (a note from silence is silent ~40 ms too,
+  then its attack, peak 0.483), un-bypass peak 0.373 (steady 0.303), step 0.0059 (steady 0.0059),
+  below 20 Hz 0.0074 (a note from silence: 0.0075); "Driven rock organ": 2 ms, 0.0059, 0.0160 (steady
+  0.0203). gfx-bench's un-bypass step: −56 / −57 / −52 / −51 dB above 10 kHz at 44.1 – 192 kHz (a
+  note after a silence: −59 / −58 / −53 / −52). Arrival: while only silence (peak < −50 dBFS) came in
+  since reset, the bypass switches at once and what a patch sets lands at once (at the block start).
+  Golem's arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first
+  block; on, worst block 228 – 250 µs (steady 118 µs at 128; the note's own analysis blocks, with no
+  scene at all, reach 200 µs at block 32); a −40 dBFS floor is heard and the defaults' trails release
+  the organ: dormant after 60 ms. The goldens are unchanged.
 
 ### What golem-rack must do
 

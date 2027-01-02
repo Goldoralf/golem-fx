@@ -22,7 +22,7 @@ use gfx_dsp::circuit_nl::*;
 use gfx_dsp::exp_smooth::ExpSmoother;
 use gfx_dsp::oversample::{OversamplerN, MAX_FACTOR};
 use gfx_dsp::pickup::{self, EmfFilter, Guitar, EMF_POLE_HZ};
-use gfx_dsp::smooth::OnePole;
+use gfx_dsp::smooth::{LinearRamp, OnePole};
 use gfx_dsp::svf::{Svf, SvfMode};
 use gfx_dsp::{Effect, ParamInfo};
 
@@ -123,6 +123,14 @@ const FADE_MS: f64 = 30.0;
 const SETTLE_MS: f64 = 60.0;
 /// Linked mono: L == R for this long before channel 1 fades onto channel 0's output (over FADE_MS).
 const LINK_HOLD_MS: f64 = 60.0;
+/// Leaving the dormant bypass: the circuit runs unheard this long before the bypass glides off.
+const WAKE_MS: f64 = 20.0;
+/// The bypass crossfade, linear.
+const BYPASS_MS: f64 = 10.0;
+/// Below this peak the input counts as silence (−50 dBFS): the noise floor of what sits before the pedal
+/// (a NAM model's hiss, an interface's) before the patch's signal arrives does not make the circuit
+/// "heard"; a guitar's note peaks 30 – 45 dB above it.
+const QUIET: f32 = 3.16e-3;
 const TILT_HZ: f64 = 800.0;
 
 /// Everything a crossfade switches.
@@ -426,7 +434,9 @@ pub struct Fuzz {
     sag: OnePole,
     input: OnePole,
     bass_keep: OnePole,
-    bypass: OnePole,
+    /// A 10 ms linear ramp (until 0.8.6 a 10 ms one-pole, which took 138 ms to snap onto 1 with the
+    /// circuit running all along).
+    bypass: LinearRamp,
     active: usize,
     fade: f64,
     fade_step: f64,
@@ -453,6 +463,22 @@ pub struct Fuzz {
     /// output (0 – 1) that relinks them.
     same_run: u32,
     relink: f64,
+    /// Bypassed and settled: nothing runs, the output is the input bit for bit. Left when the bypass
+    /// is switched off: the circuit restarts from its DC point, as a true-bypass pedal's does when it
+    /// is engaged (README, As coded).
+    dormant: bool,
+    /// Something other than silence has reached the circuit since it last started from rest: until
+    /// then a structural change (a preset's model) is applied at once, with no settle or fade.
+    heard: bool,
+    /// Leaving the dormant bypass: host samples the circuit runs on the signal, unheard (the bypass
+    /// held at 1), before the bypass glides; its coupling capacitors charge meanwhile.
+    wake_hold: u32,
+    /// Only silence has come in since reset: the bypass switches at once too (a patch that loads the
+    /// pedal bypassed never runs its circuit).
+    virgin: bool,
+    /// Tests: the wake hold in ms (the measurement of its length).
+    #[doc(hidden)]
+    pub wake_ms: f64,
     /// Tests: true stereo always (the reference linked mono is checked against).
     #[doc(hidden)]
     pub no_link: bool,
@@ -486,7 +512,7 @@ impl Fuzz {
             sag: pole(p::SAG, 100.0),
             input: pole(p::INPUT, 100.0),
             bass_keep: OnePole::new(30.0, 0.0, 1e-2),
-            bypass: OnePole::new(10.0, 0.0, 1e-6),
+            bypass: LinearRamp::new(BYPASS_MS as f32, 0.0),
             active: 0,
             fade: 0.0,
             fade_step: 0.0,
@@ -503,6 +529,11 @@ impl Fuzz {
             linked: false,
             same_run: 0,
             relink: 0.0,
+            dormant: false,
+            heard: false,
+            wake_hold: 0,
+            virgin: false,
+            wake_ms: WAKE_MS,
             no_link: false,
             stages_override: None,
         }
@@ -649,6 +680,82 @@ impl Fuzz {
         let c = &self.ch[0];
         &c.pool[c.slots[self.active].idx].nc
     }
+
+    /// Every smoother onto its target (the bypass too when `with_bypass`): reset, and what nobody
+    /// hears (entering and leaving the dormant bypass).
+    fn settle_controls(&mut self, with_bypass: bool) {
+        let v = self.v;
+        for (e, i) in [
+            (&mut self.fuzz, p::FUZZ),
+            (&mut self.tone, p::TONE),
+            (&mut self.level, p::LEVEL),
+            (&mut self.vol, p::GUITAR_VOL),
+            (&mut self.mids, p::MIDS),
+            (&mut self.mix, p::MIX),
+        ] {
+            e.settle(v[i]);
+            e.reset();
+        }
+        let o = self.octave.target();
+        self.octave.settle(o);
+        self.octave.reset();
+        for s in [
+            &mut self.bias,
+            &mut self.temp,
+            &mut self.leak,
+            &mut self.volts,
+            &mut self.sag,
+            &mut self.input,
+            &mut self.bass_keep,
+        ] {
+            s.settle();
+        }
+        if with_bypass {
+            self.bypass.settle();
+        }
+    }
+
+    /// Every channel from rest on the target configuration: the circuit at its DC point, oversamplers,
+    /// filters and DC guard cleared, linked mono when stereo.
+    fn restart(&mut self) {
+        self.gains = (f32::NAN, f32::NAN, 1.0, 1.0);
+        self.tilt_g = (f64::NAN, 1.0, 1.0);
+        self.dry_on = false;
+        self.active = 0;
+        self.fade = 0.0;
+        self.settle = 0;
+        self.last = None;
+        // every channel is put on the same state below, then linked (at the end)
+        self.linked = false;
+        self.same_run = 0;
+        self.relink = 0.0;
+        self.heard = false;
+        self.dormant = false;
+        self.wake_hold = 0;
+        if self.ch.is_empty() {
+            return;
+        }
+        let cfg = self.target();
+        self.start_slot(0, cfg);
+        self.last = Some(self.controls());
+        let sr = self.sr;
+        for c in &mut self.ch {
+            c.dc.x1 = 0.0;
+            c.dc.y1 = 0.0;
+            c.dc.set(5.0, sr);
+            c.dc2.clear();
+            c.dc2.set(OCTAVE_GUARD_HZ, sr);
+            for s in &mut c.slots {
+                s.os.reset();
+                s.dry_os.reset();
+            }
+            let cc = &mut c.pool[c.slots[0].idx];
+            cc.nc.reset_stats();
+            c.bias_v = cc.nc.probe(cc.def.bias_meter).abs();
+            self.supply_v = cc.nc.probe(cc.def.supply_meter).abs();
+        }
+        self.linked = self.ch.len() == 2 && !self.no_link;
+    }
 }
 
 impl Default for Fuzz {
@@ -719,77 +826,19 @@ impl Effect for Fuzz {
             &mut self.sag,
             &mut self.input,
             &mut self.bass_keep,
-            &mut self.bypass,
         ] {
             s.prepare(sample_rate);
         }
+        self.bypass.prepare(sample_rate);
         self.meter_coef = 1.0 - (-1.0 / (0.05 * self.sr)).exp();
         self.reset();
     }
 
     fn reset(&mut self) {
-        let v = self.v;
-        for (e, i) in [
-            (&mut self.fuzz, p::FUZZ),
-            (&mut self.tone, p::TONE),
-            (&mut self.level, p::LEVEL),
-            (&mut self.vol, p::GUITAR_VOL),
-            (&mut self.mids, p::MIDS),
-            (&mut self.mix, p::MIX),
-        ] {
-            e.settle(v[i]);
-            e.reset();
-        }
-        let o = self.octave.target();
-        self.octave.settle(o);
-        self.octave.reset();
-        for s in [
-            &mut self.bias,
-            &mut self.temp,
-            &mut self.leak,
-            &mut self.volts,
-            &mut self.sag,
-            &mut self.input,
-            &mut self.bass_keep,
-            &mut self.bypass,
-        ] {
-            s.settle();
-        }
+        self.settle_controls(true);
         self.now = 0;
-        self.gains = (f32::NAN, f32::NAN, 1.0, 1.0);
-        self.tilt_g = (f64::NAN, 1.0, 1.0);
-        self.dry_on = false;
-        self.active = 0;
-        self.fade = 0.0;
-        self.settle = 0;
-        self.last = None;
-        // every channel is put on the same state below, then linked (at the end)
-        self.linked = false;
-        self.same_run = 0;
-        self.relink = 0.0;
-        if self.ch.is_empty() {
-            return;
-        }
-        let cfg = self.target();
-        self.start_slot(0, cfg);
-        self.last = Some(self.controls());
-        let sr = self.sr;
-        for c in &mut self.ch {
-            c.dc.x1 = 0.0;
-            c.dc.y1 = 0.0;
-            c.dc.set(5.0, sr);
-            c.dc2.clear();
-            c.dc2.set(OCTAVE_GUARD_HZ, sr);
-            for s in &mut c.slots {
-                s.os.reset();
-                s.dry_os.reset();
-            }
-            let cc = &mut c.pool[c.slots[0].idx];
-            cc.nc.reset_stats();
-            c.bias_v = cc.nc.probe(cc.def.bias_meter).abs();
-            self.supply_v = cc.nc.probe(cc.def.supply_meter).abs();
-        }
-        self.linked = self.ch.len() == 2 && !self.no_link;
+        self.restart();
+        self.virgin = true;
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -825,13 +874,41 @@ impl Effect for Fuzz {
             return;
         }
         let n = buffers[0].len();
+        // ---- dormant bypass: nothing runs, the buffers are left as they are (output = input)
+        if self.dormant {
+            if self.bypass.target() == 1.0 {
+                self.now += n as u64;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b.iter().all(|&v| v.abs() < QUIET));
+                return;
+            }
+            // switched on: whatever changed while bypassed lands at once, and the circuit starts
+            // from its DC point; the bypass glides from 1 to 0 as usual (10 ms)
+            self.settle_controls(false);
+            self.restart();
+            self.wake_hold = (self.wake_ms * 0.001 * self.sr) as u32;
+        }
         let sr = self.sr;
         let hold = (LINK_HOLD_MS * 0.001 * sr) as u32;
         let relink_step = 1.0 / (FADE_MS * 0.001 * sr);
         for i in 0..n {
-            // ---- linked mono, decided per sample (block-size independent)
+            if self.virgin {
+                self.bypass.settle();
+                self.virgin = buffers.iter().take(nch).all(|b| b[i].abs() < QUIET);
+            }
+            // ---- the bypass settled at 1: dormant from this sample on (block-size independent)
+            if self.bypass.target() == 1.0 && self.bypass.is_settled() {
+                self.settle_controls(false);
+                self.fade = 0.0;
+                self.settle = 0;
+                self.dormant = true;
+                self.now += (n - i) as u64;
+                self.virgin = self.virgin && buffers.iter().take(nch).all(|b| b[i..].iter().all(|&v| v.abs() < QUIET));
+                return;
+            }
+            // ---- linked mono, decided per sample (block-size independent). Compared as values:
+            // +0.0 and -0.0 (a host's silence on one side) keep the channels linked
             if nch == 2 && !self.no_link {
-                let same = buffers[0][i].to_bits() == buffers[1][i].to_bits();
+                let same = buffers[0][i] == buffers[1][i];
                 if self.linked {
                     if !same {
                         self.unlink();
@@ -853,42 +930,62 @@ impl Effect for Fuzz {
                     }
                 }
             }
-            let live = self.live();
-            // ---- structural changes: a fade to the other slot
-            if self.fade == 0.0 {
+            // ---- structural changes: a fade to the other slot; at once while the circuit has heard
+            // only silence since it started from rest (a patch's model arriving after prepare)
+            let to_bypass = self.bypass.target() == 1.0;
+            if self.fade == 0.0 && !to_bypass {
                 let tgt = self.target();
-                if tgt != self.ch[0].slots[self.active].cfg {
+                if tgt != self.ch[0].slots[self.active].cfg && !self.heard {
+                    self.restart();
+                } else if tgt != self.ch[0].slots[self.active].cfg {
                     self.start_slot(1 - self.active, tgt);
                     self.fade_step = 1.0 / (FADE_MS * 0.001 * sr);
                     self.settle = (SETTLE_MS * 0.001 * sr) as u32;
                     self.fade = 1e-12;
                 }
             }
-            // ---- continuous controls
-            for e in [
-                &mut self.fuzz,
-                &mut self.tone,
-                &mut self.level,
-                &mut self.vol,
-                &mut self.mids,
-                &mut self.mix,
-            ] {
-                e.next();
+            if !self.heard {
+                // nothing heard yet: the knobs land at once, the circuit restarted on them (a patch
+                // loading does not glide for hundreds of ms, re-solving the circuit on every sample)
+                self.settle_controls(false);
+                if self.last != Some(self.controls()) && !to_bypass {
+                    self.restart();
+                }
+                self.heard = buffers.iter().take(nch).any(|b| b[i].abs() >= QUIET);
             }
-            if self.octafuzz {
-                self.octave.next();
+            let live = self.live();
+            // ---- continuous controls; frozen on the way to bypass (what changes then lands on wake:
+            // a scene that bypasses the pedal and moves its knobs does not re-solve it for nothing)
+            if !to_bypass {
+                for e in [
+                    &mut self.fuzz,
+                    &mut self.tone,
+                    &mut self.level,
+                    &mut self.vol,
+                    &mut self.mids,
+                    &mut self.mix,
+                ] {
+                    e.next();
+                }
+                if self.octafuzz {
+                    self.octave.next();
+                }
+                for s in [
+                    &mut self.bias,
+                    &mut self.temp,
+                    &mut self.leak,
+                    &mut self.volts,
+                    &mut self.sag,
+                    &mut self.input,
+                    &mut self.bass_keep,
+                ] {
+                    s.next();
+                }
             }
-            for s in [
-                &mut self.bias,
-                &mut self.temp,
-                &mut self.leak,
-                &mut self.volts,
-                &mut self.sag,
-                &mut self.input,
-                &mut self.bass_keep,
-                &mut self.bypass,
-            ] {
-                s.next();
+            if self.wake_hold > 0 {
+                self.wake_hold -= 1;
+            } else {
+                self.bypass.next();
             }
             let running = [self.active, 1 - self.active];
             let n_run = if self.fade > 0.0 { 2 } else { 1 };

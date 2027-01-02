@@ -871,6 +871,37 @@ new `stepclock` (§11), `CenteredShifter::retrigger()` (new, called by nobody el
 - The listening renders (`bench-out/arp/`), the EXP sideband row and the Re-pick cap row (Re-pick is out).
 - Raph's takes: Poly chords on a real strum, the voice and keys presets (no take), Bass presets on the bass DIs.
 
+**Dormant bypass** (after v0.1.0, golem-rack's request; gfx-fuzz the reference). Before, gfx-bench measured
+495 ns / frame bypassed against 288 playing. Now, once the crossfade has settled with no structural dip
+running, only the dry runs: the history keeps being written, and with `align` the dry is read λ back from it.
+From the settled sample the output is the input bit for bit, delayed by the reported latency with `align`:
+10.0 ms after the switch (`tests::dormant`, blocks 32 – 128, L = R and L ≠ R, Pick, Engage / Poly and
+`align`). 0.3 – 0.5 ns / frame without `align` and 2.4 – 2.6 with it, against 240 – 916 on (gfx-bench: 1 vs
+282 ns).
+
+On the way to bypass the knobs hold. An `engine`, `range` or `align` change made while bypassed no longer dips
+the dry (it did: the structural gate scaled the whole output); it waits for the wake. The exception is a change
+of the dry's own latency: then the dry dips as it does on, the new latency is reported at once, and the input
+delayed by it is back bit for bit 108 ms later (576 → 479 or 0 samples). The pedal is then dormant again.
+
+Switched on, the detectors, the pattern, the smoothers and the shifters restart from rest on the current
+settings. The history is kept. Engaging restarts the free clock, as it always did (Engage: step 1 at the
+switch). Synced to the host (Beat), the clock and the pattern's position are the transport's: the woken pattern
+is on the same step as an arp that was on all along from the wake on (sync 1/16 and 1/8, rule 7).
+
+A shifter restarted empty on a note already sounding splices a step when the note reaches its output. On a
+note from silence the signal rises through it instead. So after a wake the shifter's output is held, unheard,
+until it is full (1.5 λ Mono, 2 λ Poly: 18 / 36 ms Mono High / Low, 20 ms Poly at 48 kHz), then faded in over
+2 ms. The dry's mix is heard within the 10 ms crossfade. Figures on a held note: un-bypass step 0.0076
+(steady 0.0115 – 0.0136), below 20 Hz 0.0030 – 0.0041 (a note from silence 0.010 – 0.020), no overshoot,
+within 1 dB of the arp on all along after 2 – 14 ms.
+
+While only silence (peak < −50 dBFS) has come in since reset, the bypass switches at once and a patch lands
+at once, structure included. Golem's arrival (a −90 … −60 dBFS floor or a DC, the scene, a note): bypassed,
+dormant within the first block; on, worst block 102 – 157 µs (steady median 18 – 95 µs at block 128). With a
+−40 dBFS floor, which is heard, it is dormant after 10 ms. The renders with the bypass off are bit-identical
+to before (FNV hash of six scenes, the engine change, Beat and Note included).
+
 **What golem-rack must do** (§5.2): add the `arpeggiator` type to the catalogue (§5.1: category `pitch`, the
 `harmony` / `key` / `scale` ids and option order of `pitch`) and the engine table; extend `_expand_pitch_harmony`
 to it (song key); map the `hold` gesture to a momentary footswitch (like `pitch.bend`), `restart` optionally to a

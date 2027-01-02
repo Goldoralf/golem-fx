@@ -211,6 +211,7 @@ fn nonharm(y: &[f32], sr: f64, f0: f64, s0: usize) -> f64 {
 
 #[test]
 fn latency_by_engine_register_and_lookahead() {
+    let _g = shared();
     // README §2.3: D = 1,013 / 680 / 413 samples at 48 kHz (21.1 / 14.2 / 8.6 ms); Live 0 or lookahead
     for (reg, d) in [(0.0, 1013), (1.0, 680), (2.0, 413)] {
         let f = make(&[("engine", 1.0), ("register", reg)], SR, 1);
@@ -252,6 +253,7 @@ fn chord(n: usize, sr: f32) -> Vec<f32> {
 
 #[test]
 fn identity_live_is_bit_exact_and_grain_is_delayed_input() {
+    let _g = shared();
     // README §5 Identity: formant 0, vowel_amt 0, tilt 0, throat 0
     for &sr in &[44100.0f32, 48000.0, 96000.0, 192000.0] {
         let x = mixed(sr);
@@ -270,6 +272,7 @@ fn identity_live_is_bit_exact_and_grain_is_delayed_input() {
 
 #[test]
 fn impulse_lands_at_the_reported_sample() {
+    let _g = shared();
     // README §5 Latency, on the identity setting
     for settings in [vec![("formant", 0.0)], vec![("formant", 0.0), ("lookahead", 7.3)], vec![("formant", 0.0), ("engine", 1.0), ("register", 2.0)]] {
         let mut f = make(&settings, SR, 1);
@@ -283,6 +286,7 @@ fn impulse_lands_at_the_reported_sample() {
 
 #[test]
 fn live_keeps_the_pitch() {
+    let _g = shared();
     // README §5 Pitch kept: Live, formant ±7: a filter moves no harmonic (here: the output's harmonic
     // frequencies by the phase slope of a 1 s DFT at the 5th harmonic, within 0.5 ct)
     let f0 = 147.1;
@@ -333,6 +337,7 @@ fn envelope_error(y: &[f32], sr: f32, f0: f64, alpha: f64, form: [f64; 3], n0: u
 
 #[test]
 fn live_moves_the_envelope() {
+    let _g = shared();
     // README §5 Envelope moved, on /a/: ≤ 1.5 dB rms / 4 dB at 100 Hz, ≤ 2.5 / 6 at 220 Hz, ≤ 4 rms at
     // 400 Hz. Measured 0.94 / 2.98 and 0.93 / 2.53 (100 Hz), 1.34 / 3.27 and 2.63 / 7.80 (220 Hz,
     // +4 st: over the README's bound, README As coded), 2.64 and 3.71 (400 Hz); /i/ reported
@@ -353,6 +358,7 @@ fn live_moves_the_envelope() {
 
 #[test]
 fn grain_moves_the_envelope() {
+    let _g = shared();
     // README §5 Envelope moved, Grain ("the same bounds"): the grains' windows smooth the envelope they
     // carry; measured 2.26 / 4.72 and 1.69 / 3.56 (100 Hz), 1.04 / 2.42 and 1.96 / 6.63 (220 Hz), 3.02
     // and 3.43 (400 Hz): the bounds as measured (README As coded)
@@ -370,6 +376,7 @@ fn grain_moves_the_envelope() {
 
 #[test]
 fn steady_vowel_is_smooth() {
+    let _g = shared();
     // README §5 Smoothness: strongest non-harmonic ≤ −50 dBc up to 220 Hz, ≤ −35 dBc above
     let n = (SR * 2.5) as usize;
     for f0 in [98.3, 147.1, 221.7, 311.0, 397.0] {
@@ -388,6 +395,7 @@ fn steady_vowel_is_smooth() {
 
 #[test]
 fn level_is_kept() {
+    let _g = shared();
     // README §5 Level: pink noise and the vowel, formant −12 … +12: RMS within ±1 dB
     let n = (SR * 1.5) as usize;
     for (name, x) in [("pink", pink(n, 0.1, 5)), ("vowel", voice(n, SR, 150.0, 0))] {
@@ -407,6 +415,7 @@ fn level_is_kept() {
 
 #[test]
 fn unvoiced_amount_moves_the_noise_centroid() {
+    let _g = shared();
     // README §5 Unvoiced: a noise burst (band 1 – 4 kHz), formant +7: centroid × α^(unvoiced) within 10 %
     let n = SR as usize;
     let mut bp = Svf::new();
@@ -439,6 +448,7 @@ fn unvoiced_amount_moves_the_noise_centroid() {
 
 #[test]
 fn frame_classes() {
+    let _g = shared();
     // README §5 Frame class: noise → noise-like, a chord → tonal (Voice mode, untracked), within two
     // frames; a breathy vowel stays voiced
     let n = SR as usize / 2;
@@ -468,6 +478,7 @@ fn frame_classes() {
 
 #[test]
 fn chords_get_no_new_partials() {
+    let _g = shared();
     // README §5 Polyphony: Instrument, formant +4: no new partial above −45 dBc; Voice mode on the
     // same chord: classed tonal, full α, same bound
     let n = (SR * 2.5) as usize;
@@ -492,6 +503,7 @@ fn chords_get_no_new_partials() {
 
 #[test]
 fn noise_floor_is_not_lifted() {
+    let _g = shared();
     // README §5 Noise floor: a vowel at −20 dBFS over −80 dBFS noise, formant −12: the floor rises
     // ≤ 1 dB in the silent gaps; L never exceeds +24 dB plus the level correction
     let sr = SR as usize;
@@ -524,6 +536,7 @@ fn noise_floor_is_not_lifted() {
 
 #[test]
 fn onset_has_no_burst() {
+    let _g = shared();
     // README §5 Onset: a vowel from silence, no burst above the vowel's level in its first 20 ms
     for st in [-7.0, 7.0] {
         let mut x = vec![0.0f32; 12000];
@@ -540,6 +553,7 @@ fn onset_has_no_burst() {
 
 #[test]
 fn vowel_templates_are_imposed() {
+    let _g = shared();
     // README §5 Vowel: vowel_amt 100 % on pink noise, the output's envelope peaks within 5 % of the
     // template's F1 – F3 (the peaks of the five-resonator template itself: a neighbour's skirt moves a
     // resonance's peak off its pole frequency)
@@ -600,6 +614,7 @@ fn vowel_templates_are_imposed() {
 
 #[test]
 fn growl_sidebands() {
+    let _g = shared();
     // README §5 Growl: voice at 150 Hz, growl 100 %: components at f0 / 2 ± harmonics, re the output's
     // harmonics, −7.5 ± 2 dB (Live), −9.5 ± 2 dB (Grain); growl 0 %: none above −90 dB
     let f0 = 150.0;
@@ -633,6 +648,7 @@ fn growl_sidebands() {
 
 #[test]
 fn growl_switches_between_pulses() {
+    let _g = shared();
     // README §5 Growl: Live's switch points fall in the last 40 % of each period
     let f0 = 150.0;
     let x = voice(SR as usize, SR, f0, 0);
@@ -660,6 +676,7 @@ fn growl_switches_between_pulses() {
 
 #[test]
 fn breath_level_and_gate() {
+    let _g = shared();
     // README §5 Breath: 100 % → noise 12 ± 2 dB under the voice RMS; none when the voicing gate is shut
     let n = (SR * 1.5) as usize;
     let mut x = voice(n, SR, 180.0, 0);
@@ -676,6 +693,7 @@ fn breath_level_and_gate() {
 
 #[test]
 fn grain_shifts_the_pitch() {
+    let _g = shared();
     // README §5 Grain pitch: shift ±7, pitch within ±5 ct, level within ±1 dB
     let f0 = 160.0;
     let n = (SR * 1.5) as usize;
@@ -702,6 +720,7 @@ fn grain_shifts_the_pitch() {
 
 #[test]
 fn grain_falls_back_to_the_live_filter_on_a_chord() {
+    let _g = shared();
     // README §5 Grain fallback: a chord shuts the gate; the output is Live's filter on the input
     // delayed by D (the same as Live with a lookahead of D), no grain
     let x = chord(SR as usize, SR);
@@ -716,6 +735,7 @@ fn grain_falls_back_to_the_live_filter_on_a_chord() {
 
 #[test]
 fn grain_onset_has_no_dip() {
+    let _g = shared();
     // README §5 Grain fallback: a voiced onset, no level dip above 3 dB while the fallback crossfades
     let mut x = vec![0.0f32; 9600];
     x.extend(voice(SR as usize, SR, 180.0, 0));
@@ -735,6 +755,7 @@ fn grain_onset_has_no_dip() {
 
 #[test]
 fn grain_identity_at_the_register_floor() {
+    let _g = shared();
     // README §5 Grain bound: a note at the register's floor with ±50 ct vibrato, and one 20 % under it:
     // identity still ≤ −90 dB
     for f0 in [90.0, 72.0] {
@@ -751,6 +772,7 @@ fn grain_identity_at_the_register_floor() {
 
 #[test]
 fn stereo_equals_mono() {
+    let _g = shared();
     // README §5 Mono / stereo: 2 / 2 with equal inputs, L = R bit-exact and equal to 1 / 1
     let x = mixed(SR);
     for engine in [0.0, 1.0] {
@@ -768,6 +790,7 @@ fn stereo_equals_mono() {
 
 #[test]
 fn deterministic_and_block_size_independent() {
+    let _g = shared();
     // README §5 Determinism; the frame work is scheduled on sample counts
     let x = mixed(SR);
     for engine in [0.0, 1.0] {
@@ -786,6 +809,7 @@ fn deterministic_and_block_size_independent() {
 
 #[test]
 fn formant_sweep_is_smooth() {
+    let _g = shared();
     // README §5 Sweep: formant −6 → +6 st in 1 s on a sustained vowel, non-harmonic ≤ −45 dBc
     let f0 = 147.1;
     let n = (SR * 3.0) as usize;
@@ -817,6 +841,7 @@ fn formant_sweep_is_smooth() {
 
 #[test]
 fn glide_error_with_lookahead() {
+    let _g = shared();
     // README §5 Glide: /a/ → /i/ in 60 ms at 150 Hz, formant −4 and +7: harmonic error against the
     // moving target. Reported at lookahead 0; ≤ 3 dB rms at lookahead 20 ms and in Grain
     let f0 = 150.0;
@@ -874,6 +899,7 @@ fn glide_error_with_lookahead() {
 
 #[test]
 fn every_parameter_is_heard() {
+    let _g = shared();
     // the README's rule: each parameter changes the output from the default (`shift` in Grain,
     // `lookahead` in Live: their engine)
     let n = SR as usize;
@@ -894,3 +920,161 @@ fn every_parameter_is_heard() {
     assert!(y.iter().zip(g0.iter()).any(|(a, b)| (a - b).abs() > 1e-3), "shift");
 }
 
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`) --------------------
+
+/// Timing tests (cost, arrival) run alone: every other test of the crate holds this shared, a timing
+/// test holds it exclusive, so the default parallel `cargo test` measures nothing but the pedal.
+static TIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn timing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TIMING.write().unwrap_or_else(|e| e.into_inner())
+}
+
+fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+    TIMING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// "Sung growl": Live, zero latency.
+    const GROWL: [(&str, f32); 3] = [("engine", 0.0), ("formant", -1.0), ("growl", 40.0)];
+    /// "Demon": Grain (latency 680 samples at 48 kHz, Mid).
+    const DEMON: [(&str, f32); 6] = [("engine", 1.0), ("shift", -12.0), ("formant", -5.0), ("growl", 60.0), ("breath", 20.0), ("mix", 100.0)];
+    /// "Demon" without its growl and breath (their randoms differ between two runs: the 1 dB match
+    /// of the un-bypass against the pedal on all along reads them, not the wake).
+    const DEEP: [(&str, f32); 4] = [("engine", 1.0), ("shift", -12.0), ("formant", -5.0), ("mix", 100.0)];
+    /// Live with 5 ms of lookahead (latency 240).
+    const AHEAD: [(&str, f32); 3] = [("engine", 0.0), ("formant", 4.0), ("lookahead", 5.0)];
+
+    fn maker(scene: &'static [(&'static str, f32)]) -> impl Fn(usize, &[(&str, f32)]) -> Formant {
+        move |block, extra| {
+            let mut e = Formant::new();
+            for &(k, v) in scene.iter().chain(extra) {
+                e.set_param(k, v);
+            }
+            e.prepare(kit::SR, block, 2);
+            e
+        }
+    }
+
+    fn mk_default(block: usize) -> Formant {
+        let mut e = Formant::new();
+        e.prepare(kit::SR, block, 2);
+        e
+    }
+
+    /// Bypassed, the output is the input delayed by the reported latency, bit for bit: loaded bypassed
+    /// (knobs and a setup of the same latency moved meanwhile), and switched to bypass while playing;
+    /// L = R and L ≠ R, blocks 32 – 128. Returns the worst ms from the switch.
+    fn bit_for_bit_delayed(scene: &'static [(&'static str, f32)], moves: &[(&str, f32)]) -> f64 {
+        let mk = maker(scene);
+        let n = 24000;
+        let x = kit::pink(n, 0.1, 21);
+        let d = kit::pink(n, 0.02, 22);
+        let r: Vec<f32> = x.iter().zip(&d).map(|(a, b)| a + b).collect();
+        let mut worst: f64 = 0.0;
+        for block in kit::BLOCKS {
+            for right in [&x, &r] {
+                let mut e = mk(block, &[("bypass", 1.0)]);
+                let lat = e.latency();
+                let ev: Vec<(usize, &str, f32)> = moves.iter().enumerate().map(|(k, &(id, v))| (4800 * (k + 1), id, v)).collect();
+                let (l, rr, _) = kit::render2(&mut e, &x, right, block, &ev);
+                assert_eq!(e.latency(), lat);
+                for k in lat..n {
+                    assert_eq!(l[k].to_bits(), x[k - lat].to_bits(), "block {block}: L at {k}");
+                    assert_eq!(rr[k].to_bits(), right[k - lat].to_bits(), "block {block}: R at {k}");
+                }
+                let mut e = mk(block, &[]);
+                let (l, rr, _) = kit::render2(&mut e, &x, right, block, &[(4800, "bypass", 1.0)]);
+                let sw = 4800usize.div_ceil(block) * block;
+                let bad = (sw..n).rev().find(|&k| l[k].to_bits() != x[k - lat].to_bits() || rr[k].to_bits() != right[k - lat].to_bits());
+                let ms = bad.map_or(0.0, |k| (k + 1 - sw) as f64 / 48.0);
+                assert!(ms <= 10.5, "block {block}: the delayed input bit for bit {ms} ms after the switch");
+                worst = worst.max(ms);
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = shared();
+        let ms = kit::assert_bit_for_bit(&maker(&GROWL), &[("formant", 8.0), ("register", 2.0)], 10.5);
+        eprintln!("formant Live: the input bit for bit {ms} ms after the switch");
+        let ms = bit_for_bit_delayed(&DEMON, &[("shift", 5.0), ("source", 1.0)]);
+        eprintln!("formant Grain: the input delayed by the latency bit for bit {ms} ms after the switch");
+        let ms = bit_for_bit_delayed(&AHEAD, &[("formant", -6.0), ("register", 0.0)]);
+        eprintln!("formant Live, lookahead 5 ms: bit for bit {ms} ms after the switch");
+    }
+
+    /// A latency change while dormant fades the dry out and in (as playing) and the output is the input
+    /// delayed by the new latency.
+    #[test]
+    fn a_latency_change_while_dormant() {
+        let _g = shared();
+        let mk = maker(&GROWL);
+        let x = kit::pink(24000, 0.1, 3);
+        let mut e = mk(64, &[("bypass", 1.0)]);
+        let (y, _, _) = kit::render2(&mut e, &x, &x, 64, &[(4800, "engine", 1.0)]);
+        assert!(e.is_dormant());
+        let lat = e.latency();
+        assert_eq!(lat, grain_delay(kit::SR, 1));
+        for k in 9600..24000 {
+            assert_eq!(y[k].to_bits(), x[k - lat].to_bits(), "at {k}");
+        }
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = timing();
+        kit::assert_cheap("formant Live", &maker(&GROWL));
+        kit::assert_cheap("formant Grain", &maker(&DEMON));
+    }
+
+    /// The peak of the first 100 ms of a note from silence through the pedal on.
+    fn onset_peak(mk: &kit::Maker<'_, Formant>, x: &[f32]) -> f64 {
+        let t0 = 48000 / 64 * 64;
+        let xs: Vec<f32> = (0..x.len()).map(|i| if i < t0 { 0.0 } else { x[i - t0] }).collect();
+        let mut e = mk(64, &[]);
+        let (y, _, _) = kit::render2(&mut e, &xs, &xs, 64, &[]);
+        y[t0..t0 + 4800].iter().map(|v| v.abs()).fold(0.0f32, f32::max) as f64
+    }
+
+    /// Woken, everything restarts from rest: the floors are the pedal's own transient on a note after
+    /// a silence (the tracker, the envelope and Grain's level match start from rest as on any phrase:
+    /// Grain's onset overshoots its steady peak by 26 % on "Demon" without growl) or the steady signal's.
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = shared();
+        // a sung vowel-like note: 220 Hz and its octave
+        let x = kit::held_note(96000, 220.0);
+        for (name, scene) in [("growl", &GROWL[..]), ("deep", &DEEP[..]), ("ahead", &AHEAD[..])] {
+            let mk = maker(scene);
+            let (step, thump) = kit::onset(&mk, &x);
+            let pk = onset_peak(&mk, &x);
+            eprintln!("formant {name}: a note from silence: step {step:.4}, thump {thump:.5}, peak {pk:.3}");
+            for block in kit::BLOCKS {
+                let s = kit::switches(&mk, &x, block);
+                eprintln!("formant {name} block {block}: {s}");
+                let floor = s.step_steady.max(step).max(0.02);
+                assert!(s.step_on <= 1.2 * floor && s.step_off <= 1.2 * floor, "{name} block {block}: steps {} / {} vs {floor}", s.step_on, s.step_off);
+                assert!(s.thump_on <= 1.25 * s.thump_off.max(s.thump_steady).max(thump), "{name} block {block}: thump {}", s.thump_on);
+                assert!(s.peak_on <= 1.2 * s.peak_steady.max(pk), "{name} block {block}: peak {} vs {} (onset {pk})", s.peak_on, s.peak_steady);
+                assert!(s.heard_ms.is_some_and(|ms| ms <= 40.0), "{name} block {block}: heard after {:?} ms", s.heard_ms);
+            }
+        }
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = timing();
+        let x = kit::held_note(48000, 220.0);
+        for scene in [&GROWL[..], &DEMON[..]] {
+            let r = kit::assert_arrival_best("formant", &mk_default, scene, &x, &|e: &Formant| e.is_dormant(), 10.0, 200.0);
+            eprintln!("formant arrival: {r:?}");
+        }
+    }
+}

@@ -1253,6 +1253,28 @@ cpu_per_configuration -- --ignored --nocapture` re-runs the table; a quiet machi
     format has no EXP field).
 18. **Bypass** fades the input out of the chain over 10 ms while the object and the echo ring out (the
     output is the dry plus those tails).
+19. **Dormant bypass** (after v0.1.0, golem-rack's request; gfx-fuzz the reference). gfx-bench measured
+    the chain running bypassed (239 ns / frame against 293 playing) and the output never the input bit
+    for bit ("NOT (868 ms)"): the bypass faded only the chain's input, so at the defaults (no box, no
+    echo) the dirt's 5 Hz DC blockers, fed by the asymmetric types' DC, decayed for ~0.9 s before the
+    output was the dry to the bit. Now, with no box and no echo running, the chain's output fades out
+    with its input (a 10 ms linear crossfade) and the pedal is dormant at its end: nothing runs, the
+    buffers are left as they are, the input bit for bit 10.0 ms after the switch (`tests::dormant`,
+    blocks 32 – 128, L = R and L ≠ R, types, split and drive moved while bypassed); 0.1 – 0.5 ns / frame
+    against 610 – 730 on (gfx-bench: 0 vs 258 ns). With the box or the echo running, their tails ring on
+    as before and the pedal goes dormant once the chain's output has stayed under −120 dBFS
+    (`TAIL_GONE`, gfx-delay's level) for the echo's delay + 10 ms: "Acoustic megaphone" (Cone, echo
+    140 ms) 0.99 s after the switch. Decided per sample. On the way to bypass the knobs hold and no type,
+    object, order or configuration crossfade starts: what moves lands on wake. Switched on: everything
+    restarts from rest on the current settings, then the 10 ms crossfade. Held note (220 + 440 Hz,
+    −11 dBFS): "Scream edge" on two bands at 4×: within 1 dB after 6 ms, step 0.029 and a sub-20 Hz
+    transient of 0.0144, the pedal's own on any note after a silence (0.0316 and 0.0134: the DC blockers
+    start from rest), against 0.0007 for the switch to bypass; megaphone: 4 ms, step 0.0118 (steady
+    0.0118), 0.0005 (bypass 0.0005). Arrival: while only silence (peak < −50 dBFS) came in since reset,
+    the bypass switches at once and what a patch sets lands at once (no glide, no crossfade). Golem's
+    arrival (−90 … −60 dBFS floor or DC, the scene, a note): bypassed, dormant within the first block;
+    on, worst block 105 µs at 128 (steady 90 µs); a −40 dBFS floor is heard: dormant after the
+    crossfade (10.7 – 12 ms). The goldens are unchanged.
 
 **Left for the owner.** By ear: the de-fizz threshold and 50 % default on a brighter mic, Starve's and
 Sputter's top of range, the object voicings (open question 3: the Tin Can's 100 Hz wall mode first),

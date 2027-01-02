@@ -169,6 +169,7 @@ fn drum_loop(n: usize, sr: f32) -> Vec<f32> {
 
 #[test]
 fn antiderivatives_match_their_curves() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let curves = [
         Curve::Lin,
         Curve::Tanh(3.0),
@@ -196,6 +197,7 @@ fn antiderivatives_match_their_curves() {
 
 #[test]
 fn constants_hold() {
+    let _g = gfx_dsp::bypass_kit::shared();
     assert!((curves::TANH_TUBE_BIAS - curves::TUBE_BIAS.tanh()).abs() < 1e-15);
     for i in -400..400 {
         let x = i as f64 * 0.05;
@@ -205,6 +207,7 @@ fn constants_hold() {
 
 #[test]
 fn enum_keeps_the_catalogue_order_then_appends() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let catalogue = [
         "Off", "Soft clip", "Hard clip", "Heavy", "Asym", "Rectify", "Fold", "Sine fold", "Zero cross", "Bit crush", "Sample divide", "DC", "Width", "Gain", "Pan", "Lowpass", "Highpass", "Peak", "Dry/wet",
         "Stereo rectify", "Stereo DC", "Ring mod", "Cabinet",
@@ -225,6 +228,7 @@ fn enum_keeps_the_catalogue_order_then_appends() {
 /// band): flat magnitude, and a null.
 #[test]
 fn clean_sum_is_flat_and_nulls_the_reference() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let settings: [[f32; 3]; 4] = [[25.0, 50.0, 75.0], [25.0, 27.0, 29.0], [2.0, 4.0, 6.0], [94.0, 96.0, 98.0]];
     let n = 96000;
     let freqs = log_freqs(20.0, 20000.0, 36);
@@ -255,6 +259,7 @@ fn clean_sum_is_flat_and_nulls_the_reference() {
 
 #[test]
 fn droop_correction_is_doing_the_work() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut d = dut(&[], SR, 1);
     d.set_test(false, false);
     d.reset();
@@ -267,6 +272,7 @@ fn droop_correction_is_doing_the_work() {
 
 #[test]
 fn coherence_with_a_driven_band_at_zero() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let n = 96000;
     let freqs = log_freqs(20.0, 20000.0, 48);
     // Soft clip 0 % in the high-mid band, at −40 dBFS (tanh linear there): flat
@@ -292,6 +298,7 @@ fn coherence_with_a_driven_band_at_zero() {
 
 #[test]
 fn crossover_laws_and_ordering() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the −6 dB point of the low band sits on each crossover's law (LR4 band edge)
     for (x, f) in [(25.0f32, 112.47), (50.0, 632.46), (75.0, 3556.6)] {
         let mut d = dut(&[("x1", x), ("x2", 98.0), ("x3", 98.0), ("lo_solo", 1.0)], SR, 1);
@@ -309,6 +316,7 @@ fn crossover_laws_and_ordering() {
 
 #[test]
 fn prisma_laws_kept_and_ours() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for v in [0.0, 0.1, 0.37, 0.5, 0.9, 1.0] {
         let a = 100.0 * v;
         assert!((curves::hold_rate(a) / (40.0 * 1000f64.powf(1.0 - v)) - 1.0).abs() < 1e-3);
@@ -377,6 +385,7 @@ mod prisma {
 
 #[test]
 fn conversions_reproduce_prismas_values() {
+    let _g = gfx_dsp::bypass_kit::shared();
     use convert::module_value;
     for i in 0..=100 {
         let v = i as f64 / 100.0;
@@ -452,6 +461,7 @@ fn conversions_reproduce_prismas_values() {
 
 #[test]
 fn aliasing_bounds() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let n = 16384;
     // (frequency, bound Off at 50 %, On at 50 %, Off at 100 %, On at 100 %)  [README §5]
     let rows = [(2000.0, -55.0, -75.0, -40.0, -55.0), (5000.0, -48.0, -60.0, -38.0, -46.0), (9000.0, -33.0, -63.0, -30.0, -44.0)];
@@ -484,6 +494,7 @@ fn aliasing_bounds() {
 /// the gfx-dsp half-bands): ≥ 15 dB better. Reported for every family.
 #[test]
 fn adaa_beats_the_naive_curve() {
+    let _g = gfx_dsp::bypass_kit::shared();
     use gfx_dsp::adaa::{Adaa1Fn, Antiderivative};
     use gfx_dsp::oversample::Oversampler2x;
     struct Ad(Curve);
@@ -526,6 +537,7 @@ fn adaa_beats_the_naive_curve() {
 
 #[test]
 fn level_matched_at_the_reference() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let amp = 10f64.powf(curves::REF_PEAK_DB / 20.0);
     let n = 48000;
     let x = sine(1000.0, amp, n, SR);
@@ -561,6 +573,7 @@ fn level_matched_at_the_reference() {
 
 #[test]
 fn make_up_never_chases_silence() {
+    let _g = gfx_dsp::bypass_kit::shared();
     for c in curves::COMPS {
         for k in 0..curves::COMP_POINTS {
             let v = COMP_TABLES[c as usize][k];
@@ -580,6 +593,7 @@ fn make_up_never_chases_silence() {
 
 #[test]
 fn heavy_knee_keeps_hiss_down() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut r = Rng::new(3);
     let amp = 10f64.powf(-90.0 / 20.0) as f32;
     let x: Vec<f32> = (0..48000).map(|_| amp * r.bipolar()).collect();
@@ -596,6 +610,7 @@ fn heavy_knee_keeps_hiss_down() {
 
 #[test]
 fn drive_weights_per_family() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sd = effective_amount(Kind::SampleDivide, 40.0, 100.0, 0.0, 0);
     let oct = (curves::hold_rate(40.0) / curves::hold_rate(sd)).log2();
     assert!((oct - 2.0).abs() < 0.02 * 2.0, "{oct} octaves");
@@ -661,6 +676,7 @@ fn preset(name: &str) -> Vec<(&'static str, f32)> {
 
 #[test]
 fn full_drive_never_silences_a_preset() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = drum_loop(96000, SR);
     for name in ["grit", "telephone", "broken", "megaphone"] {
         let mut set = preset(name);
@@ -677,6 +693,7 @@ fn full_drive_never_silences_a_preset() {
 
 #[test]
 fn neutral_face_and_linear_bands_ignore_drive() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = drum_loop(48000, SR);
     // drive 0 / focus 0: bit-identical to the slots alone (after a trip to 60 % and back)
     let mut a = dut(&preset("broken"), SR, 1);
@@ -704,6 +721,7 @@ fn neutral_face_and_linear_bands_ignore_drive() {
 
 #[test]
 fn intermodulation_report() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // E2 + B2 power chord: one band Soft clip 30 dB against four bands Soft clip 30 dB
     let n = 65536;
     let (e2, b2) = (82.41, 123.47);
@@ -734,6 +752,7 @@ fn intermodulation_report() {
 
 #[test]
 fn slot_changes_do_not_click() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let n = 48000;
     let half = n / 2;
     let x = sine(220.0, 0.3, n, SR);
@@ -761,6 +780,7 @@ fn slot_changes_do_not_click() {
 
 #[test]
 fn quality_and_slope_switch_without_gap() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let n = 48000;
     let half = n / 2;
     let x = sine(82.41, 0.3, n, SR);
@@ -796,6 +816,7 @@ fn quality_and_slope_switch_without_gap() {
 
 #[test]
 fn stereo_modules_are_inert_in_mono_and_mono_modules_keep_l_equal_r() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = drum_loop(24000, SR);
     let mut off = dut(&[], SR, 1);
     let y_off = run(&mut off, &x);
@@ -828,6 +849,7 @@ fn stereo_modules_are_inert_in_mono_and_mono_modules_keep_l_equal_r() {
 
 #[test]
 fn phases_start_from_zero_on_reset() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = drum_loop(24000, SR);
     let set = [("hm_m1", kind_val("Ring mod")), ("hm_v1", 40.0), ("lm_m1", kind_val("Sample divide")), ("lm_v1", 70.0)];
     let mut a = dut(&set, SR, 1);
@@ -840,6 +862,7 @@ fn phases_start_from_zero_on_reset() {
 
 #[test]
 fn every_module_stays_finite_and_bounded() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let mut r = Rng::new(8);
     let x: Vec<f32> = (0..9600).map(|_| 2.0 * r.bipolar()).collect();
     for k in 0..25 {
@@ -861,6 +884,7 @@ fn every_module_stays_finite_and_bounded() {
 #[test]
 #[ignore]
 fn cpu_report() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let x = drum_loop(480000, SR);
     let mut worst = Vec::new();
     for b in ["lo", "lm", "hm", "hi"] {
@@ -888,5 +912,93 @@ fn cpu_report() {
         }
         let ns = t.elapsed().as_secs_f64() * 1e9 / x.len() as f64;
         eprintln!("CPU {name}: {ns:.0} ns / sample mono");
+    }
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's grit: soft clip low, hard clip low mid, fold high, drive, quality on.
+    const SCENE: [(&str, f32); 8] = [("lo_m1", 1.0), ("lo_v1", 40.0), ("lm_m1", 2.0), ("lm_v1", 60.0), ("hi_m1", 6.0), ("hi_v1", 30.0), ("drive", 30.0), ("quality", 1.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> Grit {
+        let mut g = Grit::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            g.set_param(k, v);
+        }
+        g.prepare(kit::SR, block, 2);
+        g
+    }
+
+    fn mk_default(block: usize) -> Grit {
+        let mut g = Grit::new();
+        g.prepare(kit::SR, block, 2);
+        g
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
+        let ms = kit::assert_bit_for_bit(&mk, &[("quality", 0.0), ("lo_v1", 90.0)], 10.5);
+        eprintln!("grit: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
+        kit::assert_cheap("grit", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
+        let x = kit::held_note(96000, 110.0);
+        // the engine restarts from rest: its 5 Hz DC blocks and crossovers leave a sub-20 Hz residue of
+        // −42 dBFS at most under a −10 dBFS note (measured 0.0066; the switch to bypass 0.0020)
+        kit::assert_switches("grit", &mk, &x, 0.02, 0.008);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 110.0);
+            kit::assert_arrival("grit", &mk_default, &SCENE, &x, &|g: &Grit| g.is_dormant(), 10.0, 100.0);
+        });
+    }
+}
+
+#[test]
+#[ignore = "diagnostics: the wake hold's length against the un-bypass transient"]
+fn wake_hold_survey() {
+    let _g = gfx_dsp::bypass_kit::shared();
+    use gfx_dsp::bypass_kit as kit;
+    let x = kit::held_note(96000, 110.0);
+    let pure: Vec<f32> = (0..96000).map(|i| (0.3 * (2.0 * PI * 110.0 * i as f64 / 48000.0).sin()) as f32).collect();
+    for ms in [0.0, 10.0, 15.0, 20.0, 25.0, 30.0] {
+        let mk = |block: usize, extra: &[(&str, f32)]| {
+            let mut g = Grit::new();
+            for &(k, v) in [("lo_m1", 1.0), ("lo_v1", 40.0), ("lm_m1", 2.0), ("lm_v1", 60.0), ("hi_m1", 6.0), ("hi_v1", 30.0), ("drive", 30.0), ("quality", 1.0)].iter().chain(extra) {
+                g.set_param(k, v);
+            }
+            g.wake_ms = ms;
+            g.prepare(kit::SR, block, 2);
+            g
+        };
+        eprintln!("wake {ms} ms: {}", kit::switches(&mk, &x, 64));
+        eprintln!("wake {ms} ms, a pure sine: {}", kit::switches(&mk, &pure, 64));
+        let clean = |block: usize, extra: &[(&str, f32)]| {
+            let mut g = Grit::new();
+            for &(k, v) in extra {
+                g.set_param(k, v);
+            }
+            g.wake_ms = ms;
+            g.prepare(kit::SR, block, 2);
+            g
+        };
+        eprintln!("wake {ms} ms, modules off: {}", kit::switches(&clean, &x, 64));
     }
 }

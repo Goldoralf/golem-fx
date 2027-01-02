@@ -108,6 +108,7 @@ fn loudness(y: &[f32], sr: f32) -> f64 {
 #[test]
 #[ignore]
 fn print_loudness_tables() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = bass_line(SR);
     let reference = loudness(&x, SR);
     for m in 0..3 {
@@ -156,6 +157,7 @@ fn log_freqs(lo: f64, hi: f64, n: usize) -> Vec<f64> {
 
 #[test]
 fn small_signal_blend_is_a_crossfade_of_magnitudes() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5: −60 dBFS, `gain` 0 %, every model, `grunt` / `attack` at the corners, `low_note` at
     // both ends, `comp` 50 % on path Dirt: |out(m)| = (1 − m)|clean| + m|dirt| within 0.1 dB
     let freqs = log_freqs(25.0, 15000.0, 28);
@@ -187,6 +189,7 @@ fn small_signal_blend_is_a_crossfade_of_magnitudes() {
 
 #[test]
 fn driven_single_tone_keeps_its_phase() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a memoryless clipper's describing function is real: a clipped sine keeps its phase. The
     // README asks 2° (the prototype's bare clipper); the interstage sections between Modern's and
     // Classic's two stages filter stage 1's harmonics before stage 2 re-clips them, which rotates
@@ -225,6 +228,7 @@ fn blend_loss(ph: f64) -> f64 {
 
 #[test]
 fn driven_notes_blend_without_filter_made_loss() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // weak-fundamental notes (2nd harmonic 6 dB above), `gain` 70 %: partials below 200 Hz
     let notes = [30.87, 32.7, 36.7, 41.2, 43.65, 46.25, 49.0, 55.0, 58.27, 61.74, 65.4, 73.4, 77.8, 82.4, 87.3, 98.0];
     let mut losses = Vec::new();
@@ -270,6 +274,7 @@ fn driven_notes_blend_without_filter_made_loss() {
 
 #[test]
 fn bass_keep_holds_the_low_b() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a low B at `gain` 80 % with a 1 kHz probe (README §5 "tight low end"): with `bass_keep` 110 the
     // 31 Hz level stays within 0.5 dB of the clean path, and the probe's AM sidebands at ±31 Hz drop.
     // A bare fundamental is taken out of the clipper entirely (≥ 20 dB, the README's bound); a note
@@ -306,6 +311,7 @@ fn bass_keep_holds_the_low_b() {
 
 #[test]
 fn corners_follow_the_lowest_note() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // 41.2 → 30.87 Hz: every scaled corner moves by the ratio (the response at the scaled frequency
     // is unchanged within 0.1 dB, which a 1 % corner error would exceed)
     let (l1, l2) = (41.2f64, 30.87f64);
@@ -366,6 +372,7 @@ fn inharmonic(y: &[f32], f0: f64, sr: f32) -> f64 {
 
 #[test]
 fn aliasing_stays_under_the_note() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // README §5 (a), (b): sines 1 – 5.2 kHz at −12 dBFS, `gain` 100 % and 35 %, dirt only, cab Off
     let freqs = [1013.0, 1499.0, 2011.0, 2503.0, 3001.0, 3499.0, 4007.0, 4507.0, 5003.0, 5197.0];
     for model in 0..3 {
@@ -390,6 +397,7 @@ fn aliasing_stays_under_the_note() {
 
 #[test]
 fn loudness_is_compensated() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // a −18 dBFS-RMS bass line, `mix` 100 %: within ±1.5 LU of the clean over `gain`, ±2 LU across
     // models at 50 %
     let x = bass_line(SR);
@@ -411,6 +419,7 @@ fn loudness_is_compensated() {
 
 #[test]
 fn eq_matches_its_analog_targets() {
+    let _g = gfx_dsp::bypass_kit::shared();
     use gfx_dsp::matched::Analog;
     let freqs = [31.0, 82.0, 300.0, 1000.0, 2000.0, 5000.0, 10000.0, 16000.0];
     let set = [("bass", 12.0f32), ("lo_mid", -8.0), ("lo_mid_freq", 300.0), ("hi_mid", 10.0), ("hi_mid_freq", 2000.0), ("treble", -6.0)];
@@ -444,6 +453,7 @@ fn eq_matches_its_analog_targets() {
 
 #[test]
 fn cab_models() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let sr = 48000.0f32;
     let resp = |m: CabModel, lows: f32, f: f32| {
         let mut c = Cab::new(m);
@@ -474,6 +484,7 @@ fn cab_models() {
 
 #[test]
 fn compressor_one_knob() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // static curve and automatic make-up (README §2.4)
     let s = comp_settings(1.0, Character::Fet);
     assert!((s.thresh + 36.0).abs() < 1e-6 && (s.ratio - 8.0).abs() < 1e-6);
@@ -520,6 +531,7 @@ fn compressor_one_knob() {
 
 #[test]
 fn bypass_is_the_input() {
+    let _g = gfx_dsp::bypass_kit::shared();
     let x = note(55.0, 24000, false, 3, -12.0, SR);
     let y = run(&mut dut(&[("bypass", 1.0), ("gain", 100.0)], SR, 1), &x);
     assert_eq!(x, y);
@@ -527,6 +539,7 @@ fn bypass_is_the_input() {
 
 #[test]
 fn model_and_cab_switch_under_a_driven_note() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // the engines crossfade (twins included): no NaN, no jump beyond the note's own slope
     let x = note(41.2, SR as usize, false, 5, -6.0, SR);
     for (id, from, to) in [("model", 0.0f32, 2.0), ("model", 2.0, 1.0), ("cab", 1.0, 2.0), ("cab", 0.0, 4.0)] {
@@ -551,6 +564,7 @@ fn model_and_cab_switch_under_a_driven_note() {
 
 #[test]
 fn onset_thump_report() {
+    let _g = gfx_dsp::bypass_kit::shared();
     // Vintage, `gain` 100 %, `sag` 100 %, a gated 82 Hz burst: energy below 0.7 L in the first 100 ms,
     // relative to the note (a report: it sets the bias depth by ear)
     let n = (0.6 * SR) as usize;
@@ -578,6 +592,7 @@ fn onset_thump_report() {
 #[test]
 #[ignore]
 fn cpu_during_crossfades() {
+    let _g = gfx_dsp::bypass_kit::timing();
     let mut d = dut(&[], SR, 1);
     let x = bass_line(SR);
     let mut y = x.clone();
@@ -590,4 +605,59 @@ fn cpu_during_crossfades() {
         d.process(&mut [b]);
     }
     eprintln!("during crossfades: {:.0} ns / sample", t.elapsed().as_secs_f64() * 1e9 / x.len() as f64);
+}
+
+// ---- dormant bypass and arrival (golem-rack, 2027-01-01; gfx-dsp `bypass_kit`)
+
+mod dormant {
+    use super::*;
+    use gfx_dsp::bypass_kit as kit;
+
+    /// A preset's DI: the second model, drive 60, comp, bass keep, some EQ.
+    const SCENE: [(&str, f32); 6] = [("model", 1.0), ("gain", 60.0), ("comp", 40.0), ("bass_keep", 80.0), ("lo_mid", -4.0), ("cab", 2.0)];
+
+    fn mk(block: usize, extra: &[(&str, f32)]) -> BassDi {
+        let mut d = BassDi::new();
+        for &(k, v) in SCENE.iter().chain(extra) {
+            d.set_param(k, v);
+        }
+        d.prepare(kit::SR, block, 2);
+        d
+    }
+
+    fn mk_default(block: usize) -> BassDi {
+        let mut d = BassDi::new();
+        d.prepare(kit::SR, block, 2);
+        d
+    }
+
+    #[test]
+    fn bypassed_output_is_the_input_bit_for_bit() {
+        let _g = gfx_dsp::bypass_kit::shared();
+        let ms = kit::assert_bit_for_bit(&mk, &[("model", 2.0), ("gain", 90.0)], 10.5);
+        eprintln!("bassdi: the input bit for bit {ms} ms after the switch");
+    }
+
+    #[test]
+    fn bypassed_costs_nothing() {
+        let _g = gfx_dsp::bypass_kit::timing();
+        kit::assert_cheap("bassdi", &mk);
+    }
+
+    #[test]
+    fn unbypass_and_bypass_on_a_held_note() {
+        let _g = gfx_dsp::bypass_kit::shared();
+        // a bass's open A (55 Hz) and its octave
+        let x = kit::held_note(96000, 55.0);
+        kit::assert_switches("bassdi", &mk, &x, 0.02, 0.0);
+    }
+
+    #[test]
+    fn arrival_in_a_chain() {
+        let _g = gfx_dsp::bypass_kit::timing();
+        gfx_dsp::bypass_kit::retried(|| {
+            let x = kit::held_note(48000, 55.0);
+            kit::assert_arrival("bassdi", &mk_default, &SCENE, &x, &|d: &BassDi| d.is_dormant(), 10.0, 200.0);
+        });
+    }
 }
